@@ -1,0 +1,461 @@
+{
+  "scope": "Exploratory only. Original training prompt groups, all five sources before removing the unknown. No original validation, calibration or final test groups.",
+  "seed": 73,
+  "alpha_per_detector": 0.05,
+  "features": "style only",
+  "threshold": "Smoothed upper-tail rank on known calibration scores. Group maxima control within-group multiplicity. Individual scores ignore dependence.",
+  "decision": "Binary score rejection only, before short-text and ambiguous-candidate abstention.",
+  "macro_over_held_out_sources": {
+    "centroid": {
+      "auroc": 0.525700183654729,
+      "group_max": {
+        "unknown_recall": 0.03333333333333334,
+        "false_unknown_rate": 0.03787878787878788
+      },
+      "individual": {
+        "unknown_recall": 0.10606060606060605,
+        "false_unknown_rate": 0.10606060606060605
+      }
+    },
+    "shrinkage_mahalanobis": {
+      "auroc": 0.5388774104683195,
+      "group_max": {
+        "unknown_recall": 0.03939393939393939,
+        "false_unknown_rate": 0.04545454545454545
+      },
+      "individual": {
+        "unknown_recall": 0.08787878787878788,
+        "false_unknown_rate": 0.08636363636363636
+      }
+    },
+    "isolation_forest": {
+      "auroc": 0.5196912304866851,
+      "group_max": {
+        "unknown_recall": 0.030303030303030304,
+        "false_unknown_rate": 0.021969696969696972
+      },
+      "individual": {
+        "unknown_recall": 0.09090909090909091,
+        "false_unknown_rate": 0.07196969696969698
+      }
+    },
+    "low_logistic_confidence": {
+      "auroc": 0.527961432506887,
+      "group_max": {
+        "unknown_recall": 0.0030303030303030303,
+        "false_unknown_rate": 0.0022727272727272726
+      },
+      "individual": {
+        "unknown_recall": 0.024242424242424242,
+        "false_unknown_rate": 0.01893939393939394
+      }
+    }
+  },
+  "trials": {
+    "Meta-Llama-3-8B-Instruct": {
+      "groups": {
+        "train": 239,
+        "validation": 66,
+        "calibration": 66,
+        "test": 66
+      },
+      "split_sha256": "8ddb1fcae80433d514bc6f303bd9c28c4eb3f6e1475a4702d9a4632c7db385d0",
+      "known_test": 264,
+      "unknown_test": 66,
+      "methods": {
+        "centroid": {
+          "auroc": 0.5457988980716254,
+          "group_max": {
+            "calibration_units": 66,
+            "unknown_detected": 1,
+            "known_false_rejections": 6,
+            "unknown_recall": 0.015151515151515152,
+            "false_unknown_rate": 0.022727272727272728
+          },
+          "individual": {
+            "calibration_units": 264,
+            "unknown_detected": 6,
+            "known_false_rejections": 26,
+            "unknown_recall": 0.09090909090909091,
+            "false_unknown_rate": 0.09848484848484848
+          }
+        },
+        "shrinkage_mahalanobis": {
+          "auroc": 0.5676078971533517,
+          "group_max": {
+            "calibration_units": 66,
+            "unknown_detected": 3,
+            "known_false_rejections": 12,
+            "unknown_recall": 0.045454545454545456,
+            "false_unknown_rate": 0.045454545454545456
+          },
+          "individual": {
+            "calibration_units": 264,
+            "unknown_detected": 4,
+            "known_false_rejections": 18,
+            "unknown_recall": 0.06060606060606061,
+            "false_unknown_rate": 0.06818181818181818
+          }
+        },
+        "isolation_forest": {
+          "auroc": 0.5789141414141413,
+          "group_max": {
+            "calibration_units": 66,
+            "unknown_detected": 1,
+            "known_false_rejections": 6,
+            "unknown_recall": 0.015151515151515152,
+            "false_unknown_rate": 0.022727272727272728
+          },
+          "individual": {
+            "calibration_units": 264,
+            "unknown_detected": 6,
+            "known_false_rejections": 15,
+            "unknown_recall": 0.09090909090909091,
+            "false_unknown_rate": 0.056818181818181816
+          }
+        },
+        "low_logistic_confidence": {
+          "auroc": 0.5295569329660238,
+          "group_max": {
+            "calibration_units": 66,
+            "unknown_detected": 0,
+            "known_false_rejections": 1,
+            "unknown_recall": 0.0,
+            "false_unknown_rate": 0.003787878787878788
+          },
+          "individual": {
+            "calibration_units": 264,
+            "unknown_detected": 1,
+            "known_false_rejections": 2,
+            "unknown_recall": 0.015151515151515152,
+            "false_unknown_rate": 0.007575757575757576
+          }
+        }
+      }
+    },
+    "Mistral-7B-Instruct-v0.2": {
+      "groups": {
+        "train": 239,
+        "validation": 66,
+        "calibration": 66,
+        "test": 66
+      },
+      "split_sha256": "e1fb448fcdac874e4fe144c40ea8849ba04507b5860bd7a98770385ab098a976",
+      "known_test": 264,
+      "unknown_test": 66,
+      "methods": {
+        "centroid": {
+          "auroc": 0.4846763085399449,
+          "group_max": {
+            "calibration_units": 66,
+            "unknown_detected": 2,
+            "known_false_rejections": 16,
+            "unknown_recall": 0.030303030303030304,
+            "false_unknown_rate": 0.06060606060606061
+          },
+          "individual": {
+            "calibration_units": 264,
+            "unknown_detected": 5,
+            "known_false_rejections": 36,
+            "unknown_recall": 0.07575757575757576,
+            "false_unknown_rate": 0.13636363636363635
+          }
+        },
+        "shrinkage_mahalanobis": {
+          "auroc": 0.4854224058769513,
+          "group_max": {
+            "calibration_units": 66,
+            "unknown_detected": 3,
+            "known_false_rejections": 15,
+            "unknown_recall": 0.045454545454545456,
+            "false_unknown_rate": 0.056818181818181816
+          },
+          "individual": {
+            "calibration_units": 264,
+            "unknown_detected": 4,
+            "known_false_rejections": 31,
+            "unknown_recall": 0.06060606060606061,
+            "false_unknown_rate": 0.11742424242424243
+          }
+        },
+        "isolation_forest": {
+          "auroc": 0.4460514233241506,
+          "group_max": {
+            "calibration_units": 66,
+            "unknown_detected": 1,
+            "known_false_rejections": 10,
+            "unknown_recall": 0.015151515151515152,
+            "false_unknown_rate": 0.03787878787878788
+          },
+          "individual": {
+            "calibration_units": 264,
+            "unknown_detected": 4,
+            "known_false_rejections": 16,
+            "unknown_recall": 0.06060606060606061,
+            "false_unknown_rate": 0.06060606060606061
+          }
+        },
+        "low_logistic_confidence": {
+          "auroc": 0.6146120293847566,
+          "group_max": {
+            "calibration_units": 66,
+            "unknown_detected": 1,
+            "known_false_rejections": 0,
+            "unknown_recall": 0.015151515151515152,
+            "false_unknown_rate": 0.0
+          },
+          "individual": {
+            "calibration_units": 264,
+            "unknown_detected": 4,
+            "known_false_rejections": 8,
+            "unknown_recall": 0.06060606060606061,
+            "false_unknown_rate": 0.030303030303030304
+          }
+        }
+      }
+    },
+    "Mixtral-8x7B-Instruct-v0.1": {
+      "groups": {
+        "train": 239,
+        "validation": 66,
+        "calibration": 66,
+        "test": 66
+      },
+      "split_sha256": "d7aedc9e9d0caf94514d1a6b9acbb70c756406c4a375ed78165fadb2a300feea",
+      "known_test": 264,
+      "unknown_test": 66,
+      "methods": {
+        "centroid": {
+          "auroc": 0.4254476584022039,
+          "group_max": {
+            "calibration_units": 66,
+            "unknown_detected": 3,
+            "known_false_rejections": 9,
+            "unknown_recall": 0.045454545454545456,
+            "false_unknown_rate": 0.03409090909090909
+          },
+          "individual": {
+            "calibration_units": 264,
+            "unknown_detected": 5,
+            "known_false_rejections": 26,
+            "unknown_recall": 0.07575757575757576,
+            "false_unknown_rate": 0.09848484848484848
+          }
+        },
+        "shrinkage_mahalanobis": {
+          "auroc": 0.4249885215794307,
+          "group_max": {
+            "calibration_units": 66,
+            "unknown_detected": 1,
+            "known_false_rejections": 12,
+            "unknown_recall": 0.015151515151515152,
+            "false_unknown_rate": 0.045454545454545456
+          },
+          "individual": {
+            "calibration_units": 264,
+            "unknown_detected": 5,
+            "known_false_rejections": 22,
+            "unknown_recall": 0.07575757575757576,
+            "false_unknown_rate": 0.08333333333333333
+          }
+        },
+        "isolation_forest": {
+          "auroc": 0.44553489439853083,
+          "group_max": {
+            "calibration_units": 66,
+            "unknown_detected": 4,
+            "known_false_rejections": 4,
+            "unknown_recall": 0.06060606060606061,
+            "false_unknown_rate": 0.015151515151515152
+          },
+          "individual": {
+            "calibration_units": 264,
+            "unknown_detected": 5,
+            "known_false_rejections": 23,
+            "unknown_recall": 0.07575757575757576,
+            "false_unknown_rate": 0.08712121212121213
+          }
+        },
+        "low_logistic_confidence": {
+          "auroc": 0.6299931129476584,
+          "group_max": {
+            "calibration_units": 66,
+            "unknown_detected": 0,
+            "known_false_rejections": 1,
+            "unknown_recall": 0.0,
+            "false_unknown_rate": 0.003787878787878788
+          },
+          "individual": {
+            "calibration_units": 264,
+            "unknown_detected": 1,
+            "known_false_rejections": 5,
+            "unknown_recall": 0.015151515151515152,
+            "false_unknown_rate": 0.01893939393939394
+          }
+        }
+      }
+    },
+    "Qwen2-72B-Instruct": {
+      "groups": {
+        "train": 239,
+        "validation": 66,
+        "calibration": 66,
+        "test": 66
+      },
+      "split_sha256": "2f774850803d9b60df60ba82fc717a10f60c0b560bf0851894c7b53872dc8142",
+      "known_test": 264,
+      "unknown_test": 66,
+      "methods": {
+        "centroid": {
+          "auroc": 0.46481864095500464,
+          "group_max": {
+            "calibration_units": 66,
+            "unknown_detected": 4,
+            "known_false_rejections": 9,
+            "unknown_recall": 0.06060606060606061,
+            "false_unknown_rate": 0.03409090909090909
+          },
+          "individual": {
+            "calibration_units": 264,
+            "unknown_detected": 7,
+            "known_false_rejections": 26,
+            "unknown_recall": 0.10606060606060606,
+            "false_unknown_rate": 0.09848484848484848
+          }
+        },
+        "shrinkage_mahalanobis": {
+          "auroc": 0.4920798898071625,
+          "group_max": {
+            "calibration_units": 66,
+            "unknown_detected": 2,
+            "known_false_rejections": 9,
+            "unknown_recall": 0.030303030303030304,
+            "false_unknown_rate": 0.03409090909090909
+          },
+          "individual": {
+            "calibration_units": 264,
+            "unknown_detected": 7,
+            "known_false_rejections": 23,
+            "unknown_recall": 0.10606060606060606,
+            "false_unknown_rate": 0.08712121212121213
+          }
+        },
+        "isolation_forest": {
+          "auroc": 0.44969582185491275,
+          "group_max": {
+            "calibration_units": 66,
+            "unknown_detected": 1,
+            "known_false_rejections": 3,
+            "unknown_recall": 0.015151515151515152,
+            "false_unknown_rate": 0.011363636363636364
+          },
+          "individual": {
+            "calibration_units": 264,
+            "unknown_detected": 8,
+            "known_false_rejections": 27,
+            "unknown_recall": 0.12121212121212122,
+            "false_unknown_rate": 0.10227272727272728
+          }
+        },
+        "low_logistic_confidence": {
+          "auroc": 0.5812098255280074,
+          "group_max": {
+            "calibration_units": 66,
+            "unknown_detected": 0,
+            "known_false_rejections": 0,
+            "unknown_recall": 0.0,
+            "false_unknown_rate": 0.0
+          },
+          "individual": {
+            "calibration_units": 264,
+            "unknown_detected": 2,
+            "known_false_rejections": 4,
+            "unknown_recall": 0.030303030303030304,
+            "false_unknown_rate": 0.015151515151515152
+          }
+        }
+      }
+    },
+    "gemma-7b-it": {
+      "groups": {
+        "train": 239,
+        "validation": 66,
+        "calibration": 66,
+        "test": 66
+      },
+      "split_sha256": "c8444c9ff668e7bd9edba14fefcec6a901ae83a2efb642bcdd17d6279b2399fa",
+      "known_test": 264,
+      "unknown_test": 66,
+      "methods": {
+        "centroid": {
+          "auroc": 0.7077594123048668,
+          "group_max": {
+            "calibration_units": 66,
+            "unknown_detected": 1,
+            "known_false_rejections": 10,
+            "unknown_recall": 0.015151515151515152,
+            "false_unknown_rate": 0.03787878787878788
+          },
+          "individual": {
+            "calibration_units": 264,
+            "unknown_detected": 12,
+            "known_false_rejections": 26,
+            "unknown_recall": 0.18181818181818182,
+            "false_unknown_rate": 0.09848484848484848
+          }
+        },
+        "shrinkage_mahalanobis": {
+          "auroc": 0.7242883379247015,
+          "group_max": {
+            "calibration_units": 66,
+            "unknown_detected": 4,
+            "known_false_rejections": 12,
+            "unknown_recall": 0.06060606060606061,
+            "false_unknown_rate": 0.045454545454545456
+          },
+          "individual": {
+            "calibration_units": 264,
+            "unknown_detected": 9,
+            "known_false_rejections": 20,
+            "unknown_recall": 0.13636363636363635,
+            "false_unknown_rate": 0.07575757575757576
+          }
+        },
+        "isolation_forest": {
+          "auroc": 0.6782598714416896,
+          "group_max": {
+            "calibration_units": 66,
+            "unknown_detected": 3,
+            "known_false_rejections": 6,
+            "unknown_recall": 0.045454545454545456,
+            "false_unknown_rate": 0.022727272727272728
+          },
+          "individual": {
+            "calibration_units": 264,
+            "unknown_detected": 7,
+            "known_false_rejections": 14,
+            "unknown_recall": 0.10606060606060606,
+            "false_unknown_rate": 0.05303030303030303
+          }
+        },
+        "low_logistic_confidence": {
+          "auroc": 0.28443526170798894,
+          "group_max": {
+            "calibration_units": 66,
+            "unknown_detected": 0,
+            "known_false_rejections": 1,
+            "unknown_recall": 0.0,
+            "false_unknown_rate": 0.003787878787878788
+          },
+          "individual": {
+            "calibration_units": 264,
+            "unknown_detected": 0,
+            "known_false_rejections": 6,
+            "unknown_recall": 0.0,
+            "false_unknown_rate": 0.022727272727272728
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "sample": "First 32 Meta-Llama-3-8B-Instruct prompt/answer pairs, warm CPU extraction",
+  "style": {
+    "encoder": null,
+    "n": 32,
+    "p50_ms": 1.8380999972578138,
+    "p95_ms": 2.6212199998553842,
+    "process_rss_change_bytes_including_warmup": 1708032
+  },
+  "semantic": {
+    "encoder": "dc-ac512-80f4ac48976a8863ccb0256d48a3bf60237ba4e6acf5c4e02c9ae5156872e5f7",
+    "n": 32,
+    "p50_ms": 72.37289998738561,
+    "p95_ms": 74.7753749936237,
+    "process_rss_change_bytes_including_warmup": 135503872
+  }
+}

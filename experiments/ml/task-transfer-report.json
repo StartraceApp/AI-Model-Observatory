@@ -1,0 +1,198 @@
+{
+  "client": "alpaca_eval",
+  "extractor": "behavior-1",
+  "encoder": [
+    "dc-ac512-80f4ac48976a8863ccb0256d48a3bf60237ba4e6acf5c4e02c9ae5156872e5f7",
+    768
+  ],
+  "versions": {
+    "python": "3.12.10",
+    "platform": "Windows",
+    "scikit-learn": "1.9.1",
+    "numpy": "2.5.5",
+    "scipy": "1.18.1",
+    "lightgbm": "4.7.0",
+    "xgboost": "3.4.1",
+    "onnxruntime": "1.32.0"
+  },
+  "seed": 42,
+  "xgb_device_requested": "cpu",
+  "alpha_per_gate": 0.05,
+  "min_estimated_tokens": 32,
+  "excluded": {},
+  "split": {
+    "strategy": "explicit",
+    "holdout": null,
+    "discarded": {
+      "reserved_unknown": 641
+    },
+    "groups": {
+      "train": 407,
+      "validation": 114,
+      "calibration": 109,
+      "test": 4
+    },
+    "full_responses": {
+      "train": 1628,
+      "validation": 500,
+      "calibration": 436,
+      "test": 20
+    },
+    "counts": {
+      "train": {
+        "Meta-Llama-3-8B-Instruct": 407,
+        "Mistral-7B-Instruct-v0.2": 407,
+        "Qwen2-72B-Instruct": 407,
+        "gemma-7b-it": 407
+      },
+      "validation": {
+        "Meta-Llama-3-8B-Instruct": 125,
+        "Mistral-7B-Instruct-v0.2": 125,
+        "Qwen2-72B-Instruct": 125,
+        "gemma-7b-it": 125
+      },
+      "calibration": {
+        "Meta-Llama-3-8B-Instruct": 109,
+        "Mistral-7B-Instruct-v0.2": 109,
+        "Qwen2-72B-Instruct": 109,
+        "gemma-7b-it": 109
+      },
+      "test": {
+        "Meta-Llama-3-8B-Instruct": 4,
+        "Mistral-7B-Instruct-v0.2": 4,
+        "Qwen2-72B-Instruct": 4,
+        "gemma-7b-it": 4,
+        "Mixtral-8x7B-Instruct-v0.1": 4
+      }
+    },
+    "manifest_sha256": "a7a6a0a2fe2c9fd712c6a9805a95d5ca2a9120574327aeeecc0894ed4b743d70"
+  },
+  "uses_timing_or_tools": false,
+  "training_label_sources": {
+    "reported": 1628
+  },
+  "uses_metadata": false,
+  "schemes": {
+    "A": {
+      "labels": [
+        "Meta-Llama-3-8B-Instruct",
+        "Mistral-7B-Instruct-v0.2",
+        "Qwen2-72B-Instruct",
+        "gemma-7b-it"
+      ],
+      "features": 952,
+      "trials": {
+        "logistic": {
+          "validation_macro_f1": 0.5769362745098039,
+          "fit_and_validation_s": 0.1684176999842748,
+          "convergence_warning": false,
+          "temperature": 4.571198551695421,
+          "test": {
+            "n": 20,
+            "closed_known_before_abstention": {
+              "n": 16,
+              "accuracy": 0.5,
+              "balanced_accuracy": 0.5,
+              "macro_f1": 0.5083874458874459,
+              "macro_ovr_auroc": 0.7135416666666666,
+              "ece_10": 0.1799735596316375,
+              "nll": 1.2243038848690118,
+              "confusion_rows_true": [
+                [
+                  3,
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  1,
+                  2,
+                  1,
+                  0
+                ],
+                [
+                  2,
+                  1,
+                  1,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  1,
+                  2
+                ]
+              ],
+              "per_class": {
+                "Meta-Llama-3-8B-Instruct": {
+                  "precision": 0.42857142857142855,
+                  "recall": 0.75,
+                  "f1": 0.5454545454545454,
+                  "n": 4
+                },
+                "Mistral-7B-Instruct-v0.2": {
+                  "precision": 0.6666666666666666,
+                  "recall": 0.5,
+                  "f1": 0.5714285714285714,
+                  "n": 4
+                },
+                "Qwen2-72B-Instruct": {
+                  "precision": 0.25,
+                  "recall": 0.25,
+                  "f1": 0.25,
+                  "n": 4
+                },
+                "gemma-7b-it": {
+                  "precision": 1.0,
+                  "recall": 0.5,
+                  "f1": 0.6666666666666666,
+                  "n": 4
+                }
+              },
+              "group_bootstrap_accuracy_95": [
+                0.125,
+                0.75
+              ]
+            },
+            "unknown_n": 4,
+            "unknown_recall": 0.0,
+            "false_unknown_rate": 0.0,
+            "missed_unknown_including_abstentions": 1.0,
+            "unknown_accepted_as_known": 0.0,
+            "coverage": 0.0,
+            "selective_accuracy": null,
+            "decisions": {
+              "unsupported_language_or_task": 20
+            },
+            "unknown_auroc": {
+              "nearest_centroid": 0.71875,
+              "low_max_probability": 0.546875
+            }
+          },
+          "single_inference": {
+            "n": 20,
+            "p50_ms": 0.6909000076120719,
+            "p95_ms": 0.9869050030829385
+          }
+        }
+      },
+      "skipped": {},
+      "winner_by_validation": "logistic",
+      "calibrated_prefixes": [],
+      "prefix_transfer_estimated_tokens": {}
+    },
+    "B": {
+      "same_as": "A",
+      "reason": "no additional training signals"
+    },
+    "C": {
+      "same_as": "B",
+      "reason": "no additional training signals"
+    }
+  },
+  "resources": {
+    "artifact_bytes": 293882,
+    "process_rss_bytes": 336646144,
+    "process_peak_working_set_bytes": 431185920
+  }
+}

@@ -1,0 +1,1100 @@
+{
+  "client": "alpaca_eval",
+  "extractor": "behavior-1",
+  "encoder": [
+    "dc-ac512-80f4ac48976a8863ccb0256d48a3bf60237ba4e6acf5c4e02c9ae5156872e5f7",
+    768
+  ],
+  "versions": {
+    "python": "3.12.10",
+    "platform": "Windows",
+    "scikit-learn": "1.9.1",
+    "numpy": "2.5.5",
+    "scipy": "1.18.1",
+    "lightgbm": "4.7.0",
+    "xgboost": "3.4.1",
+    "onnxruntime": "1.32.0"
+  },
+  "seed": 42,
+  "xgb_device_requested": "cpu",
+  "alpha_per_gate": 0.05,
+  "min_estimated_tokens": 32,
+  "excluded": {},
+  "split": {
+    "strategy": "explicit",
+    "holdout": null,
+    "discarded": {
+      "reserved_unknown": 1029
+    },
+    "groups": {
+      "train": 437,
+      "validation": 119,
+      "calibration": 119,
+      "test": 119
+    },
+    "full_responses": {
+      "train": 1748,
+      "validation": 520,
+      "calibration": 476,
+      "test": 595
+    },
+    "counts": {
+      "train": {
+        "Meta-Llama-3-8B-Instruct": 437,
+        "Mistral-7B-Instruct-v0.2": 437,
+        "Qwen2-72B-Instruct": 437,
+        "gemma-7b-it": 437
+      },
+      "validation": {
+        "Meta-Llama-3-8B-Instruct": 130,
+        "Mistral-7B-Instruct-v0.2": 130,
+        "Qwen2-72B-Instruct": 130,
+        "gemma-7b-it": 130
+      },
+      "calibration": {
+        "Meta-Llama-3-8B-Instruct": 523,
+        "Mistral-7B-Instruct-v0.2": 483,
+        "Qwen2-72B-Instruct": 479,
+        "gemma-7b-it": 428
+      },
+      "test": {
+        "Meta-Llama-3-8B-Instruct": 508,
+        "Mistral-7B-Instruct-v0.2": 478,
+        "Qwen2-72B-Instruct": 482,
+        "gemma-7b-it": 401,
+        "Mixtral-8x7B-Instruct-v0.1": 476
+      }
+    },
+    "manifest_sha256": "6f44833fa24cd47627c0940dd9eed6cc36c52b5d69fb0fb593a74f94b3b1f8a0"
+  },
+  "uses_timing_or_tools": false,
+  "training_label_sources": {
+    "reported": 1748
+  },
+  "uses_metadata": false,
+  "schemes": {
+    "A": {
+      "labels": [
+        "Meta-Llama-3-8B-Instruct",
+        "Mistral-7B-Instruct-v0.2",
+        "Qwen2-72B-Instruct",
+        "gemma-7b-it"
+      ],
+      "features": 953,
+      "trials": {
+        "logistic": {
+          "validation_macro_f1": 0.5647784863089974,
+          "fit_and_validation_s": 0.19735649999347515,
+          "convergence_warning": false,
+          "temperature": 4.8384807565744,
+          "test": {
+            "n": 595,
+            "closed_known_before_abstention": {
+              "n": 476,
+              "accuracy": 0.5504201680672269,
+              "balanced_accuracy": 0.5504201680672269,
+              "macro_f1": 0.5499999719187576,
+              "macro_ovr_auroc": 0.7926288162323754,
+              "ece_10": 0.03637578235186994,
+              "nll": 1.0708464218338565,
+              "confusion_rows_true": [
+                [
+                  71,
+                  18,
+                  18,
+                  12
+                ],
+                [
+                  19,
+                  51,
+                  36,
+                  13
+                ],
+                [
+                  21,
+                  31,
+                  58,
+                  9
+                ],
+                [
+                  16,
+                  12,
+                  9,
+                  82
+                ]
+              ],
+              "per_class": {
+                "Meta-Llama-3-8B-Instruct": {
+                  "precision": 0.5590551181102362,
+                  "recall": 0.5966386554621849,
+                  "f1": 0.5772357723577236,
+                  "n": 119
+                },
+                "Mistral-7B-Instruct-v0.2": {
+                  "precision": 0.45535714285714285,
+                  "recall": 0.42857142857142855,
+                  "f1": 0.44155844155844154,
+                  "n": 119
+                },
+                "Qwen2-72B-Instruct": {
+                  "precision": 0.4793388429752066,
+                  "recall": 0.48739495798319327,
+                  "f1": 0.48333333333333334,
+                  "n": 119
+                },
+                "gemma-7b-it": {
+                  "precision": 0.7068965517241379,
+                  "recall": 0.6890756302521008,
+                  "f1": 0.6978723404255319,
+                  "n": 119
+                }
+              },
+              "group_bootstrap_accuracy_95": [
+                0.5126050420168067,
+                0.5903361344537815
+              ]
+            },
+            "unknown_n": 119,
+            "unknown_recall": 0.008403361344537815,
+            "false_unknown_rate": 0.0,
+            "missed_unknown_including_abstentions": 0.9915966386554622,
+            "unknown_accepted_as_known": 0.0,
+            "coverage": 0.0033613445378151263,
+            "selective_accuracy": 1.0,
+            "decisions": {
+              "ambiguous_candidates": 572,
+              "unique_supported_candidate": 2,
+              "short_response": 20,
+              "outside_registered_profiles": 1
+            },
+            "unknown_auroc": {
+              "nearest_centroid": 0.4960631311348069,
+              "low_max_probability": 0.6054304074571004
+            }
+          },
+          "single_inference": {
+            "n": 32,
+            "p50_ms": 0.6290999881457537,
+            "p95_ms": 0.8551549821277149
+          }
+        },
+        "linear_svm": {
+          "validation_macro_f1": 0.5774270648097611,
+          "fit_and_validation_s": 2.3774574999988545,
+          "convergence_warning": false,
+          "temperature": 4.029027750179074,
+          "test": {
+            "n": 595,
+            "closed_known_before_abstention": {
+              "n": 476,
+              "accuracy": 0.5168067226890757,
+              "balanced_accuracy": 0.5168067226890756,
+              "macro_f1": 0.5169526362820189,
+              "macro_ovr_auroc": 0.768413247652002,
+              "ece_10": 0.07009559262761356,
+              "nll": 1.1517330115616626,
+              "confusion_rows_true": [
+                [
+                  65,
+                  19,
+                  21,
+                  14
+                ],
+                [
+                  17,
+                  52,
+                  34,
+                  16
+                ],
+                [
+                  23,
+                  33,
+                  52,
+                  11
+                ],
+                [
+                  15,
+                  18,
+                  9,
+                  77
+                ]
+              ],
+              "per_class": {
+                "Meta-Llama-3-8B-Instruct": {
+                  "precision": 0.5416666666666666,
+                  "recall": 0.5462184873949579,
+                  "f1": 0.5439330543933054,
+                  "n": 119
+                },
+                "Mistral-7B-Instruct-v0.2": {
+                  "precision": 0.4262295081967213,
+                  "recall": 0.4369747899159664,
+                  "f1": 0.4315352697095436,
+                  "n": 119
+                },
+                "Qwen2-72B-Instruct": {
+                  "precision": 0.4482758620689655,
+                  "recall": 0.4369747899159664,
+                  "f1": 0.4425531914893617,
+                  "n": 119
+                },
+                "gemma-7b-it": {
+                  "precision": 0.652542372881356,
+                  "recall": 0.6470588235294118,
+                  "f1": 0.6497890295358649,
+                  "n": 119
+                }
+              },
+              "group_bootstrap_accuracy_95": [
+                0.47689075630252103,
+                0.5651260504201681
+              ]
+            },
+            "unknown_n": 119,
+            "unknown_recall": 0.008403361344537815,
+            "false_unknown_rate": 0.0,
+            "missed_unknown_including_abstentions": 0.9915966386554622,
+            "unknown_accepted_as_known": 0.0,
+            "coverage": 0.0016806722689075631,
+            "selective_accuracy": 1.0,
+            "decisions": {
+              "ambiguous_candidates": 573,
+              "short_response": 20,
+              "outside_registered_profiles": 1,
+              "unique_supported_candidate": 1
+            },
+            "unknown_auroc": {
+              "nearest_centroid": 0.4960631311348069,
+              "low_max_probability": 0.5997104724242639
+            }
+          },
+          "single_inference": {
+            "n": 32,
+            "p50_ms": 0.6799999973736703,
+            "p95_ms": 0.8282099850475788
+          }
+        },
+        "random_forest": {
+          "validation_macro_f1": 0.6330921792421282,
+          "fit_and_validation_s": 1.2373292999982368,
+          "convergence_warning": false,
+          "temperature": 0.4304403916178006,
+          "test": {
+            "n": 595,
+            "closed_known_before_abstention": {
+              "n": 476,
+              "accuracy": 0.615546218487395,
+              "balanced_accuracy": 0.615546218487395,
+              "macro_f1": 0.6086910956244771,
+              "macro_ovr_auroc": 0.8478803286020291,
+              "ece_10": 0.05027637966617835,
+              "nll": 0.9112315608234139,
+              "confusion_rows_true": [
+                [
+                  71,
+                  16,
+                  12,
+                  20
+                ],
+                [
+                  10,
+                  73,
+                  20,
+                  16
+                ],
+                [
+                  10,
+                  40,
+                  49,
+                  20
+                ],
+                [
+                  4,
+                  10,
+                  5,
+                  100
+                ]
+              ],
+              "per_class": {
+                "Meta-Llama-3-8B-Instruct": {
+                  "precision": 0.7473684210526316,
+                  "recall": 0.5966386554621849,
+                  "f1": 0.6635514018691588,
+                  "n": 119
+                },
+                "Mistral-7B-Instruct-v0.2": {
+                  "precision": 0.5251798561151079,
+                  "recall": 0.6134453781512605,
+                  "f1": 0.5658914728682171,
+                  "n": 119
+                },
+                "Qwen2-72B-Instruct": {
+                  "precision": 0.5697674418604651,
+                  "recall": 0.4117647058823529,
+                  "f1": 0.47804878048780486,
+                  "n": 119
+                },
+                "gemma-7b-it": {
+                  "precision": 0.6410256410256411,
+                  "recall": 0.8403361344537815,
+                  "f1": 0.7272727272727273,
+                  "n": 119
+                }
+              },
+              "group_bootstrap_accuracy_95": [
+                0.5672268907563025,
+                0.6659663865546218
+              ]
+            },
+            "unknown_n": 119,
+            "unknown_recall": 0.008403361344537815,
+            "false_unknown_rate": 0.0,
+            "missed_unknown_including_abstentions": 0.9915966386554622,
+            "unknown_accepted_as_known": 0.01680672268907563,
+            "coverage": 0.05042016806722689,
+            "selective_accuracy": 0.9333333333333333,
+            "decisions": {
+              "ambiguous_candidates": 544,
+              "unique_supported_candidate": 30,
+              "short_response": 20,
+              "outside_registered_profiles": 1
+            },
+            "unknown_auroc": {
+              "nearest_centroid": 0.4960631311348069,
+              "low_max_probability": 0.5892768872254783
+            }
+          },
+          "single_inference": {
+            "n": 32,
+            "p50_ms": 3.3641999907558784,
+            "p95_ms": 3.8056400037021376
+          }
+        },
+        "mlp": {
+          "validation_macro_f1": 0.5967920245898383,
+          "fit_and_validation_s": 1.6314284999971278,
+          "convergence_warning": true,
+          "temperature": 4.143537737528138,
+          "test": {
+            "n": 595,
+            "closed_known_before_abstention": {
+              "n": 476,
+              "accuracy": 0.5525210084033614,
+              "balanced_accuracy": 0.5525210084033614,
+              "macro_f1": 0.5502575551251111,
+              "macro_ovr_auroc": 0.7946825789139185,
+              "ece_10": 0.02614384396529858,
+              "nll": 1.0590297536408184,
+              "confusion_rows_true": [
+                [
+                  66,
+                  22,
+                  17,
+                  14
+                ],
+                [
+                  19,
+                  56,
+                  34,
+                  10
+                ],
+                [
+                  23,
+                  33,
+                  51,
+                  12
+                ],
+                [
+                  12,
+                  10,
+                  7,
+                  90
+                ]
+              ],
+              "per_class": {
+                "Meta-Llama-3-8B-Instruct": {
+                  "precision": 0.55,
+                  "recall": 0.5546218487394958,
+                  "f1": 0.5523012552301255,
+                  "n": 119
+                },
+                "Mistral-7B-Instruct-v0.2": {
+                  "precision": 0.4628099173553719,
+                  "recall": 0.47058823529411764,
+                  "f1": 0.4666666666666667,
+                  "n": 119
+                },
+                "Qwen2-72B-Instruct": {
+                  "precision": 0.46788990825688076,
+                  "recall": 0.42857142857142855,
+                  "f1": 0.4473684210526316,
+                  "n": 119
+                },
+                "gemma-7b-it": {
+                  "precision": 0.7142857142857143,
+                  "recall": 0.7563025210084033,
+                  "f1": 0.7346938775510204,
+                  "n": 119
+                }
+              },
+              "group_bootstrap_accuracy_95": [
+                0.5084033613445378,
+                0.5945903361344538
+              ]
+            },
+            "unknown_n": 119,
+            "unknown_recall": 0.008403361344537815,
+            "false_unknown_rate": 0.0,
+            "missed_unknown_including_abstentions": 0.9915966386554622,
+            "unknown_accepted_as_known": 0.008403361344537815,
+            "coverage": 0.023529411764705882,
+            "selective_accuracy": 0.9285714285714286,
+            "decisions": {
+              "ambiguous_candidates": 560,
+              "unique_supported_candidate": 14,
+              "short_response": 20,
+              "outside_registered_profiles": 1
+            },
+            "unknown_auroc": {
+              "nearest_centroid": 0.4960631311348069,
+              "low_max_probability": 0.5957029870771838
+            }
+          },
+          "single_inference": {
+            "n": 32,
+            "p50_ms": 0.6634500168729573,
+            "p95_ms": 0.9367299935547634
+          }
+        },
+        "soft_vote": {
+          "validation_macro_f1": 0.5831601087552106,
+          "fit_and_validation_s": 1.378291500004707,
+          "convergence_warning": false,
+          "temperature": 0.9893484759775462,
+          "test": {
+            "n": 595,
+            "closed_known_before_abstention": {
+              "n": 476,
+              "accuracy": 0.5714285714285714,
+              "balanced_accuracy": 0.5714285714285714,
+              "macro_f1": 0.570578971467273,
+              "macro_ovr_auroc": 0.8317680013181744,
+              "ece_10": 0.10940832725915384,
+              "nll": 0.9757413742681754,
+              "confusion_rows_true": [
+                [
+                  72,
+                  17,
+                  16,
+                  14
+                ],
+                [
+                  18,
+                  54,
+                  35,
+                  12
+                ],
+                [
+                  18,
+                  31,
+                  61,
+                  9
+                ],
+                [
+                  15,
+                  11,
+                  8,
+                  85
+                ]
+              ],
+              "per_class": {
+                "Meta-Llama-3-8B-Instruct": {
+                  "precision": 0.5853658536585366,
+                  "recall": 0.6050420168067226,
+                  "f1": 0.5950413223140496,
+                  "n": 119
+                },
+                "Mistral-7B-Instruct-v0.2": {
+                  "precision": 0.4778761061946903,
+                  "recall": 0.453781512605042,
+                  "f1": 0.46551724137931033,
+                  "n": 119
+                },
+                "Qwen2-72B-Instruct": {
+                  "precision": 0.5083333333333333,
+                  "recall": 0.5126050420168067,
+                  "f1": 0.5104602510460251,
+                  "n": 119
+                },
+                "gemma-7b-it": {
+                  "precision": 0.7083333333333334,
+                  "recall": 0.7142857142857143,
+                  "f1": 0.7112970711297071,
+                  "n": 119
+                }
+              },
+              "group_bootstrap_accuracy_95": [
+                0.5315126050420168,
+                0.615546218487395
+              ]
+            },
+            "unknown_n": 119,
+            "unknown_recall": 0.008403361344537815,
+            "false_unknown_rate": 0.0,
+            "missed_unknown_including_abstentions": 0.9915966386554622,
+            "unknown_accepted_as_known": 0.05042016806722689,
+            "coverage": 0.13781512605042018,
+            "selective_accuracy": 0.9024390243902439,
+            "decisions": {
+              "ambiguous_candidates": 492,
+              "unique_supported_candidate": 82,
+              "short_response": 20,
+              "outside_registered_profiles": 1
+            },
+            "unknown_auroc": {
+              "nearest_centroid": 0.4960631311348069,
+              "low_max_probability": 0.6038062283737023
+            }
+          },
+          "single_inference": {
+            "n": 32,
+            "p50_ms": 3.6252499994589016,
+            "p95_ms": 4.161349998321384
+          }
+        },
+        "style_lr": {
+          "validation_macro_f1": 0.65772830761447,
+          "fit_and_validation_s": 0.04242770001292229,
+          "convergence_warning": false,
+          "temperature": 1.5405176384522001,
+          "test": {
+            "n": 595,
+            "closed_known_before_abstention": {
+              "n": 476,
+              "accuracy": 0.6638655462184874,
+              "balanced_accuracy": 0.6638655462184875,
+              "macro_f1": 0.6635221105212487,
+              "macro_ovr_auroc": 0.8497340112515595,
+              "ece_10": 0.10165633863471499,
+              "nll": 0.9363003671558673,
+              "confusion_rows_true": [
+                [
+                  85,
+                  14,
+                  9,
+                  11
+                ],
+                [
+                  10,
+                  74,
+                  25,
+                  10
+                ],
+                [
+                  11,
+                  40,
+                  62,
+                  6
+                ],
+                [
+                  9,
+                  9,
+                  6,
+                  95
+                ]
+              ],
+              "per_class": {
+                "Meta-Llama-3-8B-Instruct": {
+                  "precision": 0.7391304347826086,
+                  "recall": 0.7142857142857143,
+                  "f1": 0.7264957264957265,
+                  "n": 119
+                },
+                "Mistral-7B-Instruct-v0.2": {
+                  "precision": 0.5401459854014599,
+                  "recall": 0.6218487394957983,
+                  "f1": 0.578125,
+                  "n": 119
+                },
+                "Qwen2-72B-Instruct": {
+                  "precision": 0.6078431372549019,
+                  "recall": 0.5210084033613446,
+                  "f1": 0.5610859728506787,
+                  "n": 119
+                },
+                "gemma-7b-it": {
+                  "precision": 0.7786885245901639,
+                  "recall": 0.7983193277310925,
+                  "f1": 0.7883817427385892,
+                  "n": 119
+                }
+              },
+              "group_bootstrap_accuracy_95": [
+                0.615546218487395,
+                0.7163865546218487
+              ]
+            },
+            "unknown_n": 119,
+            "unknown_recall": 0.008403361344537815,
+            "false_unknown_rate": 0.0,
+            "missed_unknown_including_abstentions": 0.9915966386554622,
+            "unknown_accepted_as_known": 0.0,
+            "coverage": 0.03697478991596639,
+            "selective_accuracy": 0.8636363636363636,
+            "decisions": {
+              "ambiguous_candidates": 552,
+              "unique_supported_candidate": 22,
+              "short_response": 20,
+              "outside_registered_profiles": 1
+            },
+            "unknown_auroc": {
+              "nearest_centroid": 0.4960631311348069,
+              "low_max_probability": 0.6637596214956571
+            }
+          },
+          "single_inference": {
+            "n": 32,
+            "p50_ms": 1.20310002239421,
+            "p95_ms": 1.6245650054770522
+          }
+        },
+        "embedding_lr": {
+          "validation_macro_f1": 0.4756884083569939,
+          "fit_and_validation_s": 0.2904862000141293,
+          "convergence_warning": false,
+          "temperature": 16.04903645629955,
+          "test": {
+            "n": 595,
+            "closed_known_before_abstention": {
+              "n": 476,
+              "accuracy": 0.4054621848739496,
+              "balanced_accuracy": 0.4054621848739496,
+              "macro_f1": 0.4020680218099479,
+              "macro_ovr_auroc": 0.6638596615116636,
+              "ece_10": 0.026368746040881623,
+              "nll": 1.288644724641618,
+              "confusion_rows_true": [
+                [
+                  57,
+                  22,
+                  23,
+                  17
+                ],
+                [
+                  26,
+                  48,
+                  25,
+                  20
+                ],
+                [
+                  33,
+                  36,
+                  30,
+                  20
+                ],
+                [
+                  26,
+                  17,
+                  18,
+                  58
+                ]
+              ],
+              "per_class": {
+                "Meta-Llama-3-8B-Instruct": {
+                  "precision": 0.4014084507042254,
+                  "recall": 0.4789915966386555,
+                  "f1": 0.4367816091954023,
+                  "n": 119
+                },
+                "Mistral-7B-Instruct-v0.2": {
+                  "precision": 0.3902439024390244,
+                  "recall": 0.40336134453781514,
+                  "f1": 0.39669421487603307,
+                  "n": 119
+                },
+                "Qwen2-72B-Instruct": {
+                  "precision": 0.3125,
+                  "recall": 0.25210084033613445,
+                  "f1": 0.27906976744186046,
+                  "n": 119
+                },
+                "gemma-7b-it": {
+                  "precision": 0.5043478260869565,
+                  "recall": 0.48739495798319327,
+                  "f1": 0.49572649572649574,
+                  "n": 119
+                }
+              },
+              "group_bootstrap_accuracy_95": [
+                0.36554621848739494,
+                0.4432773109243697
+              ]
+            },
+            "unknown_n": 119,
+            "unknown_recall": 0.008403361344537815,
+            "false_unknown_rate": 0.0,
+            "missed_unknown_including_abstentions": 0.9915966386554622,
+            "unknown_accepted_as_known": 0.0,
+            "coverage": 0.0,
+            "selective_accuracy": null,
+            "decisions": {
+              "ambiguous_candidates": 574,
+              "short_response": 20,
+              "outside_registered_profiles": 1
+            },
+            "unknown_auroc": {
+              "nearest_centroid": 0.4960631311348069,
+              "low_max_probability": 0.4855412753336628
+            }
+          },
+          "single_inference": {
+            "n": 32,
+            "p50_ms": 1.3991500018164515,
+            "p95_ms": 1.7573399934917688
+          }
+        },
+        "lightgbm": {
+          "validation_macro_f1": 0.6958241544859283,
+          "fit_and_validation_s": 7.986110300000291,
+          "convergence_warning": false,
+          "temperature": 1.236908925237067,
+          "test": {
+            "n": 595,
+            "closed_known_before_abstention": {
+              "n": 476,
+              "accuracy": 0.6533613445378151,
+              "balanced_accuracy": 0.6533613445378151,
+              "macro_f1": 0.652504016940437,
+              "macro_ovr_auroc": 0.8813290021891109,
+              "ece_10": 0.04894064145835481,
+              "nll": 0.7934478846883459,
+              "confusion_rows_true": [
+                [
+                  86,
+                  14,
+                  8,
+                  11
+                ],
+                [
+                  11,
+                  65,
+                  34,
+                  9
+                ],
+                [
+                  9,
+                  41,
+                  60,
+                  9
+                ],
+                [
+                  4,
+                  7,
+                  8,
+                  100
+                ]
+              ],
+              "per_class": {
+                "Meta-Llama-3-8B-Instruct": {
+                  "precision": 0.7818181818181819,
+                  "recall": 0.7226890756302521,
+                  "f1": 0.7510917030567685,
+                  "n": 119
+                },
+                "Mistral-7B-Instruct-v0.2": {
+                  "precision": 0.5118110236220472,
+                  "recall": 0.5462184873949579,
+                  "f1": 0.5284552845528455,
+                  "n": 119
+                },
+                "Qwen2-72B-Instruct": {
+                  "precision": 0.5454545454545454,
+                  "recall": 0.5042016806722689,
+                  "f1": 0.5240174672489083,
+                  "n": 119
+                },
+                "gemma-7b-it": {
+                  "precision": 0.7751937984496124,
+                  "recall": 0.8403361344537815,
+                  "f1": 0.8064516129032258,
+                  "n": 119
+                }
+              },
+              "group_bootstrap_accuracy_95": [
+                0.6071428571428571,
+                0.6995798319327731
+              ]
+            },
+            "unknown_n": 119,
+            "unknown_recall": 0.008403361344537815,
+            "false_unknown_rate": 0.0,
+            "missed_unknown_including_abstentions": 0.9915966386554622,
+            "unknown_accepted_as_known": 0.058823529411764705,
+            "coverage": 0.19327731092436976,
+            "selective_accuracy": 0.9130434782608695,
+            "decisions": {
+              "ambiguous_candidates": 459,
+              "unique_supported_candidate": 115,
+              "short_response": 20,
+              "outside_registered_profiles": 1
+            },
+            "unknown_auroc": {
+              "nearest_centroid": 0.4960631311348069,
+              "low_max_probability": 0.646034884542052
+            }
+          },
+          "single_inference": {
+            "n": 32,
+            "p50_ms": 0.9398499969393015,
+            "p95_ms": 1.256299989472609
+          }
+        },
+        "xgboost": {
+          "validation_macro_f1": 0.6962624253561317,
+          "fit_and_validation_s": 9.352024699997855,
+          "convergence_warning": false,
+          "temperature": 1.4736718973290444,
+          "test": {
+            "n": 595,
+            "closed_known_before_abstention": {
+              "n": 476,
+              "accuracy": 0.6554621848739496,
+              "balanced_accuracy": 0.6554621848739495,
+              "macro_f1": 0.6543589081404266,
+              "macro_ovr_auroc": 0.8788338864957748,
+              "ece_10": 0.05074697757969384,
+              "nll": 0.7983598113059998,
+              "confusion_rows_true": [
+                [
+                  83,
+                  15,
+                  10,
+                  11
+                ],
+                [
+                  10,
+                  70,
+                  28,
+                  11
+                ],
+                [
+                  13,
+                  36,
+                  61,
+                  9
+                ],
+                [
+                  4,
+                  10,
+                  7,
+                  98
+                ]
+              ],
+              "per_class": {
+                "Meta-Llama-3-8B-Instruct": {
+                  "precision": 0.7545454545454545,
+                  "recall": 0.6974789915966386,
+                  "f1": 0.7248908296943232,
+                  "n": 119
+                },
+                "Mistral-7B-Instruct-v0.2": {
+                  "precision": 0.5343511450381679,
+                  "recall": 0.5882352941176471,
+                  "f1": 0.56,
+                  "n": 119
+                },
+                "Qwen2-72B-Instruct": {
+                  "precision": 0.5754716981132075,
+                  "recall": 0.5126050420168067,
+                  "f1": 0.5422222222222223,
+                  "n": 119
+                },
+                "gemma-7b-it": {
+                  "precision": 0.7596899224806202,
+                  "recall": 0.8235294117647058,
+                  "f1": 0.7903225806451613,
+                  "n": 119
+                }
+              },
+              "group_bootstrap_accuracy_95": [
+                0.6071428571428571,
+                0.7037815126050421
+              ]
+            },
+            "unknown_n": 119,
+            "unknown_recall": 0.008403361344537815,
+            "false_unknown_rate": 0.0,
+            "missed_unknown_including_abstentions": 0.9915966386554622,
+            "unknown_accepted_as_known": 0.05042016806722689,
+            "coverage": 0.20672268907563024,
+            "selective_accuracy": 0.9349593495934959,
+            "decisions": {
+              "ambiguous_candidates": 451,
+              "unique_supported_candidate": 123,
+              "short_response": 20,
+              "outside_registered_profiles": 1
+            },
+            "unknown_auroc": {
+              "nearest_centroid": 0.4960631311348069,
+              "low_max_probability": 0.6520725937433797
+            }
+          },
+          "single_inference": {
+            "n": 32,
+            "p50_ms": 0.930099980905652,
+            "p95_ms": 1.1247149901464581
+          }
+        }
+      },
+      "skipped": {},
+      "winner_by_validation": "xgboost",
+      "calibrated_prefixes": [
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "prefix_transfer_estimated_tokens": {
+        "64": {
+          "n": 555,
+          "closed_known_before_abstention": {
+            "n": 438,
+            "accuracy": 0.4840182648401826,
+            "macro_f1": 0.46985399331694955,
+            "ece_10": 0.06756589803249326
+          },
+          "unknown_n": 117,
+          "unknown_recall": 0.017094017094017096,
+          "false_unknown_rate": 0.0228310502283105,
+          "missed_unknown_including_abstentions": 0.9829059829059829,
+          "unknown_accepted_as_known": 0.0,
+          "coverage": 0.08468468468468468,
+          "selective_accuracy": 0.8085106382978723,
+          "decisions": {
+            "ambiguous_candidates": 487,
+            "unique_supported_candidate": 47,
+            "outside_registered_profiles": 12,
+            "short_response": 9
+          },
+          "unknown_auroc": {
+            "nearest_centroid": 0.506595636732623,
+            "low_max_probability": 0.6349178472466144
+          }
+        },
+        "128": {
+          "n": 501,
+          "closed_known_before_abstention": {
+            "n": 393,
+            "accuracy": 0.48854961832061067,
+            "macro_f1": 0.47661140385324413,
+            "ece_10": 0.08192234169739196
+          },
+          "unknown_n": 108,
+          "unknown_recall": 0.0,
+          "false_unknown_rate": 0.005089058524173028,
+          "missed_unknown_including_abstentions": 1.0,
+          "unknown_accepted_as_known": 0.0,
+          "coverage": 0.05588822355289421,
+          "selective_accuracy": 0.9285714285714286,
+          "decisions": {
+            "ambiguous_candidates": 471,
+            "unique_supported_candidate": 28,
+            "outside_registered_profiles": 2
+          },
+          "unknown_auroc": {
+            "nearest_centroid": 0.5187541230798228,
+            "low_max_probability": 0.6382291961172368
+          }
+        },
+        "256": {
+          "n": 421,
+          "closed_known_before_abstention": {
+            "n": 332,
+            "accuracy": 0.6024096385542169,
+            "macro_f1": 0.60372329360848,
+            "ece_10": 0.07674559609717634
+          },
+          "unknown_n": 89,
+          "unknown_recall": 0.033707865168539325,
+          "false_unknown_rate": 0.024096385542168676,
+          "missed_unknown_including_abstentions": 0.9662921348314607,
+          "unknown_accepted_as_known": 0.0,
+          "coverage": 0.09263657957244656,
+          "selective_accuracy": 1.0,
+          "decisions": {
+            "ambiguous_candidates": 371,
+            "outside_registered_profiles": 11,
+            "unique_supported_candidate": 39
+          },
+          "unknown_auroc": {
+            "nearest_centroid": 0.501421416001083,
+            "low_max_probability": 0.6712806281304995
+          }
+        },
+        "512": {
+          "n": 247,
+          "closed_known_before_abstention": {
+            "n": 208,
+            "accuracy": 0.7211538461538461,
+            "macro_f1": 0.7193967701152169,
+            "ece_10": 0.04189864975901751
+          },
+          "unknown_n": 39,
+          "unknown_recall": 0.0,
+          "false_unknown_rate": 0.004807692307692308,
+          "missed_unknown_including_abstentions": 1.0,
+          "unknown_accepted_as_known": 0.10256410256410256,
+          "coverage": 0.3481781376518219,
+          "selective_accuracy": 0.9069767441860465,
+          "decisions": {
+            "ambiguous_candidates": 160,
+            "unique_supported_candidate": 86,
+            "outside_registered_profiles": 1
+          },
+          "unknown_auroc": {
+            "nearest_centroid": 0.569526627218935,
+            "low_max_probability": 0.6749260355029586
+          }
+        },
+        "1024": {
+          "n": 26,
+          "closed_known_before_abstention": {
+            "n": 22,
+            "accuracy": 0.6818181818181818,
+            "macro_f1": 0.46645021645021645,
+            "ece_10": 0.22934603555635977
+          },
+          "unknown_n": 4,
+          "unknown_recall": 0.0,
+          "false_unknown_rate": 0.0,
+          "missed_unknown_including_abstentions": 1.0,
+          "unknown_accepted_as_known": 0.0,
+          "coverage": 0.2692307692307692,
+          "selective_accuracy": 0.8571428571428571,
+          "decisions": {
+            "ambiguous_candidates": 19,
+            "unique_supported_candidate": 7
+          },
+          "unknown_auroc": {
+            "nearest_centroid": 0.45454545454545453,
+            "low_max_probability": 0.7386363636363636
+          }
+        }
+      }
+    },
+    "B": {
+      "same_as": "A",
+      "reason": "no additional training signals"
+    },
+    "C": {
+      "same_as": "B",
+      "reason": "no additional training signals"
+    }
+  },
+  "resources": {
+    "artifact_bytes": 438845,
+    "process_rss_bytes": 641888256,
+    "process_peak_working_set_bytes": 749613056
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "repository": "https://github.com/tatsu-lab/alpaca_eval/tree/cd543a149df89434d8a54582c0151c0b945c3d20",
+  "source_sha256": {
+    "Meta-Llama-3-8B-Instruct": "c698a502f05b2de1270562073807a6161f0f335f3ed3879ba3666b1d8af1bec6",
+    "Mistral-7B-Instruct-v0.2": "d4536ee76a8bfbff745b220da249c6f331242b73b63b8ce18d0f79c234959c36",
+    "Qwen2-72B-Instruct": "cc5d420f5a7ca46292c4f9b4e170445d3770168bf4e6f957a03ae6b8869ae905",
+    "gemma-7b-it": "fc3bbec3647638f35409ab726229fdc582b1f8b0d0c41a5c01171e883e0aa66c",
+    "Mixtral-8x7B-Instruct-v0.1": "a8dd5de12218c9dffb37c1c40b2259031662c3d9c4f588e3c20026f8562db8aa"
+  },
+  "shared_prompts": 805,
+  "prompt_groups": 794,
+  "held_out_source": "Mixtral-8x7B-Instruct-v0.1",
+  "skipped_empty": 0
+}
