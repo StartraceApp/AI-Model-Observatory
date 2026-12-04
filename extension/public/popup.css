@@ -46,6 +46,9 @@ label {
   align-items: flex-start;
   font-weight: 400;
 }
+.check + .check {
+  margin-top: 12px;
+}
 input {
   accent-color: #176957;
 }

@@ -1,0 +1,83 @@
+{
+  "date": "2026-12-05",
+  "timezone": "Asia/Shanghai",
+  "os": "Windows",
+  "node": "22.23.2",
+  "pnpm": "12.14.0",
+  "playwright": "1.65.2",
+  "chrome_archive": {
+    "bytes": 217364368,
+    "md5": "fc3d1b027721e0e5efe37220e62c0042",
+    "sha256": "3e2514fddb71f6727e2079369e03a6a4e105adcb28f05a6bfd875b782bddc431"
+  },
+  "source": "replay",
+  "site_fixture": "loopback",
+  "real_account_tested": false,
+  "build_exit": 0,
+  "unit_pass": 8,
+  "unit_fail": 0,
+  "ruff_exit": 0,
+  "runs": [
+    {
+      "exit_code": 0,
+      "browser": "158.0.4370.45",
+      "backend": "fixture",
+      "events": 9,
+      "modelRequests": 0,
+      "fixtureRequests": 1,
+      "optionalPrompt": true,
+      "fixtureRttMs": 75,
+      "headersMs": 6,
+      "longTaskMs": 80,
+      "pageHidden": true,
+      "sqlite_assertions": "not_applicable"
+    },
+    {
+      "exit_code": 0,
+      "browser": "158.0.4370.45",
+      "backend": "real-local",
+      "events": 6,
+      "modelRequests": 0,
+      "fixtureRequests": 1,
+      "optionalPrompt": true,
+      "fixtureRttMs": 75,
+      "headersMs": 6,
+      "longTaskMs": 80,
+      "pageHidden": true,
+      "sqlite_assertions": "passed"
+    },
+    {
+      "exit_code": 0,
+      "browser": "159.0.8154.6",
+      "backend": "fixture",
+      "events": 9,
+      "modelRequests": 0,
+      "fixtureRequests": 1,
+      "optionalPrompt": true,
+      "fixtureRttMs": 75,
+      "headersMs": 7,
+      "longTaskMs": 80,
+      "pageHidden": true,
+      "sqlite_assertions": "not_applicable"
+    },
+    {
+      "exit_code": 0,
+      "browser": "159.0.8154.6",
+      "backend": "real-local",
+      "events": 6,
+      "modelRequests": 0,
+      "fixtureRequests": 1,
+      "optionalPrompt": true,
+      "fixtureRttMs": 75,
+      "headersMs": 5,
+      "longTaskMs": 80,
+      "pageHidden": true,
+      "sqlite_assertions": "passed"
+    }
+  ],
+  "simulated_inputs": [
+    "navigator.connection.rtt=75 ms",
+    "brief document.hidden transition",
+    "80 ms main-thread task"
+  ]
+}

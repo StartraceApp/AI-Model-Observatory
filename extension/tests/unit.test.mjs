@@ -9,6 +9,21 @@ const message = {
   channel: "final",
   content: { content_type: "text", parts: [""] },
 };
+test("browser timing preserves observed zero durations, omits unavailable RTT and rejects invalid types", () => {
+  const clean = (timing) => cleanSignal({ message_id: "a", phase: "partial", timing }).timing;
+  assert.deepEqual(
+    clean({ network_ms: 0, headers_ms: 0, page_hidden: false, long_task_ms: 0 }),
+    { headers_ms: 0, page_hidden: false, long_task_ms: 0 },
+  );
+  assert.deepEqual(
+    clean({ network_ms: 75, headers_ms: 13.7, page_hidden: true, long_task_ms: 51.8 }),
+    { network_ms: 75, headers_ms: 14, page_hidden: true, long_task_ms: 52 },
+  );
+  assert.deepEqual(
+    clean({ network_ms: -2, headers_ms: Infinity, page_hidden: "false", long_task_ms: NaN }),
+    {},
+  );
+});
 test("SSE handles every UTF-8 boundary, CRLF, bare CR, multiline and trailing data", () => {
   const bytes = new TextEncoder().encode(
     ": ignore\r\nevent: delta\r\ndata: 中文\r\ndata: two\r\n\r\ndata: x\r\rdata: [DONE]",
@@ -80,7 +95,10 @@ test("hidden messages, tool output and unrelated metadata cannot become assistan
   assert.equal(t.snapshot(2).length, 0);
   t.consume(JSON.stringify({ message }), 3);
   t.consume(
-    JSON.stringify({ type: "error", error: { code: "rate_limit_exceeded", message: "private" } }),
+    JSON.stringify({
+      type: "error",
+      error: { code: "rate_limit_exceeded", message: "private" },
+    }),
     4,
   );
   const out = t.snapshot(6, "eof")[0];
@@ -102,7 +120,12 @@ test("explicit tool parent IDs join requests and results without reading argumen
   const t = new Turn(1);
   t.consume(
     JSON.stringify({
-      message: { ...message, id: "call", recipient: "calculator", content: { parts: ["private"] } },
+      message: {
+        ...message,
+        id: "call",
+        recipient: "calculator",
+        content: { parts: ["private"] },
+      },
     }),
     2,
   );

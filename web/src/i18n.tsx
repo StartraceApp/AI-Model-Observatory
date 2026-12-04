@@ -1,0 +1,405 @@
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+} from "react";
+
+// Chinese interface copy is the source key. Keep model IDs, prompts and evidence outside this catalog.
+const english = {
+  尚未训练: "Untrained",
+  回复过短: "Reply too short",
+  "沿用完整回复校准，前缀表现待验证":
+    "Calibrated on full replies. Prefix accuracy is unverified.",
+  已按当前前缀长度校准: "Calibrated for this prefix length",
+  完整回复校准: "Calibrated on full replies",
+  本地模型: "Local model",
+  实时采集: "Live",
+  历史导入: "Imported",
+  受控回放: "Replay",
+  受控实验: "Controlled test",
+  符合画像: "Known profile",
+  未知来源: "Unknown source",
+  证据不足: "Insufficient evidence",
+  待核查: "Needs review",
+  生成中: "Streaming",
+  已完成: "Complete",
+  已取消: "Cancelled",
+  出错: "Error",
+  报告标识切换: "Reported model changed",
+  同条回复标识更新: "Report revised on the same reply",
+  首次观测标识: "New reported identifier",
+  页面与报告不同: "Page and report differ",
+  报告字段不同: "Report fields differ",
+  选择与报告标识不同: "Selected and reported IDs differ",
+  标识一致: "Matching IDs",
+  无法比较: "Unavailable",
+  统计变化: "Statistical change",
+  已审核: "Approved",
+  待审核: "Pending review",
+  已隔离: "Quarantined",
+  实时观测: "Live monitor",
+  会话时间线: "Timeline",
+  指纹分析: "Fingerprints",
+  能力诊断: "Diagnostics",
+  性能与漂移: "Performance and drift",
+  事件中心: "Events",
+  数据与设置: "Data and settings",
+  连接本地观测台: "Connect to your observatory",
+  在项目终端运行: "In the project terminal, run",
+  "获取五分钟内有效的一次性配对码。":
+    "for a single-use pairing code valid for five minutes.",
+  配对码: "Pairing code",
+  连接观测台: "Connect",
+  独立行为归因: "Independent behavioral attribution",
+  已登记类别内的条件概率: "Probabilities conditional on registered classes",
+  "当前没有适用的已校准结果。": "No calibrated result applies to this reply.",
+  观测时间: "Observed",
+  "客户端 / 来源": "Client / source",
+  报告标识: "Reported ID",
+  行为归因: "Behavioral attribution",
+  首内容: "First content",
+  总耗时: "Total time",
+  状态: "Status",
+  "当前筛选范围内没有回复。可从终端导入会话，或在获得授权后连接采集器。":
+    "No replies match these filters. Import a conversation from the terminal or connect an authorized collector.",
+  回复证据: "Reply evidence",
+  "关闭 ×": "Close ×",
+  用户选择: "User selection",
+  服务端报告: "Server report",
+  客户端配置: "Client configuration",
+  标识比较: "ID comparison",
+  样本与审核: "Sample review",
+  审核纳入候选: "Approve as a candidate",
+  隔离: "Quarantine",
+  冻结同层基线: "Freeze this group’s baseline",
+  可见元数据: "Visible metadata",
+  时间观测: "Timing",
+  工具顺序: "Tool sequence",
+  漂移证据: "Drift evidence",
+  分类依据: "Classification evidence",
+  流式前缀判断: "Streaming prefix estimates",
+  行为特征: "Behavioral features",
+  画像编号: "Profile ID",
+  "删除这条回复并移除相关画像基线？":
+    "Delete this reply and its associated profile baselines?",
+  删除记录: "Delete record",
+  数学: "Math",
+  逻辑: "Logic",
+  编程: "Coding",
+  指令遵循: "Instruction following",
+  长上下文: "Long context",
+  规划: "Planning",
+  鲁棒性: "Robustness",
+  工具: "Tools",
+  手动能力诊断: "Manual diagnostics",
+  "每题由你在目标客户端提交一次，可能消耗该客户端额度。成绩对应本次测试。编程题需要命令行隔离评分。":
+    "Submit each item once in the target client. This may use its quota. Scores describe this test only. Grade coding items in the isolated command-line runner.",
+  能力维度: "Skill",
+  数据分区: "Dataset split",
+  训练: "Training",
+  验证: "Validation",
+  验收: "Acceptance",
+  难度: "Difficulty",
+  种子: "Seed",
+  变体: "Variant",
+  生成题目: "Generate item",
+  "主动诊断已关闭，可在「数据与设置」启用。":
+    "Active diagnostics are off. Enable them in Data and settings.",
+  请求预算: "Request budget",
+  本次模型及设置标识: "Model and settings for this run",
+  "可见推理 token（选填）": "Reported reasoning tokens (optional)",
+  粘贴本次回答: "Paste the reply for this test",
+  评分: "Score",
+  建议下一题难度: "Suggested next difficulty",
+  本地评分: "Score locally",
+  验证题监控: "Validation monitoring",
+  "按客户端、配置、维度、难度和题库版本分组。同一种子的重复作答仅保留首次有效观测参与变化检测。冻结前请核对该组历史验证成绩处于稳定期。":
+    "Results are grouped by client, configuration, skill, difficulty and item bank version. Change detection uses the first valid result per seed. Check that historical validation scores were stable before freezing a baseline.",
+  出现变化: "Change detected",
+  监控中: "Monitoring",
+  "确认该组历史验证样本适合作为稳定基线？":
+    "Use this group’s historical validation samples as a stable baseline?",
+  已冻结并校准: "Baseline frozen and calibrated",
+  "已冻结，独立校准窗口不足":
+    "Baseline frozen. More independent windows are needed for calibration.",
+  审核并冻结该组基线: "Review and freeze this baseline",
+  接收观测事件: "Receive observations",
+  "允许 Codex 只读采集": "Allow read-only Codex collection",
+  提取行为特征: "Extract behavioral features",
+  运行本地分类器: "Run the local classifier",
+  检测分布漂移: "Detect distribution drift",
+  启用主动诊断: "Enable active diagnostics",
+  保存语义向量: "Store semantic vectors",
+  保存过滤后的问答原文: "Store filtered prompt and reply text",
+  "基线已冻结，校准证据不足。":
+    "Baseline frozen. Calibration needs more evidence.",
+  已保存: "Saved",
+  "正在连接本地服务…": "Connecting to the local service…",
+  本地实例: "Local instance",
+  实时连接: "Connected",
+  等待重连: "Reconnecting",
+  模型观测台: "Model observatory",
+  浅色模式: "Light mode",
+  深色模式: "Dark mode",
+  关闭: "Close",
+  客户端: "Client",
+  全部客户端: "All clients",
+  来源: "Source",
+  全部来源: "All sources",
+  筛选报告或配置标识: "Filter reported or configured ID",
+  观测回复: "Replies observed",
+  正在生成: "Streaming",
+  最近回复: "Latest reply",
+  推理强度: "Reasoning effort",
+  首内容延迟: "Time to first content",
+  可见推理耗时: "Reported reasoning time",
+  "输入 / 缓存 token": "Input / cached tokens",
+  "输出 / 推理 token": "Output / reasoning tokens",
+  上下文压缩: "Context compactions",
+  主窗口已用额度: "Primary quota used",
+  "可验证测试通过 / 失败": "Verified tests passed / failed",
+  工具调用: "Tool calls",
+  行为偏移: "Behavioral drift",
+  "查看完整证据 →": "View full evidence →",
+  等待第一条观测: "Waiting for the first observation",
+  近期能力测试: "Latest capability test",
+  未评分: "Unscored",
+  尚无可用成绩: "No scores yet",
+  "查看能力诊断 →": "View diagnostics →",
+  近期回复: "Recent replies",
+  回复记录: "Reply history",
+  "查看公开历史实验 · AlpacaEval": "Public benchmark results · AlpacaEval",
+  "以下结果来自五组公开历史输出。四个来源参与登记，另一个来源用于未知类别测试。当前 ChatGPT 和 Codex 的归因能力仍需各自验证。":
+    "These results use five groups of historical public outputs. Four sources were registered and one was held out for unknown-source testing. Current ChatGPT and Codex attribution each require separate validation.",
+  冻结基线: "Frozen baselines",
+  恢复为新版本: "Restore as a new version",
+  "可在完整回复的证据页审核样本并冻结基线。":
+    "Open a completed reply to review its evidence and freeze a baseline.",
+  观测事件: "Observed events",
+  "当前页关联的最近 500 条事件范围":
+    "Events linked to this page, drawn from the latest 500 events",
+  没有匹配的事件: "No matching events",
+  本地采集与隐私: "Local collection and privacy",
+  "后续问答将以过滤后的原文保存在本机。确认启用？":
+    "Store filtered text from future prompts and replies on this device?",
+  "详细记录保留天数，0 为长期保留":
+    "Days to retain detailed records (0 keeps them indefinitely)",
+  "立即按新的保留期清理过期记录？":
+    "Apply the new retention period and remove expired records now?",
+  "原文开关只影响后续写入。删除独立备份及训练产物需在本机另行处理。":
+    "The text setting applies to future writes. Remove separate backups and trained models locally.",
+  导出观测记录: "Export observations",
+  "使用观测页筛选条件，覆盖全部分页。包含特征和证据，省略问答原文。":
+    "Export all pages matching the monitor filters. Files include features and evidence. Prompt and reply text is omitted.",
+  实例管理: "Instance management",
+  "运行 amo doctor 查看安装状态，运行 amo pair 配对扩展。":
+    "Run amo doctor to check the installation and amo pair to pair the extension.",
+  退出本机面板: "Sign out of this dashboard",
+  "清空所有观测、诊断、基线和采集进度。输入 CLEAR 确认":
+    "Type CLEAR to delete all observations, diagnostics, baselines and collection progress.",
+  清空观测数据库: "Clear observation database",
+  上一页: "Previous",
+  下一页: "Next",
+  当前样本缺少所需观测: "The current sample lacks the required observations.",
+  "报告标识覆盖 · 回复数": "Replies by reported ID",
+  "行为归因与报告对照 · 横轴为推断":
+    "Reported and inferred IDs · predictions on the horizontal axis",
+  "已登记类别最高条件概率 · 回复数":
+    "Replies by highest conditional probability",
+  "推理设置覆盖 · 回复数": "Replies by reasoning setting",
+  "响应时间 · 秒": "Response time · seconds",
+  "可见输出速度 · 字符 / 秒": "Visible output · characters per second",
+  首内容至结束: "First content to finish",
+  行为偏移分数: "Behavioral drift score",
+  偏移: "Drift",
+  "网络耗时与首内容延迟 · 毫秒": "Network time and first content latency · ms",
+  网络: "Network",
+  "每日隔离比例 · UTC，%": "Daily quarantine rate · UTC, %",
+  "Token 使用 · 客户端报告": "Client-reported token usage",
+  输入: "Input",
+  缓存: "Cached",
+  输出: "Output",
+  能力画像: "Capability profile",
+  目标: "Target",
+  八维平均成绩: "Mean scores across eight skills",
+  "逐题成绩 · 按测试时间": "Item scores over time",
+  独立评估: "Independent evaluation",
+  "读取评估报告失败。": "Could not load the evaluation reports.",
+  "当前实例尚无已启用的分类器报告。训练并校准后可查看独立测试混淆矩阵。":
+    "No active classifier reports are available. Train and calibrate a classifier to see its held-out confusion matrix.",
+  方案: "Method",
+  "融合方案含报告元数据。": "The combined method uses reported metadata.",
+  "独立行为分类。": "Classification uses behavioral evidence.",
+  "以下闭集成绩按登记标签计算，包含拒识前预测。":
+    "Closed-set scores use registered labels and predictions before abstention.",
+  已知测试样本: "Known test samples",
+  准确率: "Accuracy",
+  校准误差: "Calibration error",
+  未知样本: "Unknown samples",
+  未知召回: "Unknown recall",
+  误拒为未知: "False unknown rate",
+  分类覆盖: "Coverage",
+  "独立测试混淆矩阵 · 行为登记标签，列为预测":
+    "Held-out confusion matrix · registered labels in rows, predictions in columns",
+  "算法比较、前缀表现和逐类指标":
+    "Algorithms, prefix performance and per-class metrics",
+  字段格式不符合事件协议: "The fields do not match the event format.",
+  参数无效或与现有记录冲突:
+    "Invalid parameters or a conflict with an existing record.",
+  配对码无效或已过期: "The pairing code is invalid or expired.",
+  采集已暂停: "Collection is paused.",
+  仅可审核完整回复: "Only completed replies can be reviewed.",
+  "同层独立验证题少于 20 条":
+    "This group has fewer than 20 independent validation items.",
+  同层已审核样本不足: "This group needs more approved samples.",
+  设置无效: "Invalid settings.",
+  请输入测试设置标识: "Enter a label for the test configuration.",
+  请先启用主动诊断: "Enable active diagnostics first.",
+  操作失败: "Request failed",
+  语言: "Language",
+  校准组不足: "Too few calibration groups",
+  多个候选无法区分: "Ambiguous candidates",
+  偏离登记画像: "Outside registered profiles",
+  单一候选符合条件: "One supported candidate",
+  语言或任务缺少覆盖: "Unsupported language or task",
+  编码器不匹配: "Encoder mismatch",
+  特征版本不兼容: "Incompatible feature version",
+  模型版本无效: "Invalid model version",
+  "{chars} 字符 · 约 {tokens} token · {tools} 次工具调用":
+    "{chars} characters · about {tokens} tokens · {tools} tool calls",
+  "本页 {shown} 条 · 库内 {total} 条":
+    "{shown} on this page · {total} in the database",
+  "第 {page} 页": "Page {page}",
+  "最近 500 次诊断中，同分区同难度有 {count} 项有效评分。八项齐全后显示雷达图。":
+    "Among the last 500 tests, {count} scores match this split and difficulty. The radar chart appears once all eight skills have scores.",
+  "{value}% 档": "{value}% band",
+} as const;
+export type Key = keyof typeof english;
+type Locale = "zh-CN" | "en";
+const names: Record<string, Key | "ChatGPT" | "Codex"> = {
+  too_few_calibration_groups: "校准组不足",
+  ambiguous_candidates: "多个候选无法区分",
+  outside_registered_profiles: "偏离登记画像",
+  unique_supported_candidate: "单一候选符合条件",
+  unsupported_language_or_task: "语言或任务缺少覆盖",
+  encoder_mismatch: "编码器不匹配",
+  incompatible_features: "特征版本不兼容",
+  invalid_version: "模型版本无效",
+  untrained: "尚未训练",
+  short_response: "回复过短",
+  full_response_transfer: "沿用完整回复校准，前缀表现待验证",
+  matching_prefix: "已按当前前缀长度校准",
+  full_response: "完整回复校准",
+  chatgpt: "ChatGPT",
+  codex: "Codex",
+  local: "本地模型",
+  live: "实时采集",
+  import: "历史导入",
+  replay: "受控回放",
+  controlled: "受控实验",
+  known: "符合画像",
+  unknown: "未知来源",
+  insufficient: "证据不足",
+  anomaly: "待核查",
+  partial: "生成中",
+  final: "已完成",
+  cancelled: "已取消",
+  error: "出错",
+  reported_switch: "报告标识切换",
+  report_revision: "同条回复标识更新",
+  new_identifier: "首次观测标识",
+  dom_report_difference: "页面与报告不同",
+  report_fields_differ: "报告字段不同",
+  different_identifiers: "选择与报告标识不同",
+  same_identifier: "标识一致",
+  unavailable: "无法比较",
+  drift: "统计变化",
+  approved: "已审核",
+  pending: "待审核",
+  quarantined: "已隔离",
+};
+
+const skillKeys: Record<string, Key> = {
+  math: "数学",
+  logic: "逻辑",
+  coding: "编程",
+  instruction: "指令遵循",
+  context: "长上下文",
+  planning: "规划",
+  robustness: "鲁棒性",
+  tools: "工具",
+};
+
+const LanguageContext = createContext<{
+  locale: Locale;
+  change: (locale: Locale) => void;
+} | null>(null);
+export function LanguageProvider({ children }: { children: ReactNode }) {
+  const [locale, change] = useState<Locale>(() =>
+    localStorage.getItem("amo.language") === "en" ? "en" : "zh-CN",
+  );
+  useEffect(() => {
+    document.documentElement.lang = locale;
+    localStorage.setItem("amo.language", locale);
+  }, [locale]);
+  return (
+    <LanguageContext.Provider value={{ locale, change }}>
+      {children}
+    </LanguageContext.Provider>
+  );
+}
+
+export function useI18n() {
+  const state = useContext(LanguageContext);
+  if (!state) throw new Error("Missing LanguageProvider");
+  const { locale } = state;
+  function t(key: Key, values?: Record<string, string | number>) {
+    const text = locale === "en" ? english[key] : key;
+    return values
+      ? text.replace(/\{(\w+)\}/g, (match, name) =>
+          String(values[name] ?? match),
+        )
+      : text;
+  }
+  function label(code?: string) {
+    if (!code) return "—";
+    const key = Object.hasOwn(names, code) ? names[code] : undefined;
+    if (!key) return code;
+    return key === "ChatGPT" || key === "Codex" ? key : t(key);
+  }
+  function message(value: string) {
+    if (Object.hasOwn(english, value)) return t(value as Key);
+    if (value.startsWith("操作失败 · ")) return t("操作失败") + value.slice(4);
+    return value;
+  }
+  const dimensions: Record<string, string> = Object.fromEntries(
+    Object.entries(skillKeys).map(([k, v]) => [k, t(v)]),
+  );
+  const date = (time: string) =>
+    new Date(time).toLocaleString(locale, { hour12: false });
+  return { ...state, t, label, message, date, dimensions };
+}
+
+export function LanguagePicker() {
+  const { locale, change, t } = useI18n();
+  return (
+    <select
+      aria-label={t("语言")}
+      value={locale}
+      onChange={(e) => change(e.target.value === "en" ? "en" : "zh-CN")}
+    >
+      <option value="zh-CN" lang="zh-CN">
+        简体中文
+      </option>
+      <option value="en" lang="en">
+        English
+      </option>
+    </select>
+  );
+}
+
+export function errorMessage(error: unknown) {
+  return error instanceof Error ? error.message : String(error);
+}

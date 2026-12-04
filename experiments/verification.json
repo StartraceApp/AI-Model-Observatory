@@ -1,0 +1,102 @@
+{
+  "utc": "2026-12-04T16:19:20.400745+00:00",
+  "platform": "win32",
+  "python": "3.12.10",
+  "steps": [
+    {
+      "name": "Python lint",
+      "exit_code": 0
+    },
+    {
+      "name": "Python unit and integration",
+      "exit_code": 0,
+      "passed": [
+        "tests.test_diagnostic_cli.test_cli_grade_save_requires_active_and_excludes_answer",
+        "tests.test_diagnostic_cli.test_cli_run_local_confirmation_and_save",
+        "tests.test_diagnostic_cli.test_disable_between_requests",
+        "tests.test_diagnostics.test_seeded_variants_and_scoring[train-math]",
+        "tests.test_diagnostics.test_seeded_variants_and_scoring[train-logic]",
+        "tests.test_diagnostics.test_seeded_variants_and_scoring[train-coding]",
+        "tests.test_diagnostics.test_seeded_variants_and_scoring[train-instruction]",
+        "tests.test_diagnostics.test_seeded_variants_and_scoring[train-context]",
+        "tests.test_diagnostics.test_seeded_variants_and_scoring[train-planning]",
+        "tests.test_diagnostics.test_seeded_variants_and_scoring[train-robustness]",
+        "tests.test_diagnostics.test_seeded_variants_and_scoring[train-tools]",
+        "tests.test_diagnostics.test_seeded_variants_and_scoring[validation-math]",
+        "tests.test_diagnostics.test_seeded_variants_and_scoring[validation-logic]",
+        "tests.test_diagnostics.test_seeded_variants_and_scoring[validation-coding]",
+        "tests.test_diagnostics.test_seeded_variants_and_scoring[validation-instruction]",
+        "tests.test_diagnostics.test_seeded_variants_and_scoring[validation-context]",
+        "tests.test_diagnostics.test_seeded_variants_and_scoring[validation-planning]",
+        "tests.test_diagnostics.test_seeded_variants_and_scoring[validation-robustness]",
+        "tests.test_diagnostics.test_seeded_variants_and_scoring[validation-tools]",
+        "tests.test_diagnostics.test_seeded_variants_and_scoring[acceptance-math]",
+        "tests.test_diagnostics.test_seeded_variants_and_scoring[acceptance-logic]",
+        "tests.test_diagnostics.test_seeded_variants_and_scoring[acceptance-coding]",
+        "tests.test_diagnostics.test_seeded_variants_and_scoring[acceptance-instruction]",
+        "tests.test_diagnostics.test_seeded_variants_and_scoring[acceptance-context]",
+        "tests.test_diagnostics.test_seeded_variants_and_scoring[acceptance-planning]",
+        "tests.test_diagnostics.test_seeded_variants_and_scoring[acceptance-robustness]",
+        "tests.test_diagnostics.test_seeded_variants_and_scoring[acceptance-tools]",
+        "tests.test_diagnostics.test_validation_families_and_independent_rules",
+        "tests.test_diagnostics.test_strict_json_and_grade_privacy",
+        "tests.test_diagnostics.test_sandbox_gate_and_hidden_oracles",
+        "tests.test_diagnostics.test_selection_and_coverage",
+        "tests.test_diagnostics.test_local_budget_and_response_minimization",
+        "tests.test_diagnostics.test_redirect_stops_without_retry",
+        "tests.test_diagnostics.test_adaptive_schedule_uses_results_within_budget",
+        "tests.test_drift.test_cold_start_and_snapshot",
+        "tests.test_drift.test_metadata_and_unknown_are_distinct_without_content",
+        "tests.test_drift.test_calibrated_multiple_channels_network_only_and_recovery",
+        "tests.test_drift.test_null_is_missing",
+        "tests.test_drift.test_finite_monitoring_budget_stops_statistical_alerts",
+        "tests.test_drift.test_study_is_causal_and_has_no_network_leak",
+        "tests.test_evidence.test_ties_and_history_do_not_create_false_switches",
+        "tests.test_evidence.test_promote_history_then_preserve_interruption_and_prefix",
+        "tests.test_evidence.test_capability_groups_only_use_distinct_validation_seeds",
+        "tests.test_ml_features.test_anonymous_features_and_timing",
+        "tests.test_ml_features.test_prefixes_multilingual_and_code",
+        "tests.test_ml_features.test_unavailable_encoder_and_missing_model",
+        "tests.test_ml_train.test_abc_disjoint_channels_and_permuted_metadata",
+        "tests.test_ml_train.test_transitive_grouping_rejects_explicit_overlap",
+        "tests.test_ml_train.test_nested_prefix_stays_with_parent_without_final_metadata",
+        "tests.test_ml_train.test_source_filter_and_time_transfer",
+        "tests.test_ml_train.test_train_calibrate_freeze_predict_and_corruption",
+        "tests.test_service.test_pair_origin_and_revocation",
+        "tests.test_service.test_merge_switch_and_privacy",
+        "tests.test_service.test_concurrency",
+        "tests.test_service.test_settings_filter_retention",
+        "tests.test_service.test_manual_grade",
+        "tests.test_service.test_codex_cursor_partial_line_and_restart",
+        "tests.test_service.test_import_backup_restore"
+      ],
+      "skipped": []
+    },
+    {
+      "name": "web build",
+      "exit_code": 0
+    },
+    {
+      "name": "extension build",
+      "exit_code": 0
+    },
+    {
+      "name": "Extension unit",
+      "exit_code": 0,
+      "summary": [
+        "# tests 8",
+        "# pass 8",
+        "# fail 0",
+        "# skipped 0"
+      ]
+    },
+    {
+      "name": "Dashboard paired desktop and mobile layout",
+      "exit_code": 0
+    },
+    {
+      "name": "Service performance and restart",
+      "exit_code": 0
+    }
+  ]
+}

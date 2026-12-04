@@ -1,4 +1,6 @@
 import json
+import subprocess
+import sys
 
 import pytest
 
@@ -123,6 +125,22 @@ def test_train_calibrate_freeze_predict_and_corruption(tmp_path):
     assert sum(result["probabilities"].values()) == pytest.approx(1)
     assert not result["schemes"]["A"]["uses_metadata"]
     assert result["schemes"]["C"]["uses_metadata"]
+    restored = subprocess.check_output(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import json, sys\nfrom pathlib import Path\nfrom amo.ml import predict\n"
+                "r = predict(json.load(sys.stdin), 'chatgpt', Path(sys.argv[1]))\n"
+                "print(json.dumps(r['schemes']['A']['probabilities']))"
+            ),
+            str(tmp_path),
+        ],
+        input=json.dumps(rows[0]["features"]).encode(),
+    )
+    assert json.loads(restored) == pytest.approx(
+        result["schemes"]["A"]["probabilities"]
+    )
     assert predict(rows[0]["features"], "codex", tmp_path)["status"] == "insufficient"
     assert predict(extract("tiny"), "chatgpt", tmp_path)["reason"] == "short_response"
     shifted = {**rows[0]["features"], "task": "unseen"}

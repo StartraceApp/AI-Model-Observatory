@@ -1,13 +1,18 @@
 """Only explicitly supported observations may enter persistent storage."""
+
 import re
-from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, AwareDatetime, field_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 
 
 class Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid", allow_inf_nan=False, str_max_length=512)
+    model_config = ConfigDict(
+        extra="forbid",
+        allow_inf_nan=False,
+        str_max_length=512,
+        hide_input_in_errors=True,
+    )
 
 
 Duration = Annotated[float, Field(ge=0, le=604800000)]
@@ -29,12 +34,19 @@ def scrub(value: str) -> str:
 def safe_name(value):
     if value is None:
         return None
-    if len(value) > 128 or SECRET.search(value) or not re.fullmatch(r"[\w .:/+()@#$%·\-]{1,128}", value):
+    if (
+        len(value) > 128
+        or SECRET.search(value)
+        or not re.fullmatch(r"[\w .:/+()@#$%·\-]{1,128}", value)
+    ):
         return None
     return value.strip() or None
 
 
 class Metadata(Strict):
+    tool_environment: str | None = None
+    task_difficulty: int | None = Field(default=None, ge=1, le=5)
+    historical_dom: bool | None = None
     selected_model: str | None = None
     model_slug: str | None = None
     dom_model_slug: str | None = None
@@ -47,6 +59,8 @@ class Metadata(Strict):
     error_code: str | None = None
     model_version: str | None = None
     context_length: Count | None = None
+    context_window: Count | None = None
+    parser_version: Count | None = None
     compact_count: Count | None = None
     input_tokens: Count | None = None
     cached_input_tokens: Count | None = None
@@ -58,7 +72,7 @@ class Metadata(Strict):
     quota_reset_at: Count | None = None
     tests_passed: Count | None = None
     tests_failed: Count | None = None
-    task_outcome: Literal["passed","failed","unknown"] | None = None
+    task_outcome: Literal["passed", "failed", "unknown"] | None = None
 
     @field_validator("*", mode="after")
     @classmethod
@@ -67,6 +81,9 @@ class Metadata(Strict):
 
 
 class Timing(Strict):
+    headers_ms: Duration | None = None
+    page_hidden: bool | None = None
+    long_task_ms: Duration | None = None
     ttft_ms: Duration | None = None
     total_ms: Duration | None = None
     reasoning_ms: Duration | None = None
@@ -80,7 +97,7 @@ class Tool(Strict):
     status: str = "unknown"
     duration_ms: Duration | None = None
 
-    @field_validator("name","status")
+    @field_validator("name", "status")
     @classmethod
     def filter_strings(cls, v):
         return safe_name(v) or "unknown"
@@ -88,17 +105,16 @@ class Tool(Strict):
 
 class Event(Strict):
     event_id: Identifier
-    client: Literal["chatgpt","codex","local"]
-    source: Literal["live","replay","import","controlled"]
+    client: Literal["chatgpt", "codex", "local"]
+    source: Literal["live", "replay", "import", "controlled"]
     conversation_id: Identifier
     message_id: Identifier
-    phase: Literal["partial","final","cancelled","error"]
+    phase: Literal["partial", "final", "cancelled", "error"]
     observed_at: AwareDatetime
-    sequence: int = Field(ge=0, le=2**63-1)
+    sequence: int = Field(ge=0, le=2**63 - 1)
     metadata: Metadata = Field(default_factory=Metadata)
     timing: Timing = Field(default_factory=Timing)
-    tools: list[Tool] = Field(default_factory=list,max_length=2048)
-    text: str = Field(default="",max_length=500000)
-    prompt: str = Field(default="",max_length=150000)
+    tools: list[Tool] = Field(default_factory=list, max_length=2048)
+    text: str = Field(default="", max_length=500000)
+    prompt: str = Field(default="", max_length=150000)
     family_id: Identifier | None = None
-

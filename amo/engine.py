@@ -1,11 +1,12 @@
 """Merge observations without replacing missing evidence with inferred labels."""
+
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from .schema import Event, scrub
-from .storage import Store, dump, now
+from .storage import Store, dump
 
-EMPTY = {"status":"insufficient","label":None,"probabilities":{}}
+EMPTY = {"status": "insufficient", "label": None, "probabilities": {}}
 
 
 def evidence(meta):
@@ -14,168 +15,503 @@ def evidence(meta):
     dom = meta.get("dom_model_slug")
     comparison = "unavailable"
     if selected and reported:
-        comparison = "same_identifier" if selected == reported else "different_identifiers"
-    conflicts=[]
+        comparison = (
+            "same_identifier" if selected == reported else "different_identifiers"
+        )
+    conflicts = []
     if dom and reported and dom != reported:
         conflicts.append("dom_report_difference")
-    if meta.get("resolved_model_slug") and meta.get("model_slug") and meta["model_slug"] != reported:
+    if (
+        meta.get("resolved_model_slug")
+        and meta.get("model_slug")
+        and meta["model_slug"] != reported
+    ):
         conflicts.append("report_fields_differ")
-    return reported,comparison,conflicts
+    return reported, comparison, conflicts
 
 
 def summary(row):
-    record=json.loads(row["record"])
-    record["review"]=row["review"]
+    record = json.loads(row["record"])
+    record["review"] = row["review"]
     return record
 
 
-def change(db,r,kind,detail):
-    db.execute("INSERT INTO changes(reply_id,observed_at,kind,evidence) VALUES(?,?,?,?)",
-               (r["id"],r["updated_at"],kind,dump(detail)))
+def change(db, r, kind, detail):
+    db.execute(
+        "INSERT INTO changes(reply_id,observed_at,kind,evidence) VALUES(?,?,?,?)",
+        (r["id"], r["updated_at"], kind, dump(detail)),
+    )
 
 
-def refresh_thread(db, conversation):
-    rows=db.execute("SELECT id,record FROM replies WHERE conversation_id=? ORDER BY observed_at,id",(conversation,))
-    previous=None
-    db.execute("DELETE FROM changes WHERE kind='reported_switch' AND reply_id IN (SELECT id FROM replies WHERE conversation_id=?)",(conversation,))
+def refresh_thread(db, conversation, pivot=None):
+    """Re-evaluate adjacent, chronologically supported transitions only."""
+    clause = "conversation_id=? AND reported IS NOT NULL AND COALESCE(json_extract(record,'$.metadata.historical_dom'),0)=0"
+    fields = "id,reported,observed_at,updated_at"
+    previous = None
+    if pivot is None:
+        db.execute(
+            "DELETE FROM changes WHERE kind='reported_switch' AND reply_id IN (SELECT id FROM replies WHERE conversation_id=?)",
+            (conversation,),
+        )
+        rows = db.execute(
+            f"SELECT {fields} FROM replies WHERE {clause} ORDER BY observed_at,id",
+            (conversation,),
+        )
+    else:
+        previous = db.execute(
+            f"SELECT {fields} FROM replies WHERE {clause} AND observed_at<? ORDER BY observed_at DESC,id DESC LIMIT 1",
+            (conversation, pivot),
+        ).fetchone()
+        successor = db.execute(
+            f"SELECT min(observed_at) FROM replies WHERE {clause} AND observed_at>?",
+            (conversation, pivot),
+        ).fetchone()[0]
+        rows = db.execute(
+            f"SELECT {fields} FROM replies WHERE {clause} AND observed_at BETWEEN ? AND ? ORDER BY observed_at,id",
+            (conversation, pivot, successor or pivot),
+        )
     for row in rows:
-        r=json.loads(row["record"])
-        current=r.get("reported_model")
-        if not current:
+        db.execute(
+            "DELETE FROM changes WHERE reply_id=? AND kind='reported_switch'",
+            (row["id"],),
+        )
+        tied = db.execute(
+            f"SELECT 1 FROM replies WHERE {clause} AND observed_at=? AND id<>? LIMIT 1",
+            (conversation, row["observed_at"], row["id"]),
+        ).fetchone()
+        if tied:
+            previous = None
             continue
-        if previous and current!=previous:
-            change(db,r,"reported_switch",{"from":previous,"to":current})
-        previous=current
+        if previous and previous["reported"] != row["reported"]:
+            ambiguous = db.execute(
+                f"SELECT 1 FROM replies WHERE {clause} AND observed_at=? AND id<>? LIMIT 1",
+                (conversation, previous["observed_at"], previous["id"]),
+            ).fetchone()
+            if not ambiguous:
+                change(
+                    db,
+                    row,
+                    "reported_switch",
+                    {"from": previous["reported"], "to": row["reported"]},
+                )
+        previous = row
+
+
+def profile_key(store, event, meta, reported, features):
+    context = meta.get("context_length")
+    context_band = context.bit_length() if context else None
+    return store.key(
+        event.client,
+        event.source,
+        reported or meta.get("configured_model"),
+        meta.get("model_version"),
+        meta.get("reasoning_effort"),
+        features.get("language"),
+        features.get("task"),
+        features.get("version"),
+        context_band,
+        meta.get("tool_environment"),
+        meta.get("task_difficulty"),
+        meta.get("client_version"),
+        features.get("encoder"),
+    )
 
 
 def drift_sample(r):
-    return dict(id=r["id"],time=r["observed_at"],features=r["features"].get("behavior",{}),
-                latency_ms=r["timing"].get("ttft_ms"),effort=r["metadata"].get("reasoning_effort"),
-                reported_model=r.get("reported_model"),unknown=r["inference"]["status"]=="unknown",
-                reasoning_tokens=r["metadata"].get("reasoning_output_tokens"),approved=False,stream=r["conversation_id"])
+    return {
+        "id": r["id"],
+        "time": r["observed_at"],
+        "features": r["features"].get("behavior", {}),
+        "latency_ms": r["timing"].get("ttft_ms"),
+        "effort": r["metadata"].get("reasoning_effort"),
+        "reported_model": r.get("reported_model"),
+        "unknown": r["inference"]["status"] == "unknown",
+        "reasoning_tokens": r["metadata"].get("reasoning_output_tokens"),
+        "approved": False,
+        "stream": r["conversation_id"],
+    }
 
 
-def monitor(db,r):
+def monitor(db, r):
     from .drift import observe
-    row=db.execute("SELECT state FROM profiles WHERE id=?",(r["profile"],)).fetchone()
-    result=observe(json.loads(row[0]) if row else None,drift_sample(r))
-    state=result.pop("state")
-    db.execute("INSERT INTO profiles VALUES (?,?,0) ON CONFLICT(id) DO UPDATE SET state=excluded.state",
-               (r["profile"],dump(state)))
-    r["drift"]=result
-    for alert in result.get("events",[]):
-        change(db,r,"drift",alert)
-    return result.get("quarantine",False)
+
+    row = db.execute(
+        "SELECT state FROM profiles WHERE id=?", (r["profile"],)
+    ).fetchone()
+    result = observe(json.loads(row[0]) if row else None, drift_sample(r))
+    state = result.pop("state")
+    db.execute(
+        "INSERT INTO profiles VALUES (?,?,0) ON CONFLICT(id) DO UPDATE SET state=excluded.state",
+        (r["profile"], dump(state)),
+    )
+    r["drift"] = result
+    for alert in result.get("events", []):
+        change(db, r, "drift", alert)
+    return result.get("quarantine", False)
 
 
-def ingest(store:Store, event:Event):
-    stamp=event.observed_at.astimezone(timezone.utc).isoformat()
-    thread=store.key(event.client,event.source,event.conversation_id)
-    message=store.key(thread,event.message_id)
-    receipt=store.key(event.client,event.source,event.event_id)
-    text=scrub(event.text)
-    prompt=scrub(event.prompt)
+def ingest(store: Store, event: Event):
+    stamp = event.observed_at.astimezone(UTC).isoformat()
+    thread = store.key(event.client, event.source, event.conversation_id)
+    message = store.key(thread, event.message_id)
+    receipt = store.key(event.client, event.source, event.event_id)
+    text = scrub(event.text)
+    prompt = scrub(event.prompt)
     with store.db() as db:
-        settings=store.settings(db)
-    if not settings["capture_enabled"] or event.client=="codex" and not settings["codex_enabled"]:
+        settings = store.settings(db)
+    if (
+        not settings["capture_enabled"]
+        or event.client == "codex"
+        and not settings["codex_enabled"]
+    ):
         raise PermissionError("采集已暂停")
-    timing=event.timing.model_dump(mode="json",exclude_none=True)
-    tools=[t.model_dump(exclude_none=True) for t in event.tools]
-    features={}
+    timing = event.timing.model_dump(mode="json", exclude_none=True)
+    tools = [t.model_dump(exclude_none=True) for t in event.tools]
+    features = {}
+    prefix_features = {}
+    if settings["features_enabled"] and event.phase == "final" and text:
+        from .ml import extract, prefixes
+
+        # Reconstructed text prefixes have no verified intermediate timing or tool history.
+        for size, prefix in prefixes(text):
+            part = extract(prefix, prompt, {}, [])
+            if not settings["store_vectors"]:
+                part.pop("semantic", None)
+            prefix_features[str(size)] = part
     with store.db(True) as db:
-        settings=store.settings(db)
-        if not settings["capture_enabled"] or event.client=="codex" and not settings["codex_enabled"]:
+        settings = store.settings(db)
+        if (
+            not settings["capture_enabled"]
+            or event.client == "codex"
+            and not settings["codex_enabled"]
+        ):
             raise PermissionError("采集已暂停")
-        previous=db.execute("SELECT * FROM replies WHERE id=?",(message,)).fetchone()
-        duplicate=db.execute("SELECT reply_id FROM receipts WHERE id=?",(receipt,)).fetchone()
-        if duplicate and duplicate[0]!=message:
+        previous = db.execute("SELECT * FROM replies WHERE id=?", (message,)).fetchone()
+        duplicate = db.execute(
+            "SELECT reply_id FROM receipts WHERE id=?", (receipt,)
+        ).fetchone()
+        if duplicate and duplicate[0] != message:
             raise ValueError("事件标识冲突")
-        if previous and (duplicate or event.sequence<=previous["sequence"] or
-                         previous["phase"]!="partial" and event.phase=="partial"):
-            return {"accepted":False,"record":summary(previous)}
-        old=summary(previous) if previous else {}
-        meta=old.get("metadata",{}) | event.metadata.model_dump(exclude_none=True)
+        old = summary(previous) if previous else {}
+        was_history = bool(old.get("metadata", {}).get("historical_dom"))
+        promoted = was_history and event.metadata.historical_dom is False
+        if previous and (duplicate or event.sequence <= previous["sequence"]):
+            return {"accepted": False, "record": old}
+        incoming = event.metadata.model_dump(exclude_none=True)
+        reparsed = event.client == "codex" and incoming.get(
+            "parser_version", 0
+        ) > old.get("metadata", {}).get("parser_version", 0)
+        if previous and event.metadata.historical_dom and not was_history:
+            # A page revisit may supply missing evidence. Preserve the live observation.
+            merged = incoming | old["metadata"] | {"historical_dom": False}
+            if incoming.get("dom_model_slug"):
+                merged["dom_model_slug"] = incoming["dom_model_slug"]
+            reported, comparison, conflicts = evidence(merged)
+            for kind in set(conflicts) - set(old["conflicts"]):
+                change(db, dict(old, updated_at=stamp), kind, merged)
+            revised = profile_key(store, event, merged, reported, old["features"])
+            if revised != old["profile"]:
+                change(
+                    db,
+                    dict(old, updated_at=stamp),
+                    "profile_revision",
+                    {"from": old["profile"], "to": revised},
+                )
+                old.update(
+                    profile=revised, drift=None, review="quarantined", status="anomaly"
+                )
+            if conflicts or reported != old["reported_model"]:
+                old.update(review="quarantined", status="anomaly")
+            old.update(
+                metadata=merged,
+                reported_model=reported,
+                comparison=comparison,
+                conflicts=conflicts,
+                sequence=event.sequence,
+            )
+            db.execute(
+                "UPDATE replies SET record=?,review=?,sequence=?,profile=? WHERE id=?",
+                (dump(old), old["review"], event.sequence, revised, message),
+            )
+            db.execute("INSERT INTO receipts VALUES (?,?)", (receipt, message))
+            refresh_thread(db, thread, old["observed_at"])
+            return {"accepted": True, "record": old}
+        if (
+            previous
+            and not promoted
+            and (
+                previous["phase"] in ("cancelled", "error")
+                and event.phase == "final"
+                or previous["phase"] != "partial"
+                and event.phase == "partial"
+            )
+        ):
+            return {"accepted": False, "record": old}
+        meta = incoming if reparsed else old.get("metadata", {}) | incoming
+        if promoted:
+            old.update(observed_at=stamp, phase="partial", drift=None, review="pending")
         if "intervals_ms" not in event.timing.model_fields_set:
-            timing.pop("intervals_ms",None)
-        timing=old.get("timing",{}) | timing
+            timing.pop("intervals_ms", None)
+        timing = old.get("timing", {}) | timing
         if "tools" not in event.model_fields_set:
-            tools=old.get("tools",[])
+            tools = old.get("tools", [])
         if "text" not in event.model_fields_set:
-            features=old.get("features",{})
+            features = old.get("features", {})
+            prefix_features = old.get("prefix_features", {})
         elif settings["features_enabled"] and text:
             from .ml import extract
-            features=extract(text,prompt,timing,tools)
-        reported,comparison,conflicts=evidence(meta)
-        inference=EMPTY.copy()
-        if settings["inference_enabled"] and features and event.phase in ("partial","final"):
+
+            features = extract(text, prompt, timing, tools)
+        reported, comparison, conflicts = evidence(meta)
+        inference = EMPTY.copy()
+        if (
+            settings["inference_enabled"]
+            and features
+            and event.phase in ("partial", "final")
+        ):
             from .ml import predict
-            inference=predict(features,event.client,store.root/"models",
-                              metadata=dict(meta,reported_model=reported))
+
+            inference = predict(
+                features,
+                event.client,
+                store.root / "models",
+                metadata=dict(meta, reported_model=reported),
+                partial=event.phase == "partial",
+            )
+        milestones = old.get("milestones", {})
+        if (
+            settings["features_enabled"]
+            and settings["inference_enabled"]
+            and text
+            and event.phase == "partial"
+        ):
+            from .ml import extract, predict, prefixes
+
+            for size, prefix in prefixes(text):
+                if str(size) in milestones:
+                    continue
+                partial = predict(
+                    extract(prefix, prompt, {}, []),
+                    event.client,
+                    store.root / "models",
+                    partial=True,
+                )
+                milestones[str(size)] = {
+                    k: partial.get(k)
+                    for k in (
+                        "status",
+                        "label",
+                        "probabilities",
+                        "calibration_scope",
+                        "reason",
+                        "model_version",
+                    )
+                }
         if not settings["store_vectors"]:
-            features.pop("semantic",None)
-        profile=store.key(event.client,event.source,reported or meta.get("configured_model"),
-                          meta.get("model_version"),meta.get("reasoning_effort"),features.get("language"),
-                          features.get("task"),features.get("version"))
-        family=store.key("family",event.family_id or prompt.casefold().strip()) if event.family_id or prompt else old.get("family_id",thread)
-        r=dict(id=message,client=event.client,source=event.source,conversation_id=thread,message_id=message,
-               observed_at=old.get("observed_at",stamp),updated_at=stamp,sequence=event.sequence,phase=event.phase,
-               profile=profile,family_id=family,reported_model=reported,comparison=comparison,conflicts=conflicts,
-               metadata=meta,timing=timing,tools=tools,features=features,inference=inference,drift=old.get("drift"))
-        raw=None
+            features.pop("semantic", None)
+            for part in prefix_features.values():
+                part.pop("semantic", None)
+        profile = profile_key(store, event, meta, reported, features)
+        family = (
+            store.key("family", event.family_id or prompt.casefold().strip())
+            if event.family_id or prompt
+            else old.get("family_id", thread)
+        )
+        r = {
+            "id": message,
+            "client": event.client,
+            "source": event.source,
+            "conversation_id": thread,
+            "message_id": message,
+            "observed_at": old.get("observed_at", stamp),
+            "updated_at": stamp,
+            "sequence": event.sequence,
+            "phase": event.phase,
+            "profile": profile,
+            "family_id": family,
+            "reported_model": reported,
+            "comparison": comparison,
+            "conflicts": conflicts,
+            "metadata": meta,
+            "timing": timing,
+            "tools": tools,
+            "features": features,
+            "prefix_features": prefix_features,
+            "milestones": milestones,
+            "inference": inference,
+            "drift": old.get("drift"),
+        }
+        raw = None
         if settings["save_raw"]:
-            saved=json.loads(previous["raw"]) if previous and previous["raw"] else {}
-            raw=dump(dict(text=text if "text" in event.model_fields_set else saved.get("text",""),
-                          prompt=prompt if "prompt" in event.model_fields_set else saved.get("prompt","")))
-        db.execute("""INSERT INTO replies(id,client,source,conversation_id,message_id,observed_at,updated_at,sequence,phase,profile,record,raw)
+            saved = json.loads(previous["raw"]) if previous and previous["raw"] else {}
+            raw = dump(
+                {
+                    "text": text
+                    if "text" in event.model_fields_set
+                    else saved.get("text", ""),
+                    "prompt": prompt
+                    if "prompt" in event.model_fields_set
+                    else saved.get("prompt", ""),
+                }
+            )
+        db.execute(
+            """INSERT INTO replies(id,client,source,conversation_id,message_id,observed_at,updated_at,sequence,phase,profile,record,raw)
                    VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
-                   updated_at=excluded.updated_at,sequence=excluded.sequence,phase=excluded.phase,profile=excluded.profile,
+                   observed_at=excluded.observed_at,updated_at=excluded.updated_at,sequence=excluded.sequence,phase=excluded.phase,profile=excluded.profile,
                    record=excluded.record,raw=excluded.raw""",
-                   (message,event.client,event.source,thread,message,r["observed_at"],stamp,event.sequence,event.phase,profile,dump(r),raw))
-        db.execute("INSERT INTO receipts VALUES (?,?)",(receipt,message))
-        if reported and reported!=old.get("reported_model"):
-            seen=db.execute("""SELECT 1 FROM replies WHERE client=? AND source=? AND id<>?
-                AND json_extract(record,'$.reported_model')=? LIMIT 1""",(event.client,event.source,message,reported)).fetchone()
+            (
+                message,
+                event.client,
+                event.source,
+                thread,
+                message,
+                r["observed_at"],
+                stamp,
+                event.sequence,
+                event.phase,
+                profile,
+                dump(r),
+                raw,
+            ),
+        )
+        db.execute("INSERT INTO receipts VALUES (?,?)", (receipt, message))
+        if event.client == "codex" and meta.get("configured_model"):
+            before = db.execute(
+                """SELECT json_extract(record,'$.metadata.configured_model'),
+                json_extract(record,'$.metadata.reasoning_effort') FROM replies
+                WHERE conversation_id=? AND observed_at<? ORDER BY observed_at DESC LIMIT 1""",
+                (thread, r["observed_at"]),
+            ).fetchone()
+            current = (meta["configured_model"], meta.get("reasoning_effort"))
+            db.execute(
+                "DELETE FROM changes WHERE reply_id=? AND kind='configuration_change'",
+                (message,),
+            )
+            if before and before[0] and tuple(before) != current:
+                change(
+                    db,
+                    r,
+                    "configuration_change",
+                    {
+                        "previous_model": before[0],
+                        "previous_effort": before[1],
+                        "model": current[0],
+                        "effort": current[1],
+                    },
+                )
+        if (
+            old.get("metadata", {}).get("historical_dom")
+            and not meta.get("historical_dom")
+            and reported == old.get("reported_model")
+        ):
+            refresh_thread(db, thread, r["observed_at"])
+        if reported and reported != old.get("reported_model"):
+            seen = db.execute(
+                """SELECT 1 FROM replies WHERE client=? AND source=? AND id<>?
+                AND reported=? LIMIT 1""",
+                (event.client, event.source, message, reported),
+            ).fetchone()
             if not seen:
-                change(db,r,"new_identifier",{"model":reported})
+                change(db, r, "new_identifier", {"model": reported})
             if old.get("reported_model"):
-                change(db,r,"report_revision",{"from":old["reported_model"],"to":reported})
-            refresh_thread(db,thread)
-        for conflict in set(conflicts)-set(old.get("conflicts",[])):
-            change(db,r,conflict,meta)
-        if comparison=="different_identifiers" and comparison!=old.get("comparison"):
-            change(db,r,comparison,{"selected":meta["selected_model"],"reported":reported})
-        quarantine=bool(conflicts) or inference["status"]=="unknown"
-        if event.phase=="final" and old.get("phase")!="final" and settings["drift_enabled"] and features:
-            quarantine=monitor(db,r) or quarantine
-        if old.get("phase")=="final" and profile!=old.get("profile"):
-            r["drift"]=None
-            quarantine=True
-        review="quarantined" if quarantine else old.get("review","pending")
-        if review=="approved" and (old.get("features")!=features or old.get("profile")!=profile):
-            review="pending"
-        r["status"]="anomaly" if review=="quarantined" else inference["status"]
-        db.execute("UPDATE replies SET record=?,review=? WHERE id=?",(dump(r),review,message))
-        return {"accepted":True,"record":dict(r,review=review)}
+                change(
+                    db,
+                    r,
+                    "report_revision",
+                    {"from": old["reported_model"], "to": reported},
+                )
+            refresh_thread(db, thread, r["observed_at"])
+        for conflict in set(conflicts) - set(old.get("conflicts", [])):
+            change(db, r, conflict, meta)
+        if comparison == "different_identifiers" and comparison != old.get(
+            "comparison"
+        ):
+            change(
+                db,
+                r,
+                comparison,
+                {"selected": meta["selected_model"], "reported": reported},
+            )
+        # Only the text-only estimate can independently contradict a registered report.
+        # A time or tool shift alone is a separate observation.
+        independent=inference.get("schemes",{}).get("A",{})
+        mismatch=bool(event.phase=="final" and independent.get("status")=="known"
+                      and reported in independent.get("probabilities",{})
+                      and independent.get("label")!=reported)
+        if mismatch and not old.get("behavior_mismatch"):
+            change(db,r,"behavior_mismatch",{"reported":reported,"text_candidate":independent["label"],
+                                              "model_version":inference.get("model_version")})
+        r["behavior_mismatch"]=mismatch
+        quarantine = bool(conflicts) or inference["status"] == "unknown" or mismatch
+        if (
+            event.phase == "final"
+            and old.get("phase") != "final"
+            and settings["drift_enabled"]
+            and not meta.get("historical_dom")
+            and features
+        ):
+            quarantine = monitor(db, r) or quarantine
+        if old.get("phase") == "final" and profile != old.get("profile"):
+            r["drift"] = None
+            quarantine = (
+                quarantine
+                or not reparsed
+                or bool((old.get("drift") or {}).get("calibrated_channels"))
+            )
+        review = "quarantined" if quarantine else old.get("review", "pending")
+        if review == "approved" and (
+            old.get("features") != features or old.get("profile") != profile
+        ):
+            review = "pending"
+        r["status"] = "anomaly" if review == "quarantined" else inference["status"]
+        db.execute(
+            "UPDATE replies SET record=?,review=? WHERE id=?",
+            (dump(r), review, message),
+        )
+        return {"accepted": True, "record": dict(r, review=review)}
 
 
 def purge(store):
     with store.db(True) as db:
-        days=store.settings(db)["retention_days"]
+        days = store.settings(db)["retention_days"]
         if days:
-            cutoff=(datetime.now(timezone.utc)-timedelta(days=days)).isoformat()
-            db.execute("DELETE FROM replies WHERE updated_at<?",(cutoff,))
-            db.execute("DELETE FROM diagnostics WHERE created<?",(cutoff,))
+            cutoff = (datetime.now(UTC) - timedelta(days=days)).isoformat()
+            threads = [
+                r[0]
+                for r in db.execute(
+                    "SELECT DISTINCT conversation_id FROM replies WHERE updated_at<?",
+                    (cutoff,),
+                )
+            ]
+            db.execute("DELETE FROM replies WHERE updated_at<?", (cutoff,))
+            for thread in threads:
+                refresh_thread(db, thread)
+            db.execute(
+                "DELETE FROM profiles WHERE version=0 AND id NOT IN (SELECT DISTINCT profile FROM replies)"
+            )
+            db.execute("DELETE FROM diagnostics WHERE created<?", (cutoff,))
         db.execute("DELETE FROM sessions WHERE expires<=unixepoch()")
         db.execute("DELETE FROM pairing WHERE expires<=unixepoch()")
 
 
-def training_rows(db,client):
-    for row in db.execute("SELECT * FROM replies WHERE client=? AND review='approved' AND phase='final' AND source!='replay' ORDER BY observed_at",(client,)):
-        r=summary(row)
+def training_rows(db, client):
+    for row in db.execute(
+        "SELECT * FROM replies WHERE client=? AND review='approved' AND phase='final' AND source!='replay' ORDER BY observed_at",
+        (client,),
+    ):
+        r = summary(row)
         if not r["reported_model"] or not r["features"]:
             continue
-        yield dict(client=client,features=r["features"],label=r["reported_model"],label_source="reported",
-                   conversation_id=r["conversation_id"],family_id=r["family_id"],timestamp=r["observed_at"],
-                   environment=r["metadata"].get("client_version") or client,sample_id=r["id"],
-                   metadata=dict(r["metadata"],reported_model=r["reported_model"]))
-
+        yield {
+            "client": client,
+            "features": r["features"],
+            "label": r["reported_model"],
+            "label_source": "reported",
+            "conversation_id": r["conversation_id"],
+            "family_id": r["family_id"],
+            "timestamp": r["observed_at"],
+            "environment": r["metadata"].get("client_version") or client,
+            "sample_id": r["id"],
+            "prefix_features": r.get("prefix_features", {}),
+            "metadata": dict(r["metadata"], reported_model=r["reported_model"]),
+        }

@@ -13,12 +13,16 @@ type Field =
   | "dom_model_slug"
   | "client_version"
   | "error_code";
-export type Metadata = Partial<Record<Field, string>>;
+export type Metadata = Partial<Record<Field, string>> & { historical_dom?: boolean };
 export type Timing = {
   started_at?: string;
   ttft_ms?: number;
   total_ms?: number;
   reasoning_ms?: number;
+  network_ms?: number;
+  headers_ms?: number;
+  page_hidden?: boolean;
+  long_task_ms?: number;
   intervals_ms?: number[];
 };
 export type Tool = { name: string; status: string; duration_ms?: number };
@@ -38,8 +42,21 @@ export type Observation = Signal & {
   client: "chatgpt";
   source: "live" | "replay";
   text?: string;
+  prompt?: string;
 };
 export const bridge = "amo.observation.v1";
+export const notices = {
+  limit: "观察达到资源上限，后续依赖页面字段",
+  transport: "响应格式暂不支持，当前依赖页面字段",
+  tooMany: "会话请求返回 HTTP 429，可能触及频率或额度限制",
+  unavailable: "会话服务暂不可用（HTTP 503）",
+  failed: "会话请求或响应读取失败",
+  parse: "部分响应无法解析，当前依赖页面字段",
+};
+export type Notice = keyof typeof notices;
+export function isNotice(value: unknown): value is Notice {
+  return typeof value === "string" && Object.hasOwn(notices, value);
+}
 export const stopSignal = "amo.stop.v1";
 export const textLimit = 128_000;
 export const object = (x: unknown): x is Record<string, unknown> =>
@@ -75,6 +92,8 @@ export function cleanSignal(x: unknown): Signal | undefined {
     return;
   const metadata: Metadata = {};
   if (object(x.metadata)) {
+    if (typeof x.metadata.historical_dom === "boolean")
+      metadata.historical_dom = x.metadata.historical_dom;
     for (const key of [
       ...modelFields,
       "selected_model",
@@ -95,12 +114,23 @@ export function cleanSignal(x: unknown): Signal | undefined {
       Number.isFinite(Date.parse(start))
     )
       timing.started_at = start;
-    for (const key of ["ttft_ms", "total_ms", "reasoning_ms"] as const) {
+    for (const key of [
+      "ttft_ms",
+      "total_ms",
+      "reasoning_ms",
+      "headers_ms",
+      "long_task_ms",
+    ] as const) {
       const value = numberMs(x.timing[key]);
       if (value !== undefined) timing[key] = value;
     }
+    const rtt = numberMs(x.timing.network_ms);
+    if (rtt) timing.network_ms = rtt;
+    if (typeof x.timing.page_hidden === "boolean") timing.page_hidden = x.timing.page_hidden;
     if (Array.isArray(x.timing.intervals_ms)) {
-      timing.intervals_ms = x.timing.intervals_ms.slice(0, 512).flatMap((v) => numberMs(v) ?? []);
+      timing.intervals_ms = x.timing.intervals_ms
+        .slice(0, 512)
+        .flatMap((v) => numberMs(v) ?? []);
     }
   }
   const tools: Tool[] = [];

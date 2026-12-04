@@ -15,6 +15,7 @@
         <h1 id="state">正在连接…</h1>
         <p id="last"></p>
         <p id="fields"></p>
+        <p id="notice"></p>
       </section>
       <form id="pair" hidden>
         <label for="code">本机配对码</label>
@@ -33,6 +34,12 @@
         <p>
           开启后会处理当前及后续显示的助手回复，包括打开的历史对话。可见文本经过滤后发往本机服务，原文留存由本机设置控制。停止后清除页面标记。
         </p>
+        <label class="check"
+          ><input
+            type="checkbox"
+            id="questions"
+          />同时分析紧邻回复的可见提问（可选）。过滤后发往本机，包含已打开的历史轮次。开启原文留存时也会保存提问。</label
+        >
         <label class="check"
           ><input
             type="checkbox"

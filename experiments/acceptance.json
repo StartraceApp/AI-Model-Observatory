@@ -1,0 +1,18 @@
+{
+  "time": "2026-12-04T16:19:42.101846+00:00",
+  "source": "synthetic local replay",
+  "records": 120,
+  "characters_per_record": 528,
+  "first_ingest_ms": 15.351599984569475,
+  "warm_median_ms": 9.098299982724711,
+  "warm_p95_ms": 10.2171000035014,
+  "process_cpu_seconds": 0.625,
+  "driver_rss_bytes": 39206912,
+  "sqlite_bytes": 1425408,
+  "outbound_socket_connect_attempts_in_ingest": 0,
+  "raw_rows": 0,
+  "reported_switches": 10,
+  "restart_preserved": 120,
+  "idle_service_rss_bytes": 59842560,
+  "idle_cpu_pct_one_second": 0.0
+}

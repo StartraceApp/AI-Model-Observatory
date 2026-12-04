@@ -1,63 +1,85 @@
 """Local operator commands. Management credentials stay in the current user profile."""
+
 import argparse
 import json
 import os
-from pathlib import Path
 import shutil
 import sqlite3
 import subprocess
 import sys
 import time
 import webbrowser
+from pathlib import Path
 
 import httpx
 import psutil
 
-from .storage import Store,home,dump
+from .storage import Store, dump, home
 
-ROOT=Path(__file__).resolve().parents[1]
-PORT=int(os.environ.get("AMO_PORT","18765"))
-URL=f"http://127.0.0.1:{PORT}"
+ROOT = Path(__file__).resolve().parents[1]
+PORT = int(os.environ.get("AMO_PORT", "18765"))
+URL = f"http://127.0.0.1:{PORT}"
 
 
 def running():
     try:
-        with httpx.Client(trust_env=False,timeout=1) as client:
-            return client.get(URL+"/api/health").json().get("service")=="amo"
-    except (httpx.HTTPError,ValueError):
+        with httpx.Client(trust_env=False, timeout=1) as client:
+            return client.get(URL + "/api/health").json().get("service") == "amo"
+    except (httpx.HTTPError, ValueError):
         return False
 
 
 def managed():
     try:
-        info=json.loads((home()/"process.json").read_text())
-        proc=psutil.Process(info["pid"])
-        if abs(proc.create_time()-info["created"])<0.01 and info["port"]==PORT:
+        info = json.loads((home() / "process.json").read_text())
+        proc = psutil.Process(info["pid"])
+        if abs(proc.create_time() - info["created"]) < 0.01 and info["port"] == PORT:
             return proc
-    except (OSError,ValueError,KeyError,psutil.Error):
+    except (OSError, ValueError, KeyError, psutil.Error):
         pass
     return None
 
 
 def serve(store):
-    import uvicorn
-    from .api import create_app
     import asyncio
+
+    import uvicorn
+
+    from .api import create_app
+
     if managed() or running():
         raise SystemExit("服务已运行或端口已占用")
-    pidfile=store.root/"process.json"
-    stopfile=store.root/"stop"
+    pidfile = store.root / "process.json"
+    stopfile = store.root / "stop"
     stopfile.unlink(missing_ok=True)
-    pidfile.write_text(dump(dict(pid=os.getpid(),created=psutil.Process().create_time(),port=PORT)))
-    server=uvicorn.Server(uvicorn.Config(create_app(store,PORT),host="127.0.0.1",port=PORT,access_log=False,
-                                         proxy_headers=False,timeout_graceful_shutdown=5))
+    pidfile.write_text(
+        dump(
+            {
+                "pid": os.getpid(),
+                "created": psutil.Process().create_time(),
+                "port": PORT,
+            }
+        )
+    )
+    server = uvicorn.Server(
+        uvicorn.Config(
+            create_app(store, PORT),
+            host="127.0.0.1",
+            port=PORT,
+            access_log=False,
+            proxy_headers=False,
+            timeout_graceful_shutdown=5,
+        )
+    )
+
     async def run():
-        task=asyncio.create_task(server.serve())
+        task = asyncio.create_task(server.serve())
         while not task.done():
             if stopfile.exists():
-                server.should_exit=True
-            await asyncio.sleep(.25)
+                server.should_exit = True
+            await asyncio.sleep(0.25)
         await task
+
     try:
         asyncio.run(run())
     finally:
@@ -69,57 +91,70 @@ def start(store):
     if running() and not managed():
         raise SystemExit("该端口由其他实例使用")
     if not running():
-        with (store.root/"service.log").open("ab") as log:
-            process=subprocess.Popen([sys.executable,"-m","amo","serve"],cwd=ROOT,stdin=subprocess.DEVNULL,
-                                     stdout=log,stderr=log,start_new_session=os.name!="nt",
-                                     creationflags=subprocess.CREATE_NO_WINDOW if os.name=="nt" else 0)
+        with (store.root / "service.log").open("ab") as log:
+            process = subprocess.Popen(
+                [sys.executable, "-m", "amo", "serve"],
+                cwd=ROOT,
+                stdin=subprocess.DEVNULL,
+                stdout=log,
+                stderr=log,
+                start_new_session=os.name != "nt",
+                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+            )
         for _ in range(100):
             if running() and managed():
                 break
             if process.poll() is not None:
-                raise SystemExit("启动失败，请检查 "+str(store.root/"service.log"))
-            time.sleep(.2)
+                raise SystemExit("启动失败，请检查 " + str(store.root / "service.log"))
+            time.sleep(0.2)
         else:
             raise SystemExit("启动超时，请运行 amo doctor")
     print(URL)
 
 
 def stop():
-    proc=managed()
+    proc = managed()
     if not proc:
         print("当前实例已停止")
         return
-    (home()/"stop").touch()
+    (home() / "stop").touch()
     try:
         proc.wait(15)
     except psutil.TimeoutExpired:
         raise SystemExit("仍在等待当前操作结束，请稍后检查状态")
 
 
-def backup(store,target):
-    target=Path(target)
+def backup(store, target):
+    target = Path(target)
     with target.open("xb"):
         pass
-    dst=sqlite3.connect(target)
+    dst = sqlite3.connect(target)
     try:
         with store.db() as db:
             db.backup(dst)
     finally:
         dst.close()
-    if os.name!="nt":
+    if os.name != "nt":
         target.chmod(0o600)
 
 
-def restore(store,path):
+def restore(store, path):
     if managed() or running():
         raise SystemExit("恢复前请停止服务和采集器")
-    src=sqlite3.connect(Path(path).resolve(strict=True).as_uri()+"?mode=ro",uri=True)
+    src = sqlite3.connect(
+        Path(path).resolve(strict=True).as_uri() + "?mode=ro", uri=True
+    )
     try:
-        if src.execute("PRAGMA integrity_check").fetchone()[0]!="ok" or not src.execute("SELECT 1 FROM settings WHERE name='salt'").fetchone():
+        if (
+            src.execute("PRAGMA integrity_check").fetchone()[0] != "ok"
+            or not src.execute("SELECT 1 FROM settings WHERE name='salt'").fetchone()
+        ):
             raise SystemExit("备份校验失败")
-        if src.execute("PRAGMA user_version").fetchone()[0]>1:
+        if src.execute("PRAGMA user_version").fetchone()[0] > len(
+            list((ROOT / "amo/migrations").glob("*.sql"))
+        ):
             raise SystemExit("请先升级 AMO")
-        backup(store,store.root/f"before-restore-{time.time_ns()}.sqlite3")
+        backup(store, store.root / f"before-restore-{time.time_ns()}.sqlite3")
         with store.db() as db:
             src.backup(db)
             db.execute("DELETE FROM sessions")
@@ -129,89 +164,143 @@ def restore(store,path):
 
 
 def main():
-    args=sys.argv[1:]
-    if args and args[0] in ("train","evaluate","test","diagnostics","drift"):
-        cmd=args[0]
-        module={"train":"amo.ml","evaluate":"amo.ml","test":"pytest","diagnostics":"amo.diagnostics","drift":"amo.drift"}[cmd]
-        tail=args if cmd in ("train","evaluate") else args[1:]
-        raise SystemExit(subprocess.call([sys.executable,"-m",module,*tail],cwd=ROOT if cmd=="test" else None))
-    parser=argparse.ArgumentParser(prog="amo",epilog="另有 train / evaluate / test / diagnostics / drift 子命令")
-    sub=parser.add_subparsers(dest="cmd",required=True)
-    for name in ("serve","start","restart","stop","status","doctor","pair","open","revoke","install"):
+    args = sys.argv[1:]
+    if args and args[0] in ("train", "evaluate", "test", "diagnostics", "drift"):
+        cmd = args[0]
+        module = {
+            "train": "amo.ml",
+            "evaluate": "amo.ml",
+            "test": "pytest",
+            "diagnostics": "amo.diagnostics",
+            "drift": "amo.drift",
+        }[cmd]
+        tail = args if cmd in ("train", "evaluate") else args[1:]
+        raise SystemExit(
+            subprocess.call(
+                [sys.executable, "-m", module, *tail],
+                cwd=ROOT if cmd == "test" else None,
+            )
+        )
+    parser = argparse.ArgumentParser(
+        prog="amo", epilog="另有 train / evaluate / test / diagnostics / drift 子命令"
+    )
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    for name in (
+        "serve",
+        "start",
+        "restart",
+        "stop",
+        "status",
+        "doctor",
+        "pair",
+        "open",
+        "revoke",
+        "install",
+    ):
         sub.add_parser(name)
-    for name in ("backup","restore","import","codex-import"):
-        p=sub.add_parser(name)
-        p.add_argument("path",type=Path)
-        if name=="restore":
-            p.add_argument("--confirm",action="store_true",required=True)
-    p=sub.add_parser("codex-watch")
-    p.add_argument("--root",type=Path)
-    for name in ("export","training-data"):
-        p=sub.add_parser(name)
-        p.add_argument("path",type=Path)
-        if name=="training-data":
-            p.add_argument("--client",required=True)
-    a=parser.parse_args()
-    store=Store()
-    if a.cmd=="serve":
+    for name in ("backup", "restore", "import", "codex-import"):
+        p = sub.add_parser(name)
+        p.add_argument("path", type=Path)
+        if name == "restore":
+            p.add_argument("--confirm", action="store_true", required=True)
+    p = sub.add_parser("codex-watch")
+    p.add_argument("--root", type=Path)
+    for name in ("export", "training-data"):
+        p = sub.add_parser(name)
+        p.add_argument("path", type=Path)
+        if name == "export":
+            p.add_argument("--include-raw", action="store_true")
+        if name == "training-data":
+            p.add_argument("--client", required=True)
+    a = parser.parse_args()
+    store = Store()
+    if a.cmd == "serve":
         serve(store)
-    elif a.cmd in ("start","restart","open"):
-        if a.cmd=="restart":
+    elif a.cmd in ("start", "restart", "open"):
+        if a.cmd == "restart":
             stop()
         start(store)
-        if a.cmd=="open":
-            print("五分钟内有效的一次性配对码",store.pairing(),flush=True)
+        if a.cmd == "open":
+            print("五分钟内有效的一次性配对码", store.pairing(), flush=True)
             webbrowser.open(URL)
-    elif a.cmd=="stop":
+    elif a.cmd == "stop":
         stop()
-    elif a.cmd=="pair":
+    elif a.cmd == "pair":
         print(store.pairing())
-    elif a.cmd=="revoke":
+    elif a.cmd == "revoke":
         with store.db(True) as db:
             db.execute("DELETE FROM sessions")
             db.execute("DELETE FROM pairing")
-    elif a.cmd in ("status","doctor"):
+    elif a.cmd in ("status", "doctor"):
         with store.db() as db:
-            report=dict(running=running(),managed=bool(managed()),url=URL,records=db.execute("SELECT count(*) FROM replies").fetchone()[0])
-            if a.cmd=="doctor":
-                report.update(python=sys.version.split()[0],data=str(store.root),database=db.execute("PRAGMA quick_check").fetchone()[0],
-                              dashboard=(ROOT/"web/dist/index.html").exists(),extension=(ROOT/"extension/dist/manifest.json").exists(),
-                              node=bool(shutil.which("node")),pnpm=bool(shutil.which("pnpm")),settings=store.settings(db))
-            print(json.dumps(report,indent=2))
-    elif a.cmd=="backup":
-        backup(store,a.path)
-    elif a.cmd=="restore":
-        restore(store,a.path)
-    elif a.cmd=="import":
+            report = {
+                "running": running(),
+                "managed": bool(managed()),
+                "url": URL,
+                "records": db.execute("SELECT count(*) FROM replies").fetchone()[0],
+            }
+            if a.cmd == "doctor":
+                report.update(
+                    python=sys.version.split()[0],
+                    data=str(store.root),
+                    database=db.execute("PRAGMA quick_check").fetchone()[0],
+                    dashboard=(ROOT / "web/dist/index.html").exists(),
+                    extension=(ROOT / "extension/dist/manifest.json").exists(),
+                    node=bool(shutil.which("node")),
+                    pnpm=bool(shutil.which("pnpm")),
+                    settings=store.settings(db),
+                )
+            print(json.dumps(report, indent=2))
+    elif a.cmd == "backup":
+        backup(store, a.path)
+    elif a.cmd == "restore":
+        restore(store, a.path)
+    elif a.cmd == "import":
         from .imports import load
-        print("已导入",load(store,a.path))
+
+        print("已导入", load(store, a.path))
     elif a.cmd.startswith("codex-"):
-        from .codex import Reader,watch
-        if a.cmd=="codex-watch":
-            watch(store,a.root)
+        from .codex import Reader, watch
+
+        if a.cmd == "codex-watch":
+            watch(store, a.root)
         else:
-            reader=Reader(store,a.path)
-            print(dump(dict(accepted=reader.scan(),skipped=reader.ignored)))
-    elif a.cmd=="export":
+            reader = Reader(store, a.path)
+            print(dump({"accepted": reader.scan(), "skipped": reader.ignored}))
+    elif a.cmd == "export":
         from .api import export_data
         from .engine import summary
-        kind=a.path.suffix[1:].lower()
-        if kind not in ("json","csv","parquet"):
+
+        kind = a.path.suffix[1:].lower()
+        if kind not in ("json", "csv", "parquet"):
             parser.error("输出扩展名应为 json、csv 或 parquet")
         with store.db() as db:
-            data,_=export_data([summary(r) for r in db.execute("SELECT record,review FROM replies ORDER BY observed_at")],kind)
+            data, _ = export_data(
+                [
+                    summary(r)
+                    | (
+                        {"raw": json.loads(r["raw"]) if r["raw"] else None}
+                        if a.include_raw
+                        else {}
+                    )
+                    for r in db.execute(
+                        "SELECT record,review,raw FROM replies ORDER BY observed_at"
+                    )
+                ],
+                kind,
+            )
         with a.path.open("xb") as f:
             f.write(data)
-    elif a.cmd=="training-data":
+    elif a.cmd == "training-data":
         from .engine import training_rows
-        with store.db() as db,a.path.open("x",encoding="utf-8") as f:
-            for r in training_rows(db,a.client):
-                f.write(dump(r)+"\n")
-    elif a.cmd=="install":
-        executable=shutil.which("pnpm.cmd" if os.name=="nt" else "pnpm")
+
+        with store.db() as db, a.path.open("x", encoding="utf-8") as f:
+            for r in training_rows(db, a.client):
+                f.write(dump(r) + "\n")
+    elif a.cmd == "install":
+        executable = shutil.which("pnpm.cmd" if os.name == "nt" else "pnpm")
         if not executable:
             raise SystemExit("需要 pnpm")
-        for part in ("web","extension"):
-            for command in (["install","--frozen-lockfile"],["run","build"]):
-                subprocess.run([executable,*command],cwd=ROOT/part,check=True)
-
+        for part in ("web", "extension"):
+            for command in (["install", "--frozen-lockfile"], ["run", "build"]):
+                subprocess.run([executable, *command], cwd=ROOT / part, check=True)
