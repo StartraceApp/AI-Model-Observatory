@@ -1,0 +1,56 @@
+{
+  "source": "synthetic matched response metrics",
+  "seed": 1142,
+  "trials": 200,
+  "horizon": 32,
+  "calibration": {
+    "target_fpr": 0.05,
+    "block_target": 0.05,
+    "planned_blocks": null,
+    "blocks": 200,
+    "rank": 191,
+    "seed": 42
+  },
+  "threshold": 3.5717493560627425,
+  "stable": {
+    "false_blocks": 11,
+    "rate_interval_95": [
+      0.03098534156570805,
+      0.09578699916966896
+    ],
+    "mean_first_alarm_capped_at_96": 90.46
+  },
+  "network": {
+    "detected": 200,
+    "rate_interval_95": [
+      0.9811546733310369,
+      0.9999999999999998
+    ],
+    "budget_suspicions": 0,
+    "recovered": 200,
+    "median_delay": 3.0,
+    "median_recovery_observations": 5.0
+  },
+  "model_proxy": {
+    "detected": 200,
+    "rate_interval_95": [
+      0.9811546733310369,
+      0.9999999999999998
+    ],
+    "budget_suspicions": 0,
+    "recovered": 200,
+    "median_delay": 3.0,
+    "median_recovery_observations": 5.0
+  },
+  "configuration_proxy": {
+    "detected": 200,
+    "rate_interval_95": [
+      0.9811546733310369,
+      0.9999999999999998
+    ],
+    "budget_suspicions": 200,
+    "recovered": 200,
+    "median_delay": 3.0,
+    "median_recovery_observations": 5.0
+  }
+}

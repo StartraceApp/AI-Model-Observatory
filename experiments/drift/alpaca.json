@@ -1,0 +1,418 @@
+{
+  "source": "Stanford AlpacaEval historical outputs, resampled paired prompts",
+  "input_sha256": "5cb9480b2c5198293054e220c86bf469243d5cce2ec826b1e88ae6c6877c2dbe",
+  "baseline_label": "Meta-Llama-3-8B-Instruct",
+  "features": [
+    "log_chars",
+    "type_ratio",
+    "entropy",
+    "newlines",
+    "caps",
+    "digits",
+    "repeat_2",
+    "repeat_3",
+    "bold",
+    "numbered",
+    "heading",
+    "connection"
+  ],
+  "seed": 42,
+  "target_block_fpr": 0.05,
+  "horizon": 32,
+  "change_index": 12,
+  "calibration_trials": 200,
+  "unique_prompts": {
+    "train": 437,
+    "calibration": 119,
+    "test": 119
+  },
+  "methods": {
+    "bayes_mean_log_bf": {
+      "threshold": 2.4286445065428683,
+      "results": {
+        "same_label": {
+          "trials": 160,
+          "false_alarms": 8,
+          "fpr": 0.05,
+          "mean_capped_first_alarm": 30.7
+        },
+        "Mistral-7B-Instruct-v0.2": {
+          "trials": 160,
+          "premature_rate": 0.04375,
+          "detected_rate": 0.025,
+          "missed_rate": 0.93125,
+          "median_delay": 14.5,
+          "p90_delay": 15.7
+        },
+        "Qwen2-72B-Instruct": {
+          "trials": 160,
+          "premature_rate": 0.04375,
+          "detected_rate": 0.03125,
+          "missed_rate": 0.925,
+          "median_delay": 6.0,
+          "p90_delay": 17.2
+        },
+        "gemma-7b-it": {
+          "trials": 160,
+          "premature_rate": 0.04375,
+          "detected_rate": 0.4125,
+          "missed_rate": 0.54375,
+          "median_delay": 14.0,
+          "p90_delay": 18.5
+        },
+        "Mixtral-8x7B-Instruct-v0.1": {
+          "trials": 160,
+          "premature_rate": 0.04375,
+          "detected_rate": 0.0,
+          "missed_rate": 0.95625,
+          "median_delay": null,
+          "p90_delay": null
+        }
+      }
+    },
+    "bocpd": {
+      "threshold": 4.278631165948253,
+      "results": {
+        "same_label": {
+          "trials": 160,
+          "false_alarms": 24,
+          "fpr": 0.15,
+          "mean_capped_first_alarm": 30.54375
+        },
+        "Mistral-7B-Instruct-v0.2": {
+          "trials": 160,
+          "premature_rate": 0.03125,
+          "detected_rate": 0.00625,
+          "missed_rate": 0.9625,
+          "median_delay": 5.0,
+          "p90_delay": 5.0
+        },
+        "Qwen2-72B-Instruct": {
+          "trials": 160,
+          "premature_rate": 0.03125,
+          "detected_rate": 0.09375,
+          "missed_rate": 0.875,
+          "median_delay": 14.0,
+          "p90_delay": 17.6
+        },
+        "gemma-7b-it": {
+          "trials": 160,
+          "premature_rate": 0.03125,
+          "detected_rate": 0.0125,
+          "missed_rate": 0.95625,
+          "median_delay": 10.5,
+          "p90_delay": 14.9
+        },
+        "Mixtral-8x7B-Instruct-v0.1": {
+          "trials": 160,
+          "premature_rate": 0.03125,
+          "detected_rate": 0.0,
+          "missed_rate": 0.96875,
+          "median_delay": null,
+          "p90_delay": null
+        }
+      }
+    },
+    "cusum": {
+      "threshold": 7.16630113673747,
+      "results": {
+        "same_label": {
+          "trials": 160,
+          "false_alarms": 9,
+          "fpr": 0.05625,
+          "mean_capped_first_alarm": 31.31875
+        },
+        "Mistral-7B-Instruct-v0.2": {
+          "trials": 160,
+          "premature_rate": 0.0125,
+          "detected_rate": 0.01875,
+          "missed_rate": 0.96875,
+          "median_delay": 13.0,
+          "p90_delay": 14.6
+        },
+        "Qwen2-72B-Instruct": {
+          "trials": 160,
+          "premature_rate": 0.0125,
+          "detected_rate": 0.06875,
+          "missed_rate": 0.91875,
+          "median_delay": 6.0,
+          "p90_delay": 15.0
+        },
+        "gemma-7b-it": {
+          "trials": 160,
+          "premature_rate": 0.0125,
+          "detected_rate": 0.54375,
+          "missed_rate": 0.44375,
+          "median_delay": 13.0,
+          "p90_delay": 18.0
+        },
+        "Mixtral-8x7B-Instruct-v0.1": {
+          "trials": 160,
+          "premature_rate": 0.0125,
+          "detected_rate": 0.0,
+          "missed_rate": 0.9875,
+          "median_delay": null,
+          "p90_delay": null
+        }
+      }
+    },
+    "ewma": {
+      "threshold": 1.550362519846761,
+      "results": {
+        "same_label": {
+          "trials": 160,
+          "false_alarms": 15,
+          "fpr": 0.09375,
+          "mean_capped_first_alarm": 30.63125
+        },
+        "Mistral-7B-Instruct-v0.2": {
+          "trials": 160,
+          "premature_rate": 0.025,
+          "detected_rate": 0.01875,
+          "missed_rate": 0.95625,
+          "median_delay": 6.0,
+          "p90_delay": 11.6
+        },
+        "Qwen2-72B-Instruct": {
+          "trials": 160,
+          "premature_rate": 0.025,
+          "detected_rate": 0.075,
+          "missed_rate": 0.9,
+          "median_delay": 12.0,
+          "p90_delay": 17.700000000000003
+        },
+        "gemma-7b-it": {
+          "trials": 160,
+          "premature_rate": 0.025,
+          "detected_rate": 0.28125,
+          "missed_rate": 0.69375,
+          "median_delay": 13.0,
+          "p90_delay": 18.0
+        },
+        "Mixtral-8x7B-Instruct-v0.1": {
+          "trials": 160,
+          "premature_rate": 0.025,
+          "detected_rate": 0.0,
+          "missed_rate": 0.975,
+          "median_delay": null,
+          "p90_delay": null
+        }
+      }
+    },
+    "adwin1_first_cut": {
+      "threshold": 3.7521808965963386,
+      "results": {
+        "same_label": {
+          "trials": 160,
+          "false_alarms": 7,
+          "fpr": 0.04375,
+          "mean_capped_first_alarm": 30.95
+        },
+        "Mistral-7B-Instruct-v0.2": {
+          "trials": 160,
+          "premature_rate": 0.04375,
+          "detected_rate": 0.0,
+          "missed_rate": 0.95625,
+          "median_delay": null,
+          "p90_delay": null
+        },
+        "Qwen2-72B-Instruct": {
+          "trials": 160,
+          "premature_rate": 0.04375,
+          "detected_rate": 0.0,
+          "missed_rate": 0.95625,
+          "median_delay": null,
+          "p90_delay": null
+        },
+        "gemma-7b-it": {
+          "trials": 160,
+          "premature_rate": 0.04375,
+          "detected_rate": 0.0,
+          "missed_rate": 0.95625,
+          "median_delay": null,
+          "p90_delay": null
+        },
+        "Mixtral-8x7B-Instruct-v0.1": {
+          "trials": 160,
+          "premature_rate": 0.04375,
+          "detected_rate": 0.0,
+          "missed_rate": 0.95625,
+          "median_delay": null,
+          "p90_delay": null
+        }
+      }
+    },
+    "hmm": {
+      "threshold": 4.597816436624363,
+      "results": {
+        "same_label": {
+          "trials": 160,
+          "false_alarms": 11,
+          "fpr": 0.06875,
+          "mean_capped_first_alarm": 31.51875
+        },
+        "Mistral-7B-Instruct-v0.2": {
+          "trials": 160,
+          "premature_rate": 0.0,
+          "detected_rate": 0.01875,
+          "missed_rate": 0.98125,
+          "median_delay": 8.0,
+          "p90_delay": 12.0
+        },
+        "Qwen2-72B-Instruct": {
+          "trials": 160,
+          "premature_rate": 0.0,
+          "detected_rate": 0.05625,
+          "missed_rate": 0.94375,
+          "median_delay": 11.0,
+          "p90_delay": 15.600000000000001
+        },
+        "gemma-7b-it": {
+          "trials": 160,
+          "premature_rate": 0.0,
+          "detected_rate": 0.0625,
+          "missed_rate": 0.9375,
+          "median_delay": 13.5,
+          "p90_delay": 18.0
+        },
+        "Mixtral-8x7B-Instruct-v0.1": {
+          "trials": 160,
+          "premature_rate": 0.0,
+          "detected_rate": 0.0,
+          "missed_rate": 1.0,
+          "median_delay": null,
+          "p90_delay": null
+        }
+      }
+    },
+    "isolation_forest": {
+      "threshold": 0.7019830461767378,
+      "results": {
+        "same_label": {
+          "trials": 160,
+          "false_alarms": 0,
+          "fpr": 0.0,
+          "mean_capped_first_alarm": 32.0
+        },
+        "Mistral-7B-Instruct-v0.2": {
+          "trials": 160,
+          "premature_rate": 0.0,
+          "detected_rate": 0.0,
+          "missed_rate": 1.0,
+          "median_delay": null,
+          "p90_delay": null
+        },
+        "Qwen2-72B-Instruct": {
+          "trials": 160,
+          "premature_rate": 0.0,
+          "detected_rate": 0.0,
+          "missed_rate": 1.0,
+          "median_delay": null,
+          "p90_delay": null
+        },
+        "gemma-7b-it": {
+          "trials": 160,
+          "premature_rate": 0.0,
+          "detected_rate": 0.3625,
+          "missed_rate": 0.6375,
+          "median_delay": 9.5,
+          "p90_delay": 18.300000000000004
+        },
+        "Mixtral-8x7B-Instruct-v0.1": {
+          "trials": 160,
+          "premature_rate": 0.0,
+          "detected_rate": 0.0,
+          "missed_rate": 1.0,
+          "median_delay": null,
+          "p90_delay": null
+        }
+      }
+    },
+    "shrinkage_mahalanobis": {
+      "threshold": 5181.597755906738,
+      "results": {
+        "same_label": {
+          "trials": 160,
+          "false_alarms": 0,
+          "fpr": 0.0,
+          "mean_capped_first_alarm": 32.0
+        },
+        "Mistral-7B-Instruct-v0.2": {
+          "trials": 160,
+          "premature_rate": 0.0,
+          "detected_rate": 0.0,
+          "missed_rate": 1.0,
+          "median_delay": null,
+          "p90_delay": null
+        },
+        "Qwen2-72B-Instruct": {
+          "trials": 160,
+          "premature_rate": 0.0,
+          "detected_rate": 0.0,
+          "missed_rate": 1.0,
+          "median_delay": null,
+          "p90_delay": null
+        },
+        "gemma-7b-it": {
+          "trials": 160,
+          "premature_rate": 0.0,
+          "detected_rate": 0.0,
+          "missed_rate": 1.0,
+          "median_delay": null,
+          "p90_delay": null
+        },
+        "Mixtral-8x7B-Instruct-v0.1": {
+          "trials": 160,
+          "premature_rate": 0.0,
+          "detected_rate": 0.0,
+          "missed_rate": 1.0,
+          "median_delay": null,
+          "p90_delay": null
+        }
+      }
+    },
+    "rbf_mmd": {
+      "threshold": 0.15621649635443502,
+      "results": {
+        "same_label": {
+          "trials": 160,
+          "false_alarms": 8,
+          "fpr": 0.05,
+          "mean_capped_first_alarm": 31.54375
+        },
+        "Mistral-7B-Instruct-v0.2": {
+          "trials": 160,
+          "premature_rate": 0.0125,
+          "detected_rate": 0.09375,
+          "missed_rate": 0.89375,
+          "median_delay": 10.0,
+          "p90_delay": 13.6
+        },
+        "Qwen2-72B-Instruct": {
+          "trials": 160,
+          "premature_rate": 0.0125,
+          "detected_rate": 0.2,
+          "missed_rate": 0.7875,
+          "median_delay": 12.5,
+          "p90_delay": 17.900000000000002
+        },
+        "gemma-7b-it": {
+          "trials": 160,
+          "premature_rate": 0.0125,
+          "detected_rate": 0.875,
+          "missed_rate": 0.1125,
+          "median_delay": 7.0,
+          "p90_delay": 15.0
+        },
+        "Mixtral-8x7B-Instruct-v0.1": {
+          "trials": 160,
+          "premature_rate": 0.0125,
+          "detected_rate": 0.15,
+          "missed_rate": 0.8375,
+          "median_delay": 13.5,
+          "p90_delay": 17.7
+        }
+      }
+    }
+  }
+}

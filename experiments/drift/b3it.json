@@ -1,0 +1,15 @@
+{
+  "source": "https://raw.githubusercontent.com/timothee-chauvin/token-efficient-change-detection-llm-apis/ad2f69295797a5f03e7b480246080d91087d9007/b3it_demo/data/mistralai2fmistral-7b-instruct-v0.323together/phase_2.json",
+  "sha256": "94b7d020ad3ffb297510cf6c29e933fd3ad52ed38338a70b4c255ad2de098ad7",
+  "prompts": 26,
+  "selected": 20,
+  "reference": "2026-01-14T21:01:16+00:00",
+  "batches": 37,
+  "skipped_prompt_batches": 60,
+  "events": [
+    {
+      "estimated_onset": "2026-01-30T21:11:19+00:00",
+      "confirmed": "2026-02-01T21:09:25+00:00"
+    }
+  ]
+}
