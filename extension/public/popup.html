@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>AI Model Observatory</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header>
+      <span class="mark" aria-hidden="true">◉</span><strong>AI Model Observatory</strong>
+    </header>
+    <main>
+      <section aria-live="polite">
+        <h1 id="state">正在连接…</h1>
+        <p id="last"></p>
+        <p id="fields"></p>
+      </section>
+      <form id="pair" hidden>
+        <label for="code">本机配对码</label>
+        <p>运行 <code>amo pair</code> 获取一次性配对码。</p>
+        <input
+          id="code"
+          type="password"
+          required
+          maxlength="256"
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <button>配对本机服务</button>
+      </form>
+      <section id="consent" hidden>
+        <p>
+          开启后会处理当前及后续显示的助手回复，包括打开的历史对话。可见文本经过滤后发往本机服务，原文留存由本机设置控制。停止后清除页面标记。
+        </p>
+        <label class="check"
+          ><input
+            type="checkbox"
+            id="authorized"
+          />我确认适用协议允许此采集，并授权本机分析。</label
+        >
+        <button id="enable" disabled>开启监控</button>
+      </section>
+      <button id="disable" hidden>停止监控</button>
+      <p role="alert" id="error"></p>
+      <footer>
+        <a id="dashboard" target="_blank" rel="noreferrer">打开本机仪表板 ↗</a
+        ><button id="unpair" hidden>解除配对</button>
+      </footer>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>

@@ -1,0 +1,95 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  width: 348px;
+  background: #f7faf9;
+  color: #172b2a;
+  font:
+    14px/1.6 system-ui,
+    sans-serif;
+}
+header,
+footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+header {
+  padding: 14px 20px;
+  background: #163c39;
+  color: white;
+}
+.mark {
+  font-size: 24px;
+  color: #80e7c2;
+}
+main {
+  padding: 20px;
+}
+h1 {
+  margin: 0;
+  font-size: 20px;
+}
+p {
+  margin: 8px 0 14px;
+  color: #425c59;
+  overflow-wrap: anywhere;
+}
+label {
+  font-weight: 600;
+}
+.check {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  font-weight: 400;
+}
+input {
+  accent-color: #176957;
+}
+input[type="password"],
+button {
+  width: 100%;
+  padding: 10px;
+  border-radius: 7px;
+  font: inherit;
+}
+input[type="password"] {
+  border: 1px solid #93aca7;
+}
+button {
+  margin-top: 12px;
+  border: 0;
+  color: white;
+  background: #156555;
+  cursor: pointer;
+  font-weight: 600;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+footer {
+  justify-content: space-between;
+  border-top: 1px solid #cedbd7;
+  padding-top: 12px;
+}
+a,
+#unpair {
+  color: #155d51;
+}
+#unpair {
+  background: transparent;
+  width: auto;
+  margin: 0;
+  padding: 4px;
+}
+#error {
+  color: #9f3424;
+}
+:focus-visible {
+  outline: 3px solid #1885b2;
+  outline-offset: 2px;
+}

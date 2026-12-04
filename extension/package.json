@@ -1,0 +1,17 @@
+{
+  "name": "amo-extension",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && node build.mjs",
+    "test": "node --experimental-strip-types --test tests/unit.test.mjs",
+    "test:browser": "node tests/browser.mjs"
+  },
+  "devDependencies": {
+    "@types/chrome": "0.3.9",
+    "esbuild": "0.28.2",
+    "playwright": "1.65.2",
+    "typescript": "5.9.3"
+  }
+}
