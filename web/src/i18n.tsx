@@ -8,6 +8,46 @@ import {
 
 // Chinese interface copy is the source key. Keep model IDs, prompts and evidence outside this catalog.
 const english = {
+  网页采集核查: "Web capture check",
+  核查最近24小时: "Check the last 24 hours",
+  "仅统计扩展声明的在线观测。排除导入和回放，仍需对照真实页面。":
+    "Only observations marked live by the collector. Imports and replays are excluded. Check against the actual page.",
+  "没有在线样本，网页链路待验证。":
+    "No live observations. Web capture remains unverified.",
+  在线消息: "Live messages",
+  流与页面关联: "Stream and page joined",
+  流中有模型报告: "Model reported in stream",
+  完整关联且计时有序: "Final, directly matched, reported and timed",
+  存有原文: "With stored text",
+  脱敏字段与缺口: "Redacted field coverage and gaps",
+  核查失败: "Check failed",
+  同一对话的连续证据: "Consecutive evidence in this chat",
+  "按时间列出最近至多 12 条同条件回复。百分比是文本分类器分配给报告标签的已知类概率。同一对话内的回复相互关联，仅供核查。":
+    "Up to 12 consecutive matched replies, in time order. Percentages are the text classifier’s closed-set probabilities for the reported label. Replies in one chat are dependent and shown for review only.",
+  仅供描述性研究: "Descriptive research only",
+  全库指纹覆盖: "Fingerprint inventory",
+  "只统计完整回复，排除回放。候选数按已审核且有报告标签的特征记录计算，训练前还需去重和分组。":
+    "Completed replies only, excluding replays. Candidates have reviewed features and a reported label. Deduplication and grouping still apply.",
+  未收到完整样本: "No complete samples yet",
+  仅客户端配置: "Client configuration only",
+  仅页面标识: "DOM only",
+  仅用户选择: "User selection only",
+  无标签: "Unlabelled",
+  来源与设置: "Source and settings",
+  标签依据: "Label evidence",
+  "回复 / 对话": "Replies / chats",
+  "候选 / 隔离": "Candidates / quarantined",
+  独立公开参考库: "Separate public reference library",
+  整类留出: "Held out",
+  读取指纹库失败: "Could not load the fingerprint inventory",
+  持续路由变化: "Sustained routing change",
+  "疑似变化，待核查": "Possible shift, review needed",
+  已回到参考范围: "Back within reference range",
+  "行为变化不能证明后端切换。仅使用完整回复的独立文本评分，每组比较使用不同对话。":
+    "Behavioral changes cannot establish a backend switch. Each comparison uses independent text scores from completed replies in distinct chats.",
+  "参照 / 近期支持": "Reference / recent support",
+  "序贯证据 / 告警阈值": "Sequential evidence / alert threshold",
+  候选方向: "Candidate direction",
   尚未训练: "Untrained",
   回复过短: "Reply too short",
   "沿用完整回复校准，前缀表现待验证":

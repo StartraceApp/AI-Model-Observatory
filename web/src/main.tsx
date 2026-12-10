@@ -57,6 +57,191 @@ function Icon({ index }: { index: number }) {
     </svg>
   );
 }
+function Routing({
+  value: q,
+  compact = false,
+}: {
+  value?: Dict;
+  compact?: boolean;
+}) {
+  const { t } = useI18n();
+  const status =
+    q?.status === "suspected"
+      ? t("疑似变化，待核查")
+      : q?.status === "monitoring"
+        ? t("监控中")
+        : q?.status === "recovered"
+          ? t("已回到参考范围")
+          : t("证据不足");
+  if (compact) return <span>{status}</span>;
+  return (
+    <>
+      <h3>
+        {t("持续路由变化")} · {status}
+      </h3>
+      <p>
+        {t(
+          "行为变化不能证明后端切换。仅使用完整回复的独立文本评分，每组比较使用不同对话。",
+        )}
+      </p>
+      {q && (
+        <dl>
+          <dt>{t("候选方向")}</dt>
+          <dd>{q.candidate ?? "—"}</dd>
+          <dt>{t("参照 / 近期支持")}</dt>
+          <dd>
+            {q.reference_n ?? "—"} / {q.support_n ?? "—"}
+          </dd>
+          <dt>{t("序贯证据 / 告警阈值")}</dt>
+          <dd>
+            {q.e_value?.toPrecision(4) ?? "—"} /{" "}
+            {q.threshold?.toPrecision(4) ?? "—"}
+          </dd>
+        </dl>
+      )}
+      {q?.reason && <small>{q.reason}</small>}
+    </>
+  );
+}
+
+function WebAudit() {
+  const { t } = useI18n();
+  const [result, set] = useState<Dict>();
+  return (
+    <section>
+      <h2>{t("网页采集核查")}</h2>
+      <p>{t("仅统计扩展声明的在线观测。排除导入和回放，仍需对照真实页面。")}</p>
+      <button
+        disabled={result?.pending}
+        onClick={() => {
+          set({ pending: true });
+          api("web-audit")
+            .then(set)
+            .catch(() => set({ error: true }));
+        }}
+      >
+        {t("核查最近24小时")}
+      </button>
+      {result?.error && <p role="alert">{t("核查失败")}</p>}
+      {result?.messages === 0 && <p>{t("没有在线样本，网页链路待验证。")}</p>}
+      {result?.messages > 0 && result && (
+        <>
+          <dl>
+            {[
+              [t("在线消息"), result.messages],
+              [t("流与页面关联"), result.dom_sse_join],
+              [t("流中有模型报告"), result.sse_reported],
+              [
+                t("完整关联且计时有序"),
+                result.live_final_sse_with_report_and_ordered_timing,
+              ],
+              [t("存有原文"), result.privacy.rows_with_raw],
+            ].map(([k, v]) => (
+              <React.Fragment key={k}>
+                <dt>{k}</dt>
+                <dd>{v}</dd>
+              </React.Fragment>
+            ))}
+          </dl>
+          <details>
+            <summary>{t("脱敏字段与缺口")}</summary>
+            <pre>{JSON.stringify(result, null, 2)}</pre>
+          </details>
+        </>
+      )}
+    </section>
+  );
+}
+
+function Catalog({ revision }: { revision: string }) {
+  const { t, label } = useI18n();
+  const [value, set] = useState<Dict>();
+  useEffect(() => {
+    let current = true;
+    api("catalog")
+      .then((v) => {
+        if (current) set(v);
+      })
+      .catch(() => {
+        if (current) set({ error: true });
+      });
+    return () => {
+      current = false;
+    };
+  }, [revision]);
+  const source: Record<string, string> = {
+    reported: t("服务端报告"),
+    configured: t("仅客户端配置"),
+    dom: t("仅页面标识"),
+    selected: t("仅用户选择"),
+    unlabelled: t("无标签"),
+  };
+  return (
+    <section>
+      <h2>{t("全库指纹覆盖")}</h2>
+      <p>
+        {t(
+          "只统计完整回复，排除回放。候选数按已审核且有报告标签的特征记录计算，训练前还需去重和分组。",
+        )}
+      </p>
+      {value?.error && <p role="alert">{t("读取指纹库失败")}</p>}
+      {value?.observations?.length === 0 && <p>{t("未收到完整样本")}</p>}
+      {!!value?.observations?.length && (
+        <div style={{ overflowX: "auto" }}>
+          <table>
+            <thead>
+              <tr>
+                <th>{t("来源与设置")}</th>
+                <th>{t("标签依据")}</th>
+                <th>{t("回复 / 对话")}</th>
+                <th>{t("候选 / 隔离")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {value.observations.map((r: Dict, i: number) => (
+                <tr key={i}>
+                  <td>
+                    {label(r.client)} · {label(r.source)}
+                    <br />
+                    {[r.label ?? "—", r.version, r.effort, r.extractor]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </td>
+                  <td>{source[r.provenance]}</td>
+                  <td>
+                    {r.n} / {r.conversations}
+                  </td>
+                  <td>
+                    {r.eligible} / {r.quarantined}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {value?.public?.map((v: Dict) => (
+        <details key={v.version}>
+          <summary>
+            {t("独立公开参考库")} ·{" "}
+            {v.sources.reduce((a: number, b: Dict) => a + b.n, 0)} · {v.version}
+          </summary>
+          {v.sources.map((s: Dict) => (
+            <p key={s.label}>
+              {s.label} · {s.n}{" "}
+              {v.descriptive_only
+                ? t("仅供描述性研究")
+                : s.held_out
+                  ? t("整类留出")
+                  : ""}
+            </p>
+          ))}
+        </details>
+      ))}
+    </section>
+  );
+}
+
 function Brand() {
   return (
     <div className="brand">
@@ -276,6 +461,24 @@ function Details({
           ]}
         />
         <Probabilities r={r} />
+        <Routing value={r.drift?.routing} />
+        {r.thread_evidence?.length > 0 && (
+          <details>
+            <summary>{t("同一对话的连续证据")}</summary>
+            <p>
+              {t(
+                "按时间列出最近至多 12 条同条件回复。百分比是文本分类器分配给报告标签的已知类概率。同一对话内的回复相互关联，仅供核查。",
+              )}
+            </p>
+            {r.thread_evidence.map((p: Dict) => (
+              <p key={p.time}>
+                {new Date(p.time).toLocaleString()} ·{" "}
+                {(100 * p.reported_probability).toFixed(1)}% ·{" "}
+                {p.candidate ?? t("证据不足")}
+              </p>
+            ))}
+          </details>
+        )}
         <h3>
           {t("样本与审核")} <Badge value={r.review} />
         </h3>
@@ -843,6 +1046,10 @@ function App() {
                         ],
                         [t("工具调用"), latest.tools.length],
                         [t("行为偏移"), latest.drift?.score?.toFixed(3)],
+                        [
+                          t("持续路由变化"),
+                          <Routing value={latest.drift?.routing} compact />,
+                        ],
                       ].map(([k, v]) => (
                         <React.Fragment key={k}>
                           <dt>{k}</dt>
@@ -891,6 +1098,18 @@ function App() {
         )}
         {page === 2 && (
           <>
+            <Catalog
+              revision={JSON.stringify([
+                data.total,
+                rows.map((r) => [
+                  r.id,
+                  r.phase,
+                  r.review,
+                  r.phase === "final" ? r.updated_at : null,
+                ]),
+              ])}
+            />
+            <WebAudit />
             <Evaluation load={() => api("evaluations")} />
             <details>
               <summary>{t("查看公开历史实验 · AlpacaEval")}</summary>

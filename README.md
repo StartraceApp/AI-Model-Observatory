@@ -24,6 +24,8 @@
 
 ## 连接数据
 
+Windows 可双击 **Check-ChatGPT.cmd** 做一次限时现场核查，或双击 **Import-ChatGPT.cmd** 预览并导入官方导出 ZIP。两者均不会发送模型请求。面板「指纹分析」可查看全库覆盖和最近 24 小时在线字段。详见[网页验收](docs/live-check.md)、[指纹库与样本来源](docs/fingerprint-library.md)、[新增开放集试验](docs/open-set-next.md)和[持续路由检测](docs/routing.md)。
+
 1. **Codex** 可用观察器，或用下方命令点选已有会话。配置名称只表示客户端配置，存在明确路由报告时另行记录。
 2. **ChatGPT 离线** 可选官方导出中的 conversations.json，或逐行符合事件协议的 JSONL。离线数据缺失的流式时间保持未知。
 3. **浏览器扩展** 在 Chrome 或 Edge 扩展管理页加载已解压的 extension/dist，重新生成独立配对码。仅在确认适用授权的环境开启自动采集。问题分析需单独勾选，数据库默认不保存问答原文。详见[扩展说明](extension/README.md)。

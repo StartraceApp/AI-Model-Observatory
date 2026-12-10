@@ -10,6 +10,8 @@ import json
 import math
 from datetime import datetime
 
+from .routing import update as update_routing
+
 CHANNELS = (
     "reply_mismatch",
     "behavior_drift",
@@ -160,7 +162,10 @@ def review(state, samples, freeze=True):
             n, mean, m2 = reference.get(key, (0, 0.0, 0.0))
             updated = mean + (value - mean) / (n + 1)
             reference[key] = [n + 1, updated, m2 + (value - mean) * (value - updated)]
-    return _base(reference, freeze, n_reference)
+    result = _base(reference, freeze, n_reference)
+    if state and "routing" in state:
+        result["routing"] = state["routing"]
+    return result
 
 
 def calibrate(rows, target_fpr=0.05, horizon=32, seed=42, *, planned_blocks=None):
@@ -246,6 +251,13 @@ def observe(state, sample):
         state["last_models"] = dict(list(models.items())[-256:])
     if sample.get("unknown") is True:
         event("unknown_profile")
+    route_state, routing, route_event = update_routing(
+        state.get("routing"),
+        sample,
+        explicit_switch=any(e["kind"] == "reported_switch" for e in events),
+    )
+    if route_event:
+        events.append({**route_event, "index": index, "baseline": state["baseline"]})
     if (index - 1) % state["horizon"] == 0:
         state["window"], state["ids"], state["times"] = [], [], []
     z = _standardize(_row(sample), state["stats"])
@@ -289,14 +301,20 @@ def observe(state, sample):
         event("suspected_budget_change", channels=sorted(joint))
     state["joint"] = joint <= triggered
     state["active"] = active
-    quarantine = bool(active or any(e["kind"] != "recovered" for e in events))
+    quarantine = bool(
+        active
+        or routing["status"] == "suspected"
+        or any(e["kind"] not in {"recovered", "routing_recovered"} for e in events)
+    )
     status = "alert" if quarantine else ("normal" if enabled else "insufficient")
     if sample.get("approved") is True and not state["frozen"] and not quarantine:
         models = state["last_models"]
         state = review(state, [sample], freeze=False)
         state.update(seen=index, last_models=models)
+    state["routing"] = route_state
     return {
         "state": state,
+        "routing": routing,
         "events": events,
         "status": status,
         "quarantine": quarantine,

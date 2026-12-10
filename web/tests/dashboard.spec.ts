@@ -132,6 +132,16 @@ test("paired dashboard, real SQLite, live updates, review, settings, small viewp
       "数据与设置",
     ]) {
       await page.getByRole("button", { name, exact: true }).click();
+      if (name === "指纹分析") {
+        await page.getByRole("button", { name: "核查最近24小时" }).click();
+        await expect(
+          page.getByText("没有在线样本，网页链路待验证。"),
+        ).toBeVisible();
+        await expect(
+          page.getByRole("heading", { name: "全库指纹覆盖" }),
+        ).toBeVisible();
+        await expect(page.getByText("未收到完整样本")).toBeVisible();
+      }
       await expect(
         page.getByRole("heading", { name, exact: true }),
       ).toBeVisible();

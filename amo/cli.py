@@ -165,7 +165,15 @@ def restore(store, path):
 
 def main():
     args = sys.argv[1:]
-    if args and args[0] in ("train", "evaluate", "test", "diagnostics", "drift"):
+    if args and args[0] in (
+        "train",
+        "evaluate",
+        "test",
+        "diagnostics",
+        "drift",
+        "audit",
+        "catalog",
+    ):
         cmd = args[0]
         module = {
             "train": "amo.ml",
@@ -173,6 +181,8 @@ def main():
             "test": "pytest",
             "diagnostics": "amo.diagnostics",
             "drift": "amo.drift",
+            "audit": "amo.field_audit",
+            "catalog": "amo.catalog",
         }[cmd]
         tail = args if cmd in ("train", "evaluate") else args[1:]
         raise SystemExit(
@@ -182,7 +192,8 @@ def main():
             )
         )
     parser = argparse.ArgumentParser(
-        prog="amo", epilog="另有 train / evaluate / test / diagnostics / drift 子命令"
+        prog="amo",
+        epilog="另有 train / evaluate / test / diagnostics / drift / audit / catalog 子命令",
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
     for name in (
@@ -196,6 +207,8 @@ def main():
         "open",
         "revoke",
         "install",
+        "check-web",
+        "import-chatgpt",
     ):
         sub.add_parser(name)
     for name in ("backup", "restore", "import", "codex-import"):
@@ -216,6 +229,14 @@ def main():
     store = Store()
     if a.cmd == "serve":
         serve(store)
+    elif a.cmd == "check-web":
+        from .web_check import run
+
+        run(store)
+    elif a.cmd == "import-chatgpt":
+        from .imports import wizard
+
+        wizard(store)
     elif a.cmd in ("start", "restart", "open"):
         if a.cmd == "restart":
             stop()

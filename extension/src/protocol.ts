@@ -13,7 +13,11 @@ type Field =
   | "dom_model_slug"
   | "client_version"
   | "error_code";
-export type Metadata = Partial<Record<Field, string>> & { historical_dom?: boolean };
+export type Metadata = Partial<Record<Field, string>> & {
+  historical_dom?: boolean;
+  web_capture?: "dom" | "history_json" | "sse" | "sse_fallback";
+  sse_reported?: boolean;
+};
 export type Timing = {
   started_at?: string;
   ttft_ms?: number;
@@ -94,6 +98,11 @@ export function cleanSignal(x: unknown): Signal | undefined {
   if (object(x.metadata)) {
     if (typeof x.metadata.historical_dom === "boolean")
       metadata.historical_dom = x.metadata.historical_dom;
+    const path = x.metadata.web_capture;
+    if (path === "dom" || path === "history_json" || path === "sse" || path === "sse_fallback")
+      metadata.web_capture = path;
+    if ((path === "sse" || path === "sse_fallback") && typeof x.metadata.sse_reported === "boolean")
+      metadata.sse_reported = x.metadata.sse_reported;
     for (const key of [
       ...modelFields,
       "selected_model",

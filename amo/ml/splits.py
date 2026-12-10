@@ -102,7 +102,7 @@ def domain(row, field):
     return row.get(field)
 
 
-def split(rows, seed=42, strategy="auto", holdout=None, unknown=()):
+def partition(rows, seed=42, strategy="auto", holdout=None):
     """Split complete groups, purging boundary overlaps for time and transfer panels."""
     grouped = groups(rows)
     partitions = {k: [] for k in SPLITS}
@@ -162,6 +162,11 @@ def split(rows, seed=42, strategy="auto", holdout=None, unknown=()):
                         discarded["overlap_with_time_boundary"] += len(group)
                         continue
                 partitions[name].extend(group)
+    return partitions, discarded, "explicit" if explicit else strategy
+
+
+def split(rows, seed=42, strategy="auto", holdout=None, unknown=()):
+    partitions, discarded, strategy = partition(rows, seed, strategy, holdout)
     for name in SPLITS[:-1]:
         before = len(partitions[name])
         partitions[name] = [r for r in partitions[name] if r["label"] not in unknown]
@@ -180,7 +185,7 @@ def split(rows, seed=42, strategy="auto", holdout=None, unknown=()):
     for name in ("calibration", "test"):
         partitions[name] = expand_prefixes(partitions[name])
     details = {
-        "strategy": "explicit" if explicit else strategy,
+        "strategy": strategy,
         "holdout": holdout,
         "discarded": dict(discarded),
         "groups": {k: len({r["_group"] for r in v}) for k, v in partitions.items()},

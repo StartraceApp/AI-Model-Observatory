@@ -13,6 +13,16 @@
   "source": "replay",
   "site_fixture": "loopback",
   "real_account_tested": false,
+  "web_capture_checked": ["dom", "history_json", "sse"],
+  "real_local_field_audit_status": "no_samples",
+  "real_local_recheck": {
+    "date": "2026-12-05",
+    "reason": "history and SSE merge revision",
+    "engine_file_sha256_windows": "15dfc2a66a5946ce6fa82dbf2dbeaff7179d114d58f3868871db14f2a2696021",
+    "results": "latest real-local entries below",
+    "merged_replies_per_browser": 2,
+    "raw_rows_per_browser": 0
+  },
   "build_exit": 0,
   "unit_pass": 8,
   "unit_fail": 0,
@@ -27,7 +37,7 @@
       "fixtureRequests": 1,
       "optionalPrompt": true,
       "fixtureRttMs": 75,
-      "headersMs": 6,
+      "headersMs": 5,
       "longTaskMs": 80,
       "pageHidden": true,
       "sqlite_assertions": "not_applicable"
@@ -41,7 +51,7 @@
       "fixtureRequests": 1,
       "optionalPrompt": true,
       "fixtureRttMs": 75,
-      "headersMs": 6,
+      "headersMs": 5,
       "longTaskMs": 80,
       "pageHidden": true,
       "sqlite_assertions": "passed"
@@ -55,7 +65,7 @@
       "fixtureRequests": 1,
       "optionalPrompt": true,
       "fixtureRttMs": 75,
-      "headersMs": 7,
+      "headersMs": 5,
       "longTaskMs": 80,
       "pageHidden": true,
       "sqlite_assertions": "not_applicable"
@@ -69,7 +79,7 @@
       "fixtureRequests": 1,
       "optionalPrompt": true,
       "fixtureRttMs": 75,
-      "headersMs": 5,
+      "headersMs": 6,
       "longTaskMs": 80,
       "pageHidden": true,
       "sqlite_assertions": "passed"

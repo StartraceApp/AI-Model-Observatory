@@ -289,6 +289,24 @@ def create_app(store=None, port=None):
                 ],
             }
 
+    @app.get("/api/catalog")
+    def catalog():
+        from .catalog import inventory
+
+        return inventory(store)
+
+    @app.get("/api/web-audit")
+    def web_audit():
+        from datetime import UTC, datetime, timedelta
+
+        from .field_audit import audit
+
+        return audit(
+            store.path,
+            since=(datetime.now(UTC) - timedelta(hours=24)).isoformat(),
+            limit=10,
+        )
+
     @app.get("/api/evaluations")
     def evaluations(public: bool = False):
         result = []
@@ -336,7 +354,10 @@ def create_app(store=None, port=None):
             ).fetchone()
             if not row:
                 raise HTTPException(404)
-            return summary(row)
+            from .engine import thread_evidence
+
+            record = summary(row)
+            return record | {"thread_evidence": thread_evidence(store, db, record)}
 
     @app.post("/api/records/{rid}/review")
     def review(rid: str, decision: Literal["approved", "quarantined", "pending"]):
@@ -399,10 +420,19 @@ def create_app(store=None, port=None):
                 "SELECT coalesce(max(version),0)+1 FROM baselines WHERE profile=?",
                 (profile,),
             ).fetchone()[0]
+            # Routing spends a sequential error budget across baseline versions.
+            # Never rewind it when restoring a historical descriptive baseline.
+            current = db.execute(
+                "SELECT state FROM profiles WHERE id=?", (profile,)
+            ).fetchone()
+            routing = json.loads(current[0]).get("routing") if current else None
+            state.pop("routing", None)
             db.execute(
                 "INSERT INTO baselines VALUES (?,?,?,?)",
                 (profile, version, now(), dump(state)),
             )
+            if routing is not None:
+                state["routing"] = routing
             db.execute(
                 "INSERT OR REPLACE INTO profiles VALUES (?,?,?)",
                 (profile, dump(state), version),

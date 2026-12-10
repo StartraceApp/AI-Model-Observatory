@@ -10,7 +10,9 @@ import time
 from pathlib import Path
 
 import uvicorn
+
 from amo.api import create_app
+from amo.field_audit import audit
 from amo.storage import Store
 
 
@@ -74,6 +76,9 @@ def main():
                     assert record["features"]["input_chars"] > 0
                     assert "请写 Python" not in json.dumps(record, ensure_ascii=False)
                     assert record["metadata"]["historical_dom"] is False
+                    assert record["metadata"]["web_capture"] == "sse"
+                    assert record["metadata"]["sse_reported"] is True
+                    assert audit(store.path)["status"] == "no_samples"
                     assert "64" in record["milestones"]
                     assert {"64", "128"} <= set(record["prefix_features"])
                     assert record["milestones"]["64"]["status"] == "insufficient"

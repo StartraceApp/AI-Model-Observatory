@@ -326,6 +326,17 @@ async function update(node: HTMLElement, row: Row, id: string) {
   }
   const metadata = { ...net?.metadata };
   metadata.historical_dom = !net || origin.get(id) === "history";
+  // Attribute the join here, where the matching DOM node is actually present.
+  metadata.web_capture = !net
+    ? "dom"
+    : origin.get(id) === "history"
+      ? "history_json"
+      : origin.get(id) === "fallback"
+        ? "sse_fallback"
+        : "sse";
+  delete metadata.sse_reported;
+  if (!metadata.historical_dom)
+    metadata.sse_reported = !!(metadata.model_slug || metadata.resolved_model_slug);
   const dom = label(node.dataset.messageModelSlug);
   if (dom) metadata.dom_model_slug = dom;
   const version = label(document.documentElement.dataset.build);

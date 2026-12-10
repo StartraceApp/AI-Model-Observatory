@@ -1,0 +1,262 @@
+{
+  "scope": "Exploratory paired public replay. Only the strict detector is enabled online. Schedules reuse prompts.",
+  "seed": 4381,
+  "repeats": 100,
+  "input_sha256": "b5621d3a9da524f0973a39d0b2a2914f3e26c0469b7badb9c853cbad69527d1c",
+  "split_sha256": "ed728838f4e1cd624939230fc4459c5bbdddc35c87f81fd3ce8cde779b24d577",
+  "pseudocount": 8,
+  "calibration_families": 87,
+  "eligible_calibration_rows": 411,
+  "test_families": 96,
+  "panels": {
+    "random": {
+      "strict": {
+        "stable": {
+          "trials": 500,
+          "reference_filled_by_switch": 0,
+          "aligned_reference_by_switch": 0,
+          "ever_alerted": 0,
+          "alert_fraction": 0.0
+        },
+        "switch": {
+          "trials": 2000,
+          "reference_filled_by_switch": 0,
+          "aligned_reference_by_switch": 0,
+          "ever_alerted": 0,
+          "alert_fraction": 0.0,
+          "premature": 0,
+          "confirmed_in_change": 0,
+          "correct_candidate": 0,
+          "detected_fraction": 0.0,
+          "correct_candidate_fraction": 0.0,
+          "missed_or_late": 2000,
+          "median_delay": null,
+          "median_absolute_onset_error": null,
+          "p90_delay": null,
+          "recovered_after_return": 0,
+          "median_recovery_observations": null
+        }
+      },
+      "pooled": {
+        "stable": {
+          "trials": 500,
+          "reference_filled_by_switch": 498,
+          "aligned_reference_by_switch": 274,
+          "ever_alerted": 0,
+          "alert_fraction": 0.0
+        },
+        "switch": {
+          "trials": 2000,
+          "reference_filled_by_switch": 1992,
+          "aligned_reference_by_switch": 1096,
+          "ever_alerted": 868,
+          "alert_fraction": 0.434,
+          "premature": 0,
+          "confirmed_in_change": 868,
+          "correct_candidate": 718,
+          "detected_fraction": 0.434,
+          "correct_candidate_fraction": 0.359,
+          "missed_or_late": 1132,
+          "median_delay": 9.0,
+          "median_absolute_onset_error": 0.0,
+          "p90_delay": 19.0,
+          "recovered_after_return": 798,
+          "median_recovery_observations": 7.0
+        }
+      },
+      "conditional": {
+        "stable": {
+          "trials": 500,
+          "reference_filled_by_switch": 498,
+          "aligned_reference_by_switch": 274,
+          "ever_alerted": 0,
+          "alert_fraction": 0.0
+        },
+        "switch": {
+          "trials": 2000,
+          "reference_filled_by_switch": 1992,
+          "aligned_reference_by_switch": 1096,
+          "ever_alerted": 799,
+          "alert_fraction": 0.3995,
+          "premature": 0,
+          "confirmed_in_change": 797,
+          "correct_candidate": 636,
+          "detected_fraction": 0.3985,
+          "correct_candidate_fraction": 0.318,
+          "missed_or_late": 1203,
+          "median_delay": 9,
+          "median_absolute_onset_error": 0,
+          "p90_delay": 19.0,
+          "recovered_after_return": 730,
+          "median_recovery_observations": 7.0
+        }
+      }
+    },
+    "short_to_long": {
+      "strict": {
+        "stable": {
+          "trials": 500,
+          "reference_filled_by_switch": 20,
+          "aligned_reference_by_switch": 10,
+          "ever_alerted": 0,
+          "alert_fraction": 0.0
+        },
+        "switch": {
+          "trials": 2000,
+          "reference_filled_by_switch": 80,
+          "aligned_reference_by_switch": 40,
+          "ever_alerted": 0,
+          "alert_fraction": 0.0,
+          "premature": 0,
+          "confirmed_in_change": 0,
+          "correct_candidate": 0,
+          "detected_fraction": 0.0,
+          "correct_candidate_fraction": 0.0,
+          "missed_or_late": 2000,
+          "median_delay": null,
+          "median_absolute_onset_error": null,
+          "p90_delay": null,
+          "recovered_after_return": 0,
+          "median_recovery_observations": null
+        }
+      },
+      "pooled": {
+        "stable": {
+          "trials": 500,
+          "reference_filled_by_switch": 481,
+          "aligned_reference_by_switch": 287,
+          "ever_alerted": 35,
+          "alert_fraction": 0.07
+        },
+        "switch": {
+          "trials": 2000,
+          "reference_filled_by_switch": 1924,
+          "aligned_reference_by_switch": 1148,
+          "ever_alerted": 966,
+          "alert_fraction": 0.483,
+          "premature": 0,
+          "confirmed_in_change": 965,
+          "correct_candidate": 740,
+          "detected_fraction": 0.4825,
+          "correct_candidate_fraction": 0.37,
+          "missed_or_late": 1035,
+          "median_delay": 8,
+          "median_absolute_onset_error": 1,
+          "p90_delay": 18.0,
+          "recovered_after_return": 832,
+          "median_recovery_observations": 7.0
+        }
+      },
+      "conditional": {
+        "stable": {
+          "trials": 500,
+          "reference_filled_by_switch": 481,
+          "aligned_reference_by_switch": 287,
+          "ever_alerted": 26,
+          "alert_fraction": 0.052
+        },
+        "switch": {
+          "trials": 2000,
+          "reference_filled_by_switch": 1924,
+          "aligned_reference_by_switch": 1148,
+          "ever_alerted": 843,
+          "alert_fraction": 0.4215,
+          "premature": 4,
+          "confirmed_in_change": 837,
+          "correct_candidate": 638,
+          "detected_fraction": 0.4185,
+          "correct_candidate_fraction": 0.319,
+          "missed_or_late": 1159,
+          "median_delay": 9,
+          "median_absolute_onset_error": 1,
+          "p90_delay": 18.0,
+          "recovered_after_return": 728,
+          "median_recovery_observations": 7.0
+        }
+      }
+    },
+    "long_to_short": {
+      "strict": {
+        "stable": {
+          "trials": 500,
+          "reference_filled_by_switch": 139,
+          "aligned_reference_by_switch": 60,
+          "ever_alerted": 0,
+          "alert_fraction": 0.0
+        },
+        "switch": {
+          "trials": 2000,
+          "reference_filled_by_switch": 556,
+          "aligned_reference_by_switch": 240,
+          "ever_alerted": 0,
+          "alert_fraction": 0.0,
+          "premature": 0,
+          "confirmed_in_change": 0,
+          "correct_candidate": 0,
+          "detected_fraction": 0.0,
+          "correct_candidate_fraction": 0.0,
+          "missed_or_late": 2000,
+          "median_delay": null,
+          "median_absolute_onset_error": null,
+          "p90_delay": null,
+          "recovered_after_return": 0,
+          "median_recovery_observations": null
+        }
+      },
+      "pooled": {
+        "stable": {
+          "trials": 500,
+          "reference_filled_by_switch": 500,
+          "aligned_reference_by_switch": 244,
+          "ever_alerted": 1,
+          "alert_fraction": 0.002
+        },
+        "switch": {
+          "trials": 2000,
+          "reference_filled_by_switch": 2000,
+          "aligned_reference_by_switch": 976,
+          "ever_alerted": 890,
+          "alert_fraction": 0.445,
+          "premature": 0,
+          "confirmed_in_change": 889,
+          "correct_candidate": 714,
+          "detected_fraction": 0.4445,
+          "correct_candidate_fraction": 0.357,
+          "missed_or_late": 1111,
+          "median_delay": 8,
+          "median_absolute_onset_error": 0,
+          "p90_delay": 18.0,
+          "recovered_after_return": 854,
+          "median_recovery_observations": 7.0
+        }
+      },
+      "conditional": {
+        "stable": {
+          "trials": 500,
+          "reference_filled_by_switch": 500,
+          "aligned_reference_by_switch": 244,
+          "ever_alerted": 1,
+          "alert_fraction": 0.002
+        },
+        "switch": {
+          "trials": 2000,
+          "reference_filled_by_switch": 2000,
+          "aligned_reference_by_switch": 976,
+          "ever_alerted": 737,
+          "alert_fraction": 0.3685,
+          "premature": 0,
+          "confirmed_in_change": 736,
+          "correct_candidate": 614,
+          "detected_fraction": 0.368,
+          "correct_candidate_fraction": 0.307,
+          "missed_or_late": 1264,
+          "median_delay": 8.0,
+          "median_absolute_onset_error": 1.0,
+          "p90_delay": 14.5,
+          "recovered_after_return": 696,
+          "median_recovery_observations": 7.0
+        }
+      }
+    }
+  }
+}

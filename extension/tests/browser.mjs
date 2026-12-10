@@ -326,6 +326,7 @@ try {
         e.message_id === "dom-only" &&
         e.phase === "final" &&
         e.metadata.historical_dom &&
+        e.metadata.web_capture === "dom" &&
         !e.metadata.model_slug,
     ),
   );
@@ -334,6 +335,7 @@ try {
       (e) =>
         e.message_id === "dom-only" &&
         e.metadata.model_slug === "fixture-history" &&
+        e.metadata.web_capture === "history_json" &&
         !e.metadata.selected_model &&
         !e.timing.ttft_ms,
     ),
@@ -349,6 +351,8 @@ try {
   const last = events.filter((e) => e.message_id === "fixture-answer").at(-1);
   assert.equal(last.phase, "final");
   assert.equal(last.metadata.historical_dom, false);
+  assert.equal(last.metadata.web_capture, "sse");
+  assert.equal(last.metadata.sse_reported, true);
   assert.equal(last.metadata.selected_model, "fixture-choice");
   assert.equal(last.metadata.model_slug, "fixture-start");
   assert.equal(last.metadata.dom_model_slug, "fixture-dom");

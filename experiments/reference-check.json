@@ -1,0 +1,135 @@
+{
+  "scope": "public research only; labels supplied by benchmark authors",
+  "snapshots": [
+    {
+      "version": "alpaca-7e9b33b83c86ef6bef20",
+      "descriptive_only": false,
+      "sources": [
+        {
+          "label": "Meta-Llama-3-8B-Instruct",
+          "held_out": 0,
+          "n": 805,
+          "families": 794
+        },
+        {
+          "label": "Mistral-7B-Instruct-v0.2",
+          "held_out": 0,
+          "n": 805,
+          "families": 794
+        },
+        {
+          "label": "Mixtral-8x7B-Instruct-v0.1",
+          "held_out": 1,
+          "n": 805,
+          "families": 794
+        },
+        {
+          "label": "Qwen2-72B-Instruct",
+          "held_out": 0,
+          "n": 805,
+          "families": 794
+        },
+        {
+          "label": "gemma-7b-it",
+          "held_out": 0,
+          "n": 805,
+          "families": 794
+        }
+      ],
+      "integrity": "ok",
+      "numeric_behavior": true,
+      "original_training_view": 1748
+    },
+    {
+      "version": "alpaca-extra-f55b668ba8130517d665",
+      "descriptive_only": true,
+      "sources": [
+        {
+          "label": "Meta-Llama-3-70B-Instruct",
+          "held_out": 1,
+          "n": 805,
+          "families": 794
+        },
+        {
+          "label": "Mistral-7B-Instruct-v0.3",
+          "held_out": 1,
+          "n": 805,
+          "families": 794
+        },
+        {
+          "label": "Qwen1.5-7B-Chat",
+          "held_out": 1,
+          "n": 805,
+          "families": 794
+        },
+        {
+          "label": "Yi-34B-Chat",
+          "held_out": 1,
+          "n": 805,
+          "families": 794
+        },
+        {
+          "label": "deepseek-llm-67b-chat",
+          "held_out": 1,
+          "n": 805,
+          "families": 794
+        },
+        {
+          "label": "gemma-2b-it",
+          "held_out": 1,
+          "n": 783,
+          "families": 772
+        },
+        {
+          "label": "gpt-3.5-turbo-1106",
+          "held_out": 1,
+          "n": 805,
+          "families": 794
+        },
+        {
+          "label": "gpt4_0613",
+          "held_out": 1,
+          "n": 805,
+          "families": 794
+        },
+        {
+          "label": "vicuna-13b-v1.5",
+          "held_out": 1,
+          "n": 805,
+          "families": 794
+        }
+      ],
+      "integrity": "ok",
+      "numeric_behavior": true,
+      "original_training_view": 0
+    },
+    {
+      "version": "arena-extra-5d4ed3524e717a0429bb",
+      "descriptive_only": true,
+      "sources": [
+        {
+          "label": "gpt-3.5-turbo-0125",
+          "held_out": 1,
+          "n": 500,
+          "families": 250
+        },
+        {
+          "label": "gpt-4-0314",
+          "held_out": 1,
+          "n": 500,
+          "families": 250
+        },
+        {
+          "label": "gpt-4-0613",
+          "held_out": 1,
+          "n": 500,
+          "families": 250
+        }
+      ],
+      "integrity": "ok",
+      "numeric_behavior": true,
+      "original_training_view": 0
+    }
+  ],
+  "samples": 12748
+}

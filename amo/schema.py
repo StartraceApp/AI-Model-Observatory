@@ -44,6 +44,9 @@ def safe_name(value):
 
 
 class Metadata(Strict):
+    branched_history: bool | None = None
+    web_capture: Literal["dom", "history_json", "sse", "sse_fallback"] | None = None
+    sse_reported: bool | None = None
     tool_environment: str | None = None
     task_difficulty: int | None = Field(default=None, ge=1, le=5)
     historical_dom: bool | None = None

@@ -19,6 +19,8 @@ def evidence(meta):
             "same_identifier" if selected == reported else "different_identifiers"
         )
     conflicts = []
+    if reported and meta.get("history_report") and reported != meta["history_report"]:
+        conflicts.append("history_stream_difference")
     if dom and reported and dom != reported:
         conflicts.append("dom_report_difference")
     if (
@@ -36,6 +38,16 @@ def summary(row):
     return record
 
 
+def separate_history(meta):
+    """Historical resolution must never outrank a report observed on the live stream."""
+    result = dict(meta)
+    historical = result.pop("resolved_model_slug", None)
+    model = result.pop("model_slug", None)
+    if historical or model:
+        result["history_report"] = historical or model
+    return result
+
+
 def change(db, r, kind, detail):
     db.execute(
         "INSERT INTO changes(reply_id,observed_at,kind,evidence) VALUES(?,?,?,?)",
@@ -45,7 +57,9 @@ def change(db, r, kind, detail):
 
 def refresh_thread(db, conversation, pivot=None):
     """Re-evaluate adjacent, chronologically supported transitions only."""
-    clause = "conversation_id=? AND reported IS NOT NULL AND COALESCE(json_extract(record,'$.metadata.historical_dom'),0)=0"
+    clause = """conversation_id=? AND reported IS NOT NULL
+        AND COALESCE(json_extract(record,'$.metadata.historical_dom'),0)=0
+        AND COALESCE(json_extract(record,'$.metadata.branched_history'),0)=0"""
     fields = "id,reported,observed_at,updated_at"
     previous = None
     if pivot is None:
@@ -119,6 +133,8 @@ def profile_key(store, event, meta, reported, features):
 
 def drift_sample(r):
     return {
+        "profile": r["profile"],
+        "inference": r["inference"],
         "id": r["id"],
         "time": r["observed_at"],
         "features": r["features"].get("behavior", {}),
@@ -132,13 +148,89 @@ def drift_sample(r):
     }
 
 
-def monitor(db, r):
+def route_condition(store, r):
+    m = r["metadata"]
+    if (
+        r["conflicts"]
+        or m.get("error_code")
+        or m.get("historical_dom")
+        or m.get("branched_history")
+        or m.get("web_capture") == "sse_fallback"
+        or m.get("sse_reported") is False
+    ):
+        return None
+    # Keep selection, requested configuration and prompt size comparable.
+    # Never feed these fields into the independent text classifier.
+    return store.key(
+        m.get("selected_model"),
+        m.get("requested_model_slug"),
+        m.get("configured_model"),
+        m.get("tool_environment"),
+        (r["features"].get("input_chars") or 0).bit_length(),
+        m.get("web_capture"),
+    )
+
+
+def thread_evidence(store, db, r):
+    """Descriptive only. Stop at gaps, ties or a change of comparison conditions."""
+    condition = route_condition(store, r)
+    version = r["inference"].get("model_version")
+    anchor = r.get("reported_model")
+    if not condition or not version or not anchor or r["phase"] != "final":
+        return []
+    points = []
+    recent = db.execute(
+        """SELECT record,count(*) OVER (PARTITION BY observed_at) AS ties
+        FROM replies WHERE conversation_id=? AND observed_at<=?
+        ORDER BY observed_at DESC LIMIT 12""",
+        (r["conversation_id"], r["observed_at"]),
+    )
+    for row in recent:
+        item = json.loads(row["record"])
+        prediction = item["inference"]
+        score = prediction.get("schemes", {}).get("A", {})
+        probs = score.get("probabilities", {})
+        if (
+            row["ties"] != 1
+            or item["phase"] != "final"
+            or item["profile"] != r["profile"]
+            or item.get("reported_model") != anchor
+            or route_condition(store, item) != condition
+            or prediction.get("model_version") != version
+            or prediction.get("provisional")
+            or score.get("uses_metadata") is not False
+            or score.get("calibration_scope") != "full_response"
+            or anchor not in probs
+            or score.get("status") == "unknown"
+        ):
+            break
+        points.append(
+            {
+                "time": item["observed_at"],
+                "reported_probability": probs[anchor],
+                "candidate": score.get("label")
+                if score.get("status") == "known"
+                else None,
+            }
+        )
+    return points[::-1]
+
+
+def monitor(store, db, r):
     from .drift import observe
 
     row = db.execute(
         "SELECT state FROM profiles WHERE id=?", (r["profile"],)
     ).fetchone()
-    result = observe(json.loads(row[0]) if row else None, drift_sample(r))
+    sample = drift_sample(r)
+    sample["condition"] = route_condition(store, r)
+    sample["explicit_switch"] = bool(
+        db.execute(
+            "SELECT 1 FROM changes WHERE reply_id=? AND kind IN ('reported_switch','report_revision','configuration_change')",
+            (r["id"],),
+        ).fetchone()
+    )
+    result = observe(json.loads(row[0]) if row else None, sample)
     state = result.pop("state")
     db.execute(
         "INSERT INTO profiles VALUES (?,?,0) ON CONFLICT(id) DO UPDATE SET state=excluded.state",
@@ -150,7 +242,7 @@ def monitor(db, r):
     return result.get("quarantine", False)
 
 
-def ingest(store: Store, event: Event):
+def ingest(store: Store, event: Event, *, private_only=False):
     stamp = event.observed_at.astimezone(UTC).isoformat()
     thread = store.key(event.client, event.source, event.conversation_id)
     message = store.key(thread, event.message_id)
@@ -180,6 +272,8 @@ def ingest(store: Store, event: Event):
             prefix_features[str(size)] = part
     with store.db(True) as db:
         settings = store.settings(db)
+        if private_only and (settings["save_raw"] or settings["store_vectors"]):
+            raise PermissionError("请先关闭原文和向量保存")
         if (
             not settings["capture_enabled"]
             or event.client == "codex"
@@ -203,6 +297,8 @@ def ingest(store: Store, event: Event):
         ) > old.get("metadata", {}).get("parser_version", 0)
         if previous and event.metadata.historical_dom and not was_history:
             # A page revisit may supply missing evidence. Preserve the live observation.
+            if old["metadata"].get("web_capture") in ("sse", "sse_fallback"):
+                incoming = separate_history(incoming)
             merged = incoming | old["metadata"] | {"historical_dom": False}
             if incoming.get("dom_model_slug"):
                 merged["dom_model_slug"] = incoming["dom_model_slug"]
@@ -249,6 +345,8 @@ def ingest(store: Store, event: Event):
             return {"accepted": False, "record": old}
         meta = incoming if reparsed else old.get("metadata", {}) | incoming
         if promoted:
+            if incoming.get("web_capture") in ("sse", "sse_fallback"):
+                meta = separate_history(old["metadata"]) | incoming
             old.update(observed_at=stamp, phase="partial", drift=None, review="pending")
         if "intervals_ms" not in event.timing.model_fields_set:
             timing.pop("intervals_ms", None)
@@ -319,6 +417,12 @@ def ingest(store: Store, event: Event):
         )
         r = {
             "id": message,
+            # Preserve separate observation histories while linking the same
+            # platform message across live capture and later offline import.
+            "training_thread": store.key(event.client, "live", event.conversation_id),
+            "training_message": store.key(
+                store.key(event.client, "live", event.conversation_id), event.message_id
+            ),
             "client": event.client,
             "source": event.source,
             "conversation_id": thread,
@@ -434,14 +538,25 @@ def ingest(store: Store, event: Event):
             )
         # Only the text-only estimate can independently contradict a registered report.
         # A time or tool shift alone is a separate observation.
-        independent=inference.get("schemes",{}).get("A",{})
-        mismatch=bool(event.phase=="final" and independent.get("status")=="known"
-                      and reported in independent.get("probabilities",{})
-                      and independent.get("label")!=reported)
+        independent = inference.get("schemes", {}).get("A", {})
+        mismatch = bool(
+            event.phase == "final"
+            and independent.get("status") == "known"
+            and reported in independent.get("probabilities", {})
+            and independent.get("label") != reported
+        )
         if mismatch and not old.get("behavior_mismatch"):
-            change(db,r,"behavior_mismatch",{"reported":reported,"text_candidate":independent["label"],
-                                              "model_version":inference.get("model_version")})
-        r["behavior_mismatch"]=mismatch
+            change(
+                db,
+                r,
+                "behavior_mismatch",
+                {
+                    "reported": reported,
+                    "text_candidate": independent["label"],
+                    "model_version": inference.get("model_version"),
+                },
+            )
+        r["behavior_mismatch"] = mismatch
         quarantine = bool(conflicts) or inference["status"] == "unknown" or mismatch
         if (
             event.phase == "final"
@@ -450,7 +565,7 @@ def ingest(store: Store, event: Event):
             and not meta.get("historical_dom")
             and features
         ):
-            quarantine = monitor(db, r) or quarantine
+            quarantine = monitor(store, db, r) or quarantine
         if old.get("phase") == "final" and profile != old.get("profile"):
             r["drift"] = None
             quarantine = (
@@ -496,7 +611,19 @@ def purge(store):
 
 def training_rows(db, client):
     for row in db.execute(
-        "SELECT * FROM replies WHERE client=? AND review='approved' AND phase='final' AND source!='replay' ORDER BY observed_at",
+        """WITH linked AS (
+            SELECT *,coalesce(json_extract(record,'$.training_message'),id) AS canonical
+            FROM replies WHERE client=? AND phase='final' AND source!='replay'
+        ), eligible AS (
+            SELECT canonical FROM linked GROUP BY canonical
+            HAVING count(distinct reported)=1 AND sum(review='quarantined')=0
+        ), ranked AS (
+            SELECT linked.*,row_number() OVER (
+                PARTITION BY canonical ORDER BY (source='live') DESC,observed_at,id
+            ) AS rank FROM linked JOIN eligible USING(canonical)
+            WHERE review='approved' AND reported IS NOT NULL
+              AND json_extract(record,'$.features.version') IS NOT NULL
+        ) SELECT * FROM ranked WHERE rank=1 ORDER BY observed_at,id""",
         (client,),
     ):
         r = summary(row)
@@ -507,11 +634,11 @@ def training_rows(db, client):
             "features": r["features"],
             "label": r["reported_model"],
             "label_source": "reported",
-            "conversation_id": r["conversation_id"],
+            "conversation_id": r.get("training_thread", r["conversation_id"]),
             "family_id": r["family_id"],
             "timestamp": r["observed_at"],
             "environment": r["metadata"].get("client_version") or client,
-            "sample_id": r["id"],
+            "sample_id": r.get("training_message", r["id"]),
             "prefix_features": r.get("prefix_features", {}),
             "metadata": dict(r["metadata"], reported_model=r["reported_model"]),
         }

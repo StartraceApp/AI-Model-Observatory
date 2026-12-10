@@ -21,6 +21,8 @@ pnpm test
 
 ## 本机回放和验收
 
+现场检查参见[真实网页验收说明](../docs/live-check.md)。`python -m amo.field_audit` 只读现有数据库并排除回放。请同时更新扩展和服务，以便记录明确的页面、历史 JSON 或 SSE 关联路径。
+
 ```powershell
 pnpm test:browser
 ..\.venv\Scripts\python.exe tests/backend.py

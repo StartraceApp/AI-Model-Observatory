@@ -1,0 +1,3715 @@
+{
+  "research_only": true,
+  "published_model": false,
+  "primary": "exposure_ratio",
+  "primary_passes_all_bounds": false,
+  "known": [
+    "Meta-Llama-3-8B-Instruct",
+    "Mistral-7B-Instruct-v0.2",
+    "Qwen2-72B-Instruct",
+    "gemma-7b-it",
+    "gpt4_0613"
+  ],
+  "proxy_fit_only": [
+    "Mixtral-8x7B-Instruct-v0.1",
+    "vicuna-13b-v1.5",
+    "Qwen1.5-7B-Chat",
+    "gpt-3.5-turbo-1106"
+  ],
+  "alpaca_new": [
+    "Meta-Llama-3-70B-Instruct",
+    "Mistral-7B-Instruct-v0.3",
+    "gemma-2b-it",
+    "Yi-34B-Chat",
+    "deepseek-llm-67b-chat"
+  ],
+  "arena_mapping": {
+    "gpt-4-0613": "gpt4_0613",
+    "gpt-4-0314": "gpt-4-0314",
+    "gpt-3.5-turbo-0125": "gpt-3.5-turbo-0125"
+  },
+  "alpha_per_known_source_per_block": 0.05,
+  "gates": {
+    "false_unknown": [
+      "upper",
+      0.05
+    ],
+    "known_coverage": [
+      "lower",
+      0.5
+    ],
+    "unknown_recall": [
+      "lower",
+      0.5
+    ],
+    "false_accept": [
+      "upper",
+      0.1
+    ]
+  },
+  "simultaneous_primary_bounds": 52,
+  "counts": {
+    "fit": {
+      "groups_before_answer_filter": 280,
+      "removed_duplicate_or_missing": 0,
+      "groups": 280,
+      "responses": 2520,
+      "near_prompt_exclusions": 0
+    },
+    "cal": {
+      "groups_before_answer_filter": 157,
+      "removed_duplicate_or_missing": 0,
+      "groups": 157,
+      "responses": 785,
+      "near_prompt_exclusions": 0
+    },
+    "alpaca": {
+      "groups_before_answer_filter": 238,
+      "removed_duplicate_or_missing": 8,
+      "groups": 230,
+      "responses": 2300,
+      "near_prompt_exclusions": 0
+    },
+    "arena": {
+      "groups_before_answer_filter": 250,
+      "removed_duplicate_or_missing": 0,
+      "groups": 250,
+      "responses": 750,
+      "near_prompt_exclusions": 0
+    }
+  },
+  "seed": 1729,
+  "versions": {
+    "sklearn": "1.9.1",
+    "numpy": "2.5.5",
+    "scipy": "1.18.1"
+  },
+  "sha256": {
+    "open_next.py": "104b95dafc7904d6d016b88123aea5ce3d1f0ced3eb57d17d82c10e31620893b",
+    "open-next-sources.json": "eb96db2655af0ecb11e8f21b93679e61426a1fca47d1e589798ff3b7b19f5b35",
+    "features.py": "8c3dfceb0063adbb980bcaa0b062dd67b01b8e98978e6421df3dd9c319094f5d",
+    "model.py": "fcc0c5ec5c52750db0cb295a0a6c0a17839f7b2cf79b70c03211648f3851fcbf"
+  },
+  "trials": {
+    "centroid": {
+      "1": {
+        "alpaca": {
+          "passes_bounds": false,
+          "macro_by_source": {
+            "unknown/unknown_recall": 0.01391304347826087,
+            "unknown/false_accept": 0.007826086956521738,
+            "unknown/abstain": 0.9782608695652174,
+            "unknown/decision_coverage": 0.021739130434782605,
+            "known/false_unknown": 0.017391304347826087,
+            "known/known_coverage": 0.0026086956521739132,
+            "known/abstain": 0.9800000000000001,
+            "known/decision_coverage": 0.02
+          },
+          "by_source": {
+            "Meta-Llama-3-70B-Instruct": {
+              "unknown_recall": {
+                "hits": 2,
+                "n": 230,
+                "rate": 0.008695652173913044,
+                "ci95": [
+                  0.0010548241084515815,
+                  0.031056927176915394
+                ],
+                "lower_simultaneous": 0.00019391243763390275
+              },
+              "false_accept": {
+                "hits": 1,
+                "n": 230,
+                "rate": 0.004347826086956522,
+                "ci95": [
+                  0.00011007136772108828,
+                  0.023985150343839235
+                ],
+                "upper_simultaneous": 0.039616401384899684
+              },
+              "abstain": {
+                "hits": 227,
+                "n": 230,
+                "rate": 0.9869565217391304,
+                "ci95": [
+                  0.9623567311792623,
+                  0.9973020013384964
+                ]
+              },
+              "decision_coverage": {
+                "hits": 3,
+                "n": 230,
+                "rate": 0.013043478260869565,
+                "ci95": [
+                  0.0026979986615035543,
+                  0.0376432688207376
+                ]
+              }
+            },
+            "Meta-Llama-3-8B-Instruct": {
+              "false_unknown": {
+                "hits": 1,
+                "n": 230,
+                "rate": 0.004347826086956522,
+                "ci95": [
+                  0.00011007136772108828,
+                  0.023985150343839235
+                ],
+                "upper_simultaneous": 0.039616401384899684
+              },
+              "known_coverage": {
+                "hits": 0,
+                "n": 230,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.015910672747766797
+                ],
+                "lower_simultaneous": 0.0
+              },
+              "abstain": {
+                "hits": 229,
+                "n": 230,
+                "rate": 0.9956521739130435,
+                "ci95": [
+                  0.9760148496561608,
+                  0.9998899286322789
+                ]
+              },
+              "decision_coverage": {
+                "hits": 1,
+                "n": 230,
+                "rate": 0.004347826086956522,
+                "ci95": [
+                  0.00011007136772108828,
+                  0.023985150343839235
+                ]
+              },
+              "correct_given_named": null
+            },
+            "Mistral-7B-Instruct-v0.2": {
+              "false_unknown": {
+                "hits": 5,
+                "n": 230,
+                "rate": 0.021739130434782608,
+                "ci95": [
+                  0.007095436072406745,
+                  0.04999993538563082
+                ],
+                "upper_simultaneous": 0.0700043926917839
+              },
+              "known_coverage": {
+                "hits": 1,
+                "n": 230,
+                "rate": 0.004347826086956522,
+                "ci95": [
+                  0.00011007136772108828,
+                  0.023985150343839235
+                ],
+                "lower_simultaneous": 4.182604453715828e-06
+              },
+              "abstain": {
+                "hits": 224,
+                "n": 230,
+                "rate": 0.9739130434782609,
+                "ci95": [
+                  0.9440873346587851,
+                  0.9903676763149126
+                ]
+              },
+              "decision_coverage": {
+                "hits": 6,
+                "n": 230,
+                "rate": 0.02608695652173913,
+                "ci95": [
+                  0.00963232368508743,
+                  0.05591266534121482
+                ]
+              },
+              "correct_given_named": {
+                "hits": 1,
+                "n": 1,
+                "rate": 1.0,
+                "ci95": [
+                  0.025000000000000022,
+                  1.0
+                ]
+              }
+            },
+            "Mistral-7B-Instruct-v0.3": {
+              "unknown_recall": {
+                "hits": 5,
+                "n": 230,
+                "rate": 0.021739130434782608,
+                "ci95": [
+                  0.007095436072406745,
+                  0.04999993538563082
+                ],
+                "lower_simultaneous": 0.0032089774680626993
+              },
+              "false_accept": {
+                "hits": 1,
+                "n": 230,
+                "rate": 0.004347826086956522,
+                "ci95": [
+                  0.00011007136772108828,
+                  0.023985150343839235
+                ],
+                "upper_simultaneous": 0.039616401384899684
+              },
+              "abstain": {
+                "hits": 224,
+                "n": 230,
+                "rate": 0.9739130434782609,
+                "ci95": [
+                  0.9440873346587851,
+                  0.9903676763149126
+                ]
+              },
+              "decision_coverage": {
+                "hits": 6,
+                "n": 230,
+                "rate": 0.02608695652173913,
+                "ci95": [
+                  0.00963232368508743,
+                  0.05591266534121482
+                ]
+              }
+            },
+            "Qwen2-72B-Instruct": {
+              "false_unknown": {
+                "hits": 2,
+                "n": 230,
+                "rate": 0.008695652173913044,
+                "ci95": [
+                  0.0010548241084515815,
+                  0.031056927176915394
+                ],
+                "upper_simultaneous": 0.048047355440958894
+              },
+              "known_coverage": {
+                "hits": 0,
+                "n": 230,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.015910672747766797
+                ],
+                "lower_simultaneous": 0.0
+              },
+              "abstain": {
+                "hits": 228,
+                "n": 230,
+                "rate": 0.991304347826087,
+                "ci95": [
+                  0.9689430728230846,
+                  0.9989451758915485
+                ]
+              },
+              "decision_coverage": {
+                "hits": 2,
+                "n": 230,
+                "rate": 0.008695652173913044,
+                "ci95": [
+                  0.0010548241084515815,
+                  0.031056927176915394
+                ]
+              },
+              "correct_given_named": null
+            },
+            "Yi-34B-Chat": {
+              "unknown_recall": {
+                "hits": 1,
+                "n": 230,
+                "rate": 0.004347826086956522,
+                "ci95": [
+                  0.00011007136772108828,
+                  0.023985150343839235
+                ],
+                "lower_simultaneous": 4.182604453715828e-06
+              },
+              "false_accept": {
+                "hits": 3,
+                "n": 230,
+                "rate": 0.013043478260869565,
+                "ci95": [
+                  0.0026979986615035543,
+                  0.0376432688207376
+                ],
+                "upper_simultaneous": 0.05576964199309715
+              },
+              "abstain": {
+                "hits": 226,
+                "n": 230,
+                "rate": 0.9826086956521739,
+                "ci95": [
+                  0.9560724466289832,
+                  0.9952416359884362
+                ]
+              },
+              "decision_coverage": {
+                "hits": 4,
+                "n": 230,
+                "rate": 0.017391304347826087,
+                "ci95": [
+                  0.004758364011563791,
+                  0.04392755337101688
+                ]
+              }
+            },
+            "deepseek-llm-67b-chat": {
+              "unknown_recall": {
+                "hits": 2,
+                "n": 230,
+                "rate": 0.008695652173913044,
+                "ci95": [
+                  0.0010548241084515815,
+                  0.031056927176915394
+                ],
+                "lower_simultaneous": 0.00019391243763390275
+              },
+              "false_accept": {
+                "hits": 2,
+                "n": 230,
+                "rate": 0.008695652173913044,
+                "ci95": [
+                  0.0010548241084515815,
+                  0.031056927176915394
+                ],
+                "upper_simultaneous": 0.048047355440958894
+              },
+              "abstain": {
+                "hits": 226,
+                "n": 230,
+                "rate": 0.9826086956521739,
+                "ci95": [
+                  0.9560724466289832,
+                  0.9952416359884362
+                ]
+              },
+              "decision_coverage": {
+                "hits": 4,
+                "n": 230,
+                "rate": 0.017391304347826087,
+                "ci95": [
+                  0.004758364011563791,
+                  0.04392755337101688
+                ]
+              }
+            },
+            "gemma-2b-it": {
+              "unknown_recall": {
+                "hits": 6,
+                "n": 230,
+                "rate": 0.02608695652173913,
+                "ci95": [
+                  0.00963232368508743,
+                  0.05591266534121482
+                ],
+                "lower_simultaneous": 0.0048174470003065906
+              },
+              "false_accept": {
+                "hits": 2,
+                "n": 230,
+                "rate": 0.008695652173913044,
+                "ci95": [
+                  0.0010548241084515815,
+                  0.031056927176915394
+                ],
+                "upper_simultaneous": 0.048047355440958894
+              },
+              "abstain": {
+                "hits": 222,
+                "n": 230,
+                "rate": 0.9652173913043478,
+                "ci95": [
+                  0.9326172899053261,
+                  0.9848659021863397
+                ]
+              },
+              "decision_coverage": {
+                "hits": 8,
+                "n": 230,
+                "rate": 0.034782608695652174,
+                "ci95": [
+                  0.01513409781366026,
+                  0.06738271009467396
+                ]
+              }
+            },
+            "gemma-7b-it": {
+              "false_unknown": {
+                "hits": 5,
+                "n": 230,
+                "rate": 0.021739130434782608,
+                "ci95": [
+                  0.007095436072406745,
+                  0.04999993538563082
+                ],
+                "upper_simultaneous": 0.0700043926917839
+              },
+              "known_coverage": {
+                "hits": 1,
+                "n": 230,
+                "rate": 0.004347826086956522,
+                "ci95": [
+                  0.00011007136772108828,
+                  0.023985150343839235
+                ],
+                "lower_simultaneous": 4.182604453715828e-06
+              },
+              "abstain": {
+                "hits": 224,
+                "n": 230,
+                "rate": 0.9739130434782609,
+                "ci95": [
+                  0.9440873346587851,
+                  0.9903676763149126
+                ]
+              },
+              "decision_coverage": {
+                "hits": 6,
+                "n": 230,
+                "rate": 0.02608695652173913,
+                "ci95": [
+                  0.00963232368508743,
+                  0.05591266534121482
+                ]
+              },
+              "correct_given_named": {
+                "hits": 0,
+                "n": 1,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.975
+                ]
+              }
+            },
+            "gpt4_0613": {
+              "false_unknown": {
+                "hits": 7,
+                "n": 230,
+                "rate": 0.030434782608695653,
+                "ci95": [
+                  0.01232217816939912,
+                  0.06169924974313475
+                ],
+                "upper_simultaneous": 0.08325281873832537
+              },
+              "known_coverage": {
+                "hits": 1,
+                "n": 230,
+                "rate": 0.004347826086956522,
+                "ci95": [
+                  0.00011007136772108828,
+                  0.023985150343839235
+                ],
+                "lower_simultaneous": 4.182604453715828e-06
+              },
+              "abstain": {
+                "hits": 222,
+                "n": 230,
+                "rate": 0.9652173913043478,
+                "ci95": [
+                  0.9326172899053261,
+                  0.9848659021863397
+                ]
+              },
+              "decision_coverage": {
+                "hits": 8,
+                "n": 230,
+                "rate": 0.034782608695652174,
+                "ci95": [
+                  0.01513409781366026,
+                  0.06738271009467396
+                ]
+              },
+              "correct_given_named": {
+                "hits": 0,
+                "n": 1,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.975
+                ]
+              }
+            }
+          }
+        },
+        "arena": {
+          "passes_bounds": false,
+          "macro_by_source": {
+            "unknown/unknown_recall": 0.028,
+            "unknown/false_accept": 0.034,
+            "unknown/abstain": 0.938,
+            "unknown/decision_coverage": 0.062,
+            "known/false_unknown": 0.028,
+            "known/known_coverage": 0.012,
+            "known/abstain": 0.96,
+            "known/decision_coverage": 0.04
+          },
+          "by_source": {
+            "gpt-3.5-turbo-0125": {
+              "unknown_recall": {
+                "hits": 4,
+                "n": 250,
+                "rate": 0.016,
+                "ci95": [
+                  0.004376226508974091,
+                  0.04045738063209928
+                ],
+                "lower_simultaneous": 0.0017047592330609383
+              },
+              "false_accept": {
+                "hits": 8,
+                "n": 250,
+                "rate": 0.032,
+                "ci95": [
+                  0.013914611548743823,
+                  0.062076697374870406
+                ],
+                "upper_simultaneous": 0.08264653064892562
+              },
+              "abstain": {
+                "hits": 238,
+                "n": 250,
+                "rate": 0.952,
+                "ci95": [
+                  0.917655370912285,
+                  0.9749550030760539
+                ]
+              },
+              "decision_coverage": {
+                "hits": 12,
+                "n": 250,
+                "rate": 0.048,
+                "ci95": [
+                  0.025044996923946114,
+                  0.08234462908771506
+                ]
+              }
+            },
+            "gpt-4-0314": {
+              "unknown_recall": {
+                "hits": 10,
+                "n": 250,
+                "rate": 0.04,
+                "ci95": [
+                  0.019345498505264545,
+                  0.07232935549038054
+                ],
+                "lower_simultaneous": 0.011924675875760403
+              },
+              "false_accept": {
+                "hits": 9,
+                "n": 250,
+                "rate": 0.036,
+                "ci95": [
+                  0.016591282925781735,
+                  0.06723690845885114
+                ],
+                "upper_simultaneous": 0.08840988428130181
+              },
+              "abstain": {
+                "hits": 231,
+                "n": 250,
+                "rate": 0.924,
+                "ci95": [
+                  0.883859473363218,
+                  0.9536247623348272
+                ]
+              },
+              "decision_coverage": {
+                "hits": 19,
+                "n": 250,
+                "rate": 0.076,
+                "ci95": [
+                  0.046375237665172826,
+                  0.11614052663678198
+                ]
+              }
+            },
+            "gpt4_0613": {
+              "false_unknown": {
+                "hits": 7,
+                "n": 250,
+                "rate": 0.028,
+                "ci95": [
+                  0.011330013795658532,
+                  0.05683724527305359
+                ],
+                "upper_simultaneous": 0.07676262313424005
+              },
+              "known_coverage": {
+                "hits": 3,
+                "n": 250,
+                "rate": 0.012,
+                "ci95": [
+                  0.002481558254703041,
+                  0.03466661457474392
+                ],
+                "lower_simultaneous": 0.0007544898410518845
+              },
+              "abstain": {
+                "hits": 240,
+                "n": 250,
+                "rate": 0.96,
+                "ci95": [
+                  0.9276706445096194,
+                  0.9806545014947357
+                ]
+              },
+              "decision_coverage": {
+                "hits": 10,
+                "n": 250,
+                "rate": 0.04,
+                "ci95": [
+                  0.019345498505264545,
+                  0.07232935549038054
+                ]
+              },
+              "correct_given_named": {
+                "hits": 0,
+                "n": 3,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.7075982261787133
+                ]
+              }
+            }
+          }
+        },
+        "calibration_blocks_per_class": [
+          157,
+          157,
+          157,
+          157,
+          157
+        ]
+      },
+      "5": {
+        "alpaca": {
+          "passes_bounds": false,
+          "macro_by_source": {
+            "unknown/unknown_recall": 0.008695652173913044,
+            "unknown/false_accept": 0.021739130434782608,
+            "unknown/abstain": 0.9695652173913043,
+            "unknown/decision_coverage": 0.030434782608695653,
+            "known/false_unknown": 0.004347826086956522,
+            "known/known_coverage": 0.021739130434782608,
+            "known/abstain": 0.9739130434782609,
+            "known/decision_coverage": 0.02608695652173913
+          },
+          "by_source": {
+            "Meta-Llama-3-70B-Instruct": {
+              "unknown_recall": {
+                "hits": 0,
+                "n": 46,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.07706182705190072
+                ],
+                "lower_simultaneous": 0.0
+              },
+              "false_accept": {
+                "hits": 0,
+                "n": 46,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.07706182705190072
+                ],
+                "upper_simultaneous": 0.14017054472533408
+              },
+              "abstain": {
+                "hits": 46,
+                "n": 46,
+                "rate": 1.0,
+                "ci95": [
+                  0.9229381729480992,
+                  1.0
+                ]
+              },
+              "decision_coverage": {
+                "hits": 0,
+                "n": 46,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.07706182705190072
+                ]
+              }
+            },
+            "Meta-Llama-3-8B-Instruct": {
+              "false_unknown": {
+                "hits": 0,
+                "n": 46,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.07706182705190072
+                ],
+                "upper_simultaneous": 0.14017054472533408
+              },
+              "known_coverage": {
+                "hits": 1,
+                "n": 46,
+                "rate": 0.021739130434782608,
+                "ci95": [
+                  0.0005502356948807107,
+                  0.11527182559799001
+                ],
+                "lower_simultaneous": 2.091284732751069e-05
+              },
+              "abstain": {
+                "hits": 45,
+                "n": 46,
+                "rate": 0.9782608695652174,
+                "ci95": [
+                  0.88472817440201,
+                  0.9994497643051193
+                ]
+              },
+              "decision_coverage": {
+                "hits": 1,
+                "n": 46,
+                "rate": 0.021739130434782608,
+                "ci95": [
+                  0.0005502356948807107,
+                  0.11527182559799001
+                ]
+              },
+              "correct_given_named": {
+                "hits": 0,
+                "n": 1,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.975
+                ]
+              }
+            },
+            "Mistral-7B-Instruct-v0.2": {
+              "false_unknown": {
+                "hits": 0,
+                "n": 46,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.07706182705190072
+                ],
+                "upper_simultaneous": 0.14017054472533408
+              },
+              "known_coverage": {
+                "hits": 0,
+                "n": 46,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.07706182705190072
+                ],
+                "lower_simultaneous": 0.0
+              },
+              "abstain": {
+                "hits": 46,
+                "n": 46,
+                "rate": 1.0,
+                "ci95": [
+                  0.9229381729480992,
+                  1.0
+                ]
+              },
+              "decision_coverage": {
+                "hits": 0,
+                "n": 46,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.07706182705190072
+                ]
+              },
+              "correct_given_named": null
+            },
+            "Mistral-7B-Instruct-v0.3": {
+              "unknown_recall": {
+                "hits": 0,
+                "n": 46,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.07706182705190072
+                ],
+                "lower_simultaneous": 0.0
+              },
+              "false_accept": {
+                "hits": 1,
+                "n": 46,
+                "rate": 0.021739130434782608,
+                "ci95": [
+                  0.0005502356948807107,
+                  0.11527182559799001
+                ],
+                "upper_simultaneous": 0.18448680273491733
+              },
+              "abstain": {
+                "hits": 45,
+                "n": 46,
+                "rate": 0.9782608695652174,
+                "ci95": [
+                  0.88472817440201,
+                  0.9994497643051193
+                ]
+              },
+              "decision_coverage": {
+                "hits": 1,
+                "n": 46,
+                "rate": 0.021739130434782608,
+                "ci95": [
+                  0.0005502356948807107,
+                  0.11527182559799001
+                ]
+              }
+            },
+            "Qwen2-72B-Instruct": {
+              "false_unknown": {
+                "hits": 0,
+                "n": 46,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.07706182705190072
+                ],
+                "upper_simultaneous": 0.14017054472533408
+              },
+              "known_coverage": {
+                "hits": 0,
+                "n": 46,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.07706182705190072
+                ],
+                "lower_simultaneous": 0.0
+              },
+              "abstain": {
+                "hits": 46,
+                "n": 46,
+                "rate": 1.0,
+                "ci95": [
+                  0.9229381729480992,
+                  1.0
+                ]
+              },
+              "decision_coverage": {
+                "hits": 0,
+                "n": 46,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.07706182705190072
+                ]
+              },
+              "correct_given_named": null
+            },
+            "Yi-34B-Chat": {
+              "unknown_recall": {
+                "hits": 0,
+                "n": 46,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.07706182705190072
+                ],
+                "lower_simultaneous": 0.0
+              },
+              "false_accept": {
+                "hits": 1,
+                "n": 46,
+                "rate": 0.021739130434782608,
+                "ci95": [
+                  0.0005502356948807107,
+                  0.11527182559799001
+                ],
+                "upper_simultaneous": 0.18448680273491733
+              },
+              "abstain": {
+                "hits": 45,
+                "n": 46,
+                "rate": 0.9782608695652174,
+                "ci95": [
+                  0.88472817440201,
+                  0.9994497643051193
+                ]
+              },
+              "decision_coverage": {
+                "hits": 1,
+                "n": 46,
+                "rate": 0.021739130434782608,
+                "ci95": [
+                  0.0005502356948807107,
+                  0.11527182559799001
+                ]
+              }
+            },
+            "deepseek-llm-67b-chat": {
+              "unknown_recall": {
+                "hits": 0,
+                "n": 46,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.07706182705190072
+                ],
+                "lower_simultaneous": 0.0
+              },
+              "false_accept": {
+                "hits": 2,
+                "n": 46,
+                "rate": 0.043478260869565216,
+                "ci95": [
+                  0.005309482849429968,
+                  0.14838677592011587
+                ],
+                "upper_simultaneous": 0.2217662497447889
+              },
+              "abstain": {
+                "hits": 44,
+                "n": 46,
+                "rate": 0.9565217391304348,
+                "ci95": [
+                  0.8516132240798842,
+                  0.99469051715057
+                ]
+              },
+              "decision_coverage": {
+                "hits": 2,
+                "n": 46,
+                "rate": 0.043478260869565216,
+                "ci95": [
+                  0.005309482849429968,
+                  0.14838677592011587
+                ]
+              }
+            },
+            "gemma-2b-it": {
+              "unknown_recall": {
+                "hits": 2,
+                "n": 46,
+                "rate": 0.043478260869565216,
+                "ci95": [
+                  0.005309482849429968,
+                  0.14838677592011587
+                ],
+                "lower_simultaneous": 0.0009777599239088536
+              },
+              "false_accept": {
+                "hits": 1,
+                "n": 46,
+                "rate": 0.021739130434782608,
+                "ci95": [
+                  0.0005502356948807107,
+                  0.11527182559799001
+                ],
+                "upper_simultaneous": 0.18448680273491733
+              },
+              "abstain": {
+                "hits": 43,
+                "n": 46,
+                "rate": 0.9347826086956522,
+                "ci95": [
+                  0.8210356111272488,
+                  0.9863432280865544
+                ]
+              },
+              "decision_coverage": {
+                "hits": 3,
+                "n": 46,
+                "rate": 0.06521739130434782,
+                "ci95": [
+                  0.013656771913445597,
+                  0.17896438887275118
+                ]
+              }
+            },
+            "gemma-7b-it": {
+              "false_unknown": {
+                "hits": 1,
+                "n": 46,
+                "rate": 0.021739130434782608,
+                "ci95": [
+                  0.0005502356948807107,
+                  0.11527182559799001
+                ],
+                "upper_simultaneous": 0.18448680273491733
+              },
+              "known_coverage": {
+                "hits": 3,
+                "n": 46,
+                "rate": 0.06521739130434782,
+                "ci95": [
+                  0.013656771913445597,
+                  0.17896438887275118
+                ],
+                "lower_simultaneous": 0.004168404011079317
+              },
+              "abstain": {
+                "hits": 42,
+                "n": 46,
+                "rate": 0.9130434782608695,
+                "ci95": [
+                  0.7920826751160522,
+                  0.9757969291970654
+                ]
+              },
+              "decision_coverage": {
+                "hits": 4,
+                "n": 46,
+                "rate": 0.08695652173913043,
+                "ci95": [
+                  0.024203070802934587,
+                  0.20791732488394776
+                ]
+              },
+              "correct_given_named": {
+                "hits": 3,
+                "n": 3,
+                "rate": 1.0,
+                "ci95": [
+                  0.2924017738212867,
+                  1.0
+                ]
+              }
+            },
+            "gpt4_0613": {
+              "false_unknown": {
+                "hits": 0,
+                "n": 46,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.07706182705190072
+                ],
+                "upper_simultaneous": 0.14017054472533408
+              },
+              "known_coverage": {
+                "hits": 1,
+                "n": 46,
+                "rate": 0.021739130434782608,
+                "ci95": [
+                  0.0005502356948807107,
+                  0.11527182559799001
+                ],
+                "lower_simultaneous": 2.091284732751069e-05
+              },
+              "abstain": {
+                "hits": 45,
+                "n": 46,
+                "rate": 0.9782608695652174,
+                "ci95": [
+                  0.88472817440201,
+                  0.9994497643051193
+                ]
+              },
+              "decision_coverage": {
+                "hits": 1,
+                "n": 46,
+                "rate": 0.021739130434782608,
+                "ci95": [
+                  0.0005502356948807107,
+                  0.11527182559799001
+                ]
+              },
+              "correct_given_named": {
+                "hits": 0,
+                "n": 1,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.975
+                ]
+              }
+            }
+          }
+        },
+        "arena": {
+          "passes_bounds": false,
+          "macro_by_source": {
+            "unknown/unknown_recall": 0.3,
+            "unknown/false_accept": 0.16,
+            "unknown/abstain": 0.54,
+            "unknown/decision_coverage": 0.46,
+            "known/false_unknown": 0.18,
+            "known/known_coverage": 0.24,
+            "known/abstain": 0.58,
+            "known/decision_coverage": 0.42
+          },
+          "by_source": {
+            "gpt-3.5-turbo-0125": {
+              "unknown_recall": {
+                "hits": 11,
+                "n": 50,
+                "rate": 0.22,
+                "ci95": [
+                  0.1152658260378486,
+                  0.3596118885657894
+                ],
+                "lower_simultaneous": 0.07452811908065414
+              },
+              "false_accept": {
+                "hits": 7,
+                "n": 50,
+                "rate": 0.14,
+                "ci95": [
+                  0.0581917003403721,
+                  0.2673960024970084
+                ],
+                "upper_simultaneous": 0.3462171527615243
+              },
+              "abstain": {
+                "hits": 32,
+                "n": 50,
+                "rate": 0.64,
+                "ci95": [
+                  0.49193135228560114,
+                  0.7708429331794127
+                ]
+              },
+              "decision_coverage": {
+                "hits": 18,
+                "n": 50,
+                "rate": 0.36,
+                "ci95": [
+                  0.2291570668205874,
+                  0.5080686477143989
+                ]
+              }
+            },
+            "gpt-4-0314": {
+              "unknown_recall": {
+                "hits": 19,
+                "n": 50,
+                "rate": 0.38,
+                "ci95": [
+                  0.24650107779986224,
+                  0.5282508369471447
+                ],
+                "lower_simultaneous": 0.1849363926772077
+              },
+              "false_accept": {
+                "hits": 9,
+                "n": 50,
+                "rate": 0.18,
+                "ci95": [
+                  0.08576207810966366,
+                  0.3143694112856504
+                ],
+                "upper_simultaneous": 0.39493338118636606
+              },
+              "abstain": {
+                "hits": 22,
+                "n": 50,
+                "rate": 0.44,
+                "ci95": [
+                  0.29990722092754357,
+                  0.5874558770583267
+                ]
+              },
+              "decision_coverage": {
+                "hits": 28,
+                "n": 50,
+                "rate": 0.56,
+                "ci95": [
+                  0.41254412294167314,
+                  0.7000927790724564
+                ]
+              }
+            },
+            "gpt4_0613": {
+              "false_unknown": {
+                "hits": 9,
+                "n": 50,
+                "rate": 0.18,
+                "ci95": [
+                  0.08576207810966366,
+                  0.3143694112856504
+                ],
+                "upper_simultaneous": 0.39493338118636606
+              },
+              "known_coverage": {
+                "hits": 12,
+                "n": 50,
+                "rate": 0.24,
+                "ci95": [
+                  0.13060991619745738,
+                  0.3816907481040383
+                ],
+                "lower_simultaneous": 0.08677815850508301
+              },
+              "abstain": {
+                "hits": 29,
+                "n": 50,
+                "rate": 0.58,
+                "ci95": [
+                  0.4320604350655657,
+                  0.7181177588763025
+                ]
+              },
+              "decision_coverage": {
+                "hits": 21,
+                "n": 50,
+                "rate": 0.42,
+                "ci95": [
+                  0.28188224112369753,
+                  0.5679395649344343
+                ]
+              },
+              "correct_given_named": {
+                "hits": 0,
+                "n": 12,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.2646484693970512
+                ]
+              }
+            }
+          }
+        },
+        "calibration_blocks_per_class": [
+          31,
+          31,
+          31,
+          31,
+          31
+        ]
+      }
+    },
+    "closed_surprisal": {
+      "1": {
+        "alpaca": {
+          "passes_bounds": false,
+          "macro_by_source": {
+            "unknown/unknown_recall": 0.0,
+            "unknown/false_accept": 0.16434782608695653,
+            "unknown/abstain": 0.8356521739130436,
+            "unknown/decision_coverage": 0.16434782608695653,
+            "known/false_unknown": 0.0,
+            "known/known_coverage": 0.18956521739130433,
+            "known/abstain": 0.8104347826086957,
+            "known/decision_coverage": 0.18956521739130433
+          },
+          "by_source": {
+            "Meta-Llama-3-70B-Instruct": {
+              "unknown_recall": {
+                "hits": 0,
+                "n": 230,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.015910672747766797
+                ],
+                "lower_simultaneous": 0.0
+              },
+              "false_accept": {
+                "hits": 81,
+                "n": 230,
+                "rate": 0.3521739130434783,
+                "ci95": [
+                  0.2905380796230757,
+                  0.4176758664076076
+                ],
+                "upper_simultaneous": 0.4553205881319353
+              },
+              "abstain": {
+                "hits": 149,
+                "n": 230,
+                "rate": 0.6478260869565218,
+                "ci95": [
+                  0.5823241335923924,
+                  0.7094619203769242
+                ]
+              },
+              "decision_coverage": {
+                "hits": 81,
+                "n": 230,
+                "rate": 0.3521739130434783,
+                "ci95": [
+                  0.2905380796230757,
+                  0.4176758664076076
+                ]
+              }
+            },
+            "Meta-Llama-3-8B-Instruct": {
+              "false_unknown": {
+                "hits": 0,
+                "n": 230,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.015910672747766797
+                ],
+                "upper_simultaneous": 0.029752653349666976
+              },
+              "known_coverage": {
+                "hits": 84,
+                "n": 230,
+                "rate": 0.3652173913043478,
+                "ci95": [
+                  0.30291920880835527,
+                  0.43103936970044
+                ],
+                "lower_simultaneous": 0.26972698965858055
+              },
+              "abstain": {
+                "hits": 146,
+                "n": 230,
+                "rate": 0.6347826086956522,
+                "ci95": [
+                  0.5689606302995601,
+                  0.6970807911916448
+                ]
+              },
+              "decision_coverage": {
+                "hits": 84,
+                "n": 230,
+                "rate": 0.3652173913043478,
+                "ci95": [
+                  0.30291920880835527,
+                  0.43103936970044
+                ]
+              },
+              "correct_given_named": {
+                "hits": 82,
+                "n": 84,
+                "rate": 0.9761904761904762,
+                "ci95": [
+                  0.9166255334330945,
+                  0.997103437029467
+                ]
+              }
+            },
+            "Mistral-7B-Instruct-v0.2": {
+              "false_unknown": {
+                "hits": 0,
+                "n": 230,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.015910672747766797
+                ],
+                "upper_simultaneous": 0.029752653349666976
+              },
+              "known_coverage": {
+                "hits": 10,
+                "n": 230,
+                "rate": 0.043478260869565216,
+                "ci95": [
+                  0.021043489173763044,
+                  0.07850264128310609
+                ],
+                "lower_simultaneous": 0.012975613869040096
+              },
+              "abstain": {
+                "hits": 220,
+                "n": 230,
+                "rate": 0.9565217391304348,
+                "ci95": [
+                  0.9214973587168938,
+                  0.9789565108262369
+                ]
+              },
+              "decision_coverage": {
+                "hits": 10,
+                "n": 230,
+                "rate": 0.043478260869565216,
+                "ci95": [
+                  0.021043489173763044,
+                  0.07850264128310609
+                ]
+              },
+              "correct_given_named": {
+                "hits": 8,
+                "n": 10,
+                "rate": 0.8,
+                "ci95": [
+                  0.4439045376923585,
+                  0.9747892736731666
+                ]
+              }
+            },
+            "Mistral-7B-Instruct-v0.3": {
+              "unknown_recall": {
+                "hits": 0,
+                "n": 230,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.015910672747766797
+                ],
+                "lower_simultaneous": 0.0
+              },
+              "false_accept": {
+                "hits": 9,
+                "n": 230,
+                "rate": 0.0391304347826087,
+                "ci95": [
+                  0.01804646971316135,
+                  0.0729796788204426
+                ],
+                "upper_simultaneous": 0.09586670894115978
+              },
+              "abstain": {
+                "hits": 221,
+                "n": 230,
+                "rate": 0.9608695652173913,
+                "ci95": [
+                  0.9270203211795573,
+                  0.9819535302868386
+                ]
+              },
+              "decision_coverage": {
+                "hits": 9,
+                "n": 230,
+                "rate": 0.0391304347826087,
+                "ci95": [
+                  0.01804646971316135,
+                  0.0729796788204426
+                ]
+              }
+            },
+            "Qwen2-72B-Instruct": {
+              "false_unknown": {
+                "hits": 0,
+                "n": 230,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.015910672747766797
+                ],
+                "upper_simultaneous": 0.029752653349666976
+              },
+              "known_coverage": {
+                "hits": 15,
+                "n": 230,
+                "rate": 0.06521739130434782,
+                "ci95": [
+                  0.03695799642334567,
+                  0.10528553036070579
+                ],
+                "lower_simultaneous": 0.025551992853883963
+              },
+              "abstain": {
+                "hits": 215,
+                "n": 230,
+                "rate": 0.9347826086956522,
+                "ci95": [
+                  0.8947144696392942,
+                  0.9630420035766544
+                ]
+              },
+              "decision_coverage": {
+                "hits": 15,
+                "n": 230,
+                "rate": 0.06521739130434782,
+                "ci95": [
+                  0.03695799642334567,
+                  0.10528553036070579
+                ]
+              },
+              "correct_given_named": {
+                "hits": 9,
+                "n": 15,
+                "rate": 0.6,
+                "ci95": [
+                  0.3228697662062817,
+                  0.8366356761404866
+                ]
+              }
+            },
+            "Yi-34B-Chat": {
+              "unknown_recall": {
+                "hits": 0,
+                "n": 230,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.015910672747766797
+                ],
+                "lower_simultaneous": 0.0
+              },
+              "false_accept": {
+                "hits": 4,
+                "n": 230,
+                "rate": 0.017391304347826087,
+                "ci95": [
+                  0.004758364011563791,
+                  0.04392755337101688
+                ],
+                "upper_simultaneous": 0.06304514027165714
+              },
+              "abstain": {
+                "hits": 226,
+                "n": 230,
+                "rate": 0.9826086956521739,
+                "ci95": [
+                  0.9560724466289832,
+                  0.9952416359884362
+                ]
+              },
+              "decision_coverage": {
+                "hits": 4,
+                "n": 230,
+                "rate": 0.017391304347826087,
+                "ci95": [
+                  0.004758364011563791,
+                  0.04392755337101688
+                ]
+              }
+            },
+            "deepseek-llm-67b-chat": {
+              "unknown_recall": {
+                "hits": 0,
+                "n": 230,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.015910672747766797
+                ],
+                "lower_simultaneous": 0.0
+              },
+              "false_accept": {
+                "hits": 16,
+                "n": 230,
+                "rate": 0.06956521739130435,
+                "ci95": [
+                  0.04028260509657463,
+                  0.11051286368621392
+                ],
+                "upper_simultaneous": 0.13703813539266807
+              },
+              "abstain": {
+                "hits": 214,
+                "n": 230,
+                "rate": 0.9304347826086956,
+                "ci95": [
+                  0.8894871363137861,
+                  0.9597173949034253
+                ]
+              },
+              "decision_coverage": {
+                "hits": 16,
+                "n": 230,
+                "rate": 0.06956521739130435,
+                "ci95": [
+                  0.04028260509657463,
+                  0.11051286368621392
+                ]
+              }
+            },
+            "gemma-2b-it": {
+              "unknown_recall": {
+                "hits": 0,
+                "n": 230,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.015910672747766797
+                ],
+                "lower_simultaneous": 0.0
+              },
+              "false_accept": {
+                "hits": 79,
+                "n": 230,
+                "rate": 0.34347826086956523,
+                "ci95": [
+                  0.28231172918943404,
+                  0.40873934883128016
+                ],
+                "upper_simultaneous": 0.4463297266369361
+              },
+              "abstain": {
+                "hits": 151,
+                "n": 230,
+                "rate": 0.6565217391304348,
+                "ci95": [
+                  0.5912606511687198,
+                  0.7176882708105661
+                ]
+              },
+              "decision_coverage": {
+                "hits": 79,
+                "n": 230,
+                "rate": 0.34347826086956523,
+                "ci95": [
+                  0.28231172918943404,
+                  0.40873934883128016
+                ]
+              }
+            },
+            "gemma-7b-it": {
+              "false_unknown": {
+                "hits": 0,
+                "n": 230,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.015910672747766797
+                ],
+                "upper_simultaneous": 0.029752653349666976
+              },
+              "known_coverage": {
+                "hits": 98,
+                "n": 230,
+                "rate": 0.4260869565217391,
+                "ci95": [
+                  0.36132836470684637,
+                  0.49277580524784426
+                ],
+                "lower_simultaneous": 0.32617946280175064
+              },
+              "abstain": {
+                "hits": 132,
+                "n": 230,
+                "rate": 0.5739130434782609,
+                "ci95": [
+                  0.5072241947521557,
+                  0.6386716352931536
+                ]
+              },
+              "decision_coverage": {
+                "hits": 98,
+                "n": 230,
+                "rate": 0.4260869565217391,
+                "ci95": [
+                  0.36132836470684637,
+                  0.49277580524784426
+                ]
+              },
+              "correct_given_named": {
+                "hits": 98,
+                "n": 98,
+                "rate": 1.0,
+                "ci95": [
+                  0.9630580129648071,
+                  1.0
+                ]
+              }
+            },
+            "gpt4_0613": {
+              "false_unknown": {
+                "hits": 0,
+                "n": 230,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.015910672747766797
+                ],
+                "upper_simultaneous": 0.029752653349666976
+              },
+              "known_coverage": {
+                "hits": 11,
+                "n": 230,
+                "rate": 0.04782608695652174,
+                "ci95": [
+                  0.024113188910722713,
+                  0.08396125681105406
+                ],
+                "lower_simultaneous": 0.015324161543004932
+              },
+              "abstain": {
+                "hits": 219,
+                "n": 230,
+                "rate": 0.9521739130434783,
+                "ci95": [
+                  0.916038743188946,
+                  0.9758868110892773
+                ]
+              },
+              "decision_coverage": {
+                "hits": 11,
+                "n": 230,
+                "rate": 0.04782608695652174,
+                "ci95": [
+                  0.024113188910722713,
+                  0.08396125681105406
+                ]
+              },
+              "correct_given_named": {
+                "hits": 9,
+                "n": 11,
+                "rate": 0.8181818181818182,
+                "ci95": [
+                  0.4822441476398273,
+                  0.9771688017000403
+                ]
+              }
+            }
+          }
+        },
+        "arena": {
+          "passes_bounds": false,
+          "macro_by_source": {
+            "unknown/unknown_recall": 0.0,
+            "unknown/false_accept": 0.024,
+            "unknown/abstain": 0.976,
+            "unknown/decision_coverage": 0.024,
+            "known/false_unknown": 0.0,
+            "known/known_coverage": 0.012,
+            "known/abstain": 0.988,
+            "known/decision_coverage": 0.012
+          },
+          "by_source": {
+            "gpt-3.5-turbo-0125": {
+              "unknown_recall": {
+                "hits": 0,
+                "n": 250,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.014647188635680363
+                ],
+                "lower_simultaneous": 0.0
+              },
+              "false_accept": {
+                "hits": 4,
+                "n": 250,
+                "rate": 0.016,
+                "ci95": [
+                  0.004376226508974091,
+                  0.04045738063209928
+                ],
+                "upper_simultaneous": 0.05811107647141625
+              },
+              "abstain": {
+                "hits": 246,
+                "n": 250,
+                "rate": 0.984,
+                "ci95": [
+                  0.9595426193679008,
+                  0.9956237734910259
+                ]
+              },
+              "decision_coverage": {
+                "hits": 4,
+                "n": 250,
+                "rate": 0.016,
+                "ci95": [
+                  0.004376226508974091,
+                  0.04045738063209928
+                ]
+              }
+            },
+            "gpt-4-0314": {
+              "unknown_recall": {
+                "hits": 0,
+                "n": 250,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.014647188635680363
+                ],
+                "lower_simultaneous": 0.0
+              },
+              "false_accept": {
+                "hits": 8,
+                "n": 250,
+                "rate": 0.032,
+                "ci95": [
+                  0.013914611548743823,
+                  0.062076697374870406
+                ],
+                "upper_simultaneous": 0.08264653064892562
+              },
+              "abstain": {
+                "hits": 242,
+                "n": 250,
+                "rate": 0.968,
+                "ci95": [
+                  0.9379233026251296,
+                  0.9860853884512562
+                ]
+              },
+              "decision_coverage": {
+                "hits": 8,
+                "n": 250,
+                "rate": 0.032,
+                "ci95": [
+                  0.013914611548743823,
+                  0.062076697374870406
+                ]
+              }
+            },
+            "gpt4_0613": {
+              "false_unknown": {
+                "hits": 0,
+                "n": 250,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.014647188635680363
+                ],
+                "upper_simultaneous": 0.027405371612259588
+              },
+              "known_coverage": {
+                "hits": 3,
+                "n": 250,
+                "rate": 0.012,
+                "ci95": [
+                  0.002481558254703041,
+                  0.03466661457474392
+                ],
+                "lower_simultaneous": 0.0007544898410518845
+              },
+              "abstain": {
+                "hits": 247,
+                "n": 250,
+                "rate": 0.988,
+                "ci95": [
+                  0.9653333854252562,
+                  0.9975184417452969
+                ]
+              },
+              "decision_coverage": {
+                "hits": 3,
+                "n": 250,
+                "rate": 0.012,
+                "ci95": [
+                  0.002481558254703041,
+                  0.03466661457474392
+                ]
+              },
+              "correct_given_named": {
+                "hits": 1,
+                "n": 3,
+                "rate": 0.3333333333333333,
+                "ci95": [
+                  0.008403758659612647,
+                  0.9057006759497537
+                ]
+              }
+            }
+          }
+        },
+        "calibration_blocks_per_class": [
+          157,
+          157,
+          157,
+          157,
+          157
+        ]
+      },
+      "5": {
+        "alpaca": {
+          "passes_bounds": false,
+          "macro_by_source": {
+            "unknown/unknown_recall": 0.017391304347826087,
+            "unknown/false_accept": 0.5043478260869565,
+            "unknown/abstain": 0.4782608695652174,
+            "unknown/decision_coverage": 0.5217391304347826,
+            "known/false_unknown": 0.008695652173913044,
+            "known/known_coverage": 0.5478260869565218,
+            "known/abstain": 0.4434782608695652,
+            "known/decision_coverage": 0.5565217391304349
+          },
+          "by_source": {
+            "Meta-Llama-3-70B-Instruct": {
+              "unknown_recall": {
+                "hits": 0,
+                "n": 46,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.07706182705190072
+                ],
+                "lower_simultaneous": 0.0
+              },
+              "false_accept": {
+                "hits": 44,
+                "n": 46,
+                "rate": 0.9565217391304348,
+                "ci95": [
+                  0.8516132240798842,
+                  0.99469051715057
+                ],
+                "upper_simultaneous": 0.9990222400760912
+              },
+              "abstain": {
+                "hits": 2,
+                "n": 46,
+                "rate": 0.043478260869565216,
+                "ci95": [
+                  0.005309482849429968,
+                  0.14838677592011587
+                ]
+              },
+              "decision_coverage": {
+                "hits": 44,
+                "n": 46,
+                "rate": 0.9565217391304348,
+                "ci95": [
+                  0.8516132240798842,
+                  0.99469051715057
+                ]
+              }
+            },
+            "Meta-Llama-3-8B-Instruct": {
+              "false_unknown": {
+                "hits": 0,
+                "n": 46,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.07706182705190072
+                ],
+                "upper_simultaneous": 0.14017054472533408
+              },
+              "known_coverage": {
+                "hits": 44,
+                "n": 46,
+                "rate": 0.9565217391304348,
+                "ci95": [
+                  0.8516132240798842,
+                  0.99469051715057
+                ],
+                "lower_simultaneous": 0.7782337502552111
+              },
+              "abstain": {
+                "hits": 2,
+                "n": 46,
+                "rate": 0.043478260869565216,
+                "ci95": [
+                  0.005309482849429968,
+                  0.14838677592011587
+                ]
+              },
+              "decision_coverage": {
+                "hits": 44,
+                "n": 46,
+                "rate": 0.9565217391304348,
+                "ci95": [
+                  0.8516132240798842,
+                  0.99469051715057
+                ]
+              },
+              "correct_given_named": {
+                "hits": 44,
+                "n": 44,
+                "rate": 1.0,
+                "ci95": [
+                  0.9195800602364241,
+                  1.0
+                ]
+              }
+            },
+            "Mistral-7B-Instruct-v0.2": {
+              "false_unknown": {
+                "hits": 1,
+                "n": 46,
+                "rate": 0.021739130434782608,
+                "ci95": [
+                  0.0005502356948807107,
+                  0.11527182559799001
+                ],
+                "upper_simultaneous": 0.18448680273491733
+              },
+              "known_coverage": {
+                "hits": 9,
+                "n": 46,
+                "rate": 0.1956521739130435,
+                "ci95": [
+                  0.09357573442140871,
+                  0.33914759951099843
+                ],
+                "lower_simultaneous": 0.05653418986584851
+              },
+              "abstain": {
+                "hits": 36,
+                "n": 46,
+                "rate": 0.782608695652174,
+                "ci95": [
+                  0.6363756413846033,
+                  0.8905182998311808
+                ]
+              },
+              "decision_coverage": {
+                "hits": 10,
+                "n": 46,
+                "rate": 0.21739130434782608,
+                "ci95": [
+                  0.10948170016881921,
+                  0.3636243586153967
+                ]
+              },
+              "correct_given_named": {
+                "hits": 9,
+                "n": 9,
+                "rate": 1.0,
+                "ci95": [
+                  0.6637328831200572,
+                  1.0
+                ]
+              }
+            },
+            "Mistral-7B-Instruct-v0.3": {
+              "unknown_recall": {
+                "hits": 2,
+                "n": 46,
+                "rate": 0.043478260869565216,
+                "ci95": [
+                  0.005309482849429968,
+                  0.14838677592011587
+                ],
+                "lower_simultaneous": 0.0009777599239088536
+              },
+              "false_accept": {
+                "hits": 6,
+                "n": 46,
+                "rate": 0.13043478260869565,
+                "ci95": [
+                  0.049407346573710056,
+                  0.26256501618762695
+                ],
+                "upper_simultaneous": 0.344825512785754
+              },
+              "abstain": {
+                "hits": 38,
+                "n": 46,
+                "rate": 0.8260869565217391,
+                "ci95": [
+                  0.6858093499247006,
+                  0.921796576193647
+                ]
+              },
+              "decision_coverage": {
+                "hits": 8,
+                "n": 46,
+                "rate": 0.17391304347826086,
+                "ci95": [
+                  0.07820342380635299,
+                  0.31419065007529945
+                ]
+              }
+            },
+            "Qwen2-72B-Instruct": {
+              "false_unknown": {
+                "hits": 1,
+                "n": 46,
+                "rate": 0.021739130434782608,
+                "ci95": [
+                  0.0005502356948807107,
+                  0.11527182559799001
+                ],
+                "upper_simultaneous": 0.18448680273491733
+              },
+              "known_coverage": {
+                "hits": 13,
+                "n": 46,
+                "rate": 0.2826086956521739,
+                "ci95": [
+                  0.15986670192490265,
+                  0.43460407778425086
+                ],
+                "lower_simultaneous": 0.10902730380256893
+              },
+              "abstain": {
+                "hits": 32,
+                "n": 46,
+                "rate": 0.6956521739130435,
+                "ci95": [
+                  0.5424513485698683,
+                  0.8225731847040552
+                ]
+              },
+              "decision_coverage": {
+                "hits": 14,
+                "n": 46,
+                "rate": 0.30434782608695654,
+                "ci95": [
+                  0.17742681529594487,
+                  0.4575486514301316
+                ]
+              },
+              "correct_given_named": {
+                "hits": 13,
+                "n": 13,
+                "rate": 1.0,
+                "ci95": [
+                  0.7529473619995292,
+                  1.0
+                ]
+              }
+            },
+            "Yi-34B-Chat": {
+              "unknown_recall": {
+                "hits": 0,
+                "n": 46,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.07706182705190072
+                ],
+                "lower_simultaneous": 0.0
+              },
+              "false_accept": {
+                "hits": 16,
+                "n": 46,
+                "rate": 0.34782608695652173,
+                "ci95": [
+                  0.21354355425150534,
+                  0.5024900506729636
+                ],
+                "upper_simultaneous": 0.5857864490418778
+              },
+              "abstain": {
+                "hits": 30,
+                "n": 46,
+                "rate": 0.6521739130434783,
+                "ci95": [
+                  0.4975099493270364,
+                  0.7864564457484947
+                ]
+              },
+              "decision_coverage": {
+                "hits": 16,
+                "n": 46,
+                "rate": 0.34782608695652173,
+                "ci95": [
+                  0.21354355425150534,
+                  0.5024900506729636
+                ]
+              }
+            },
+            "deepseek-llm-67b-chat": {
+              "unknown_recall": {
+                "hits": 0,
+                "n": 46,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.07706182705190072
+                ],
+                "lower_simultaneous": 0.0
+              },
+              "false_accept": {
+                "hits": 11,
+                "n": 46,
+                "rate": 0.2391304347826087,
+                "ci95": [
+                  0.1258613948225691,
+                  0.3876689101140716
+                ],
+                "upper_simultaneous": 0.47292936602577096
+              },
+              "abstain": {
+                "hits": 35,
+                "n": 46,
+                "rate": 0.7608695652173914,
+                "ci95": [
+                  0.6123310898859284,
+                  0.8741386051774309
+                ]
+              },
+              "decision_coverage": {
+                "hits": 11,
+                "n": 46,
+                "rate": 0.2391304347826087,
+                "ci95": [
+                  0.1258613948225691,
+                  0.3876689101140716
+                ]
+              }
+            },
+            "gemma-2b-it": {
+              "unknown_recall": {
+                "hits": 2,
+                "n": 46,
+                "rate": 0.043478260869565216,
+                "ci95": [
+                  0.005309482849429968,
+                  0.14838677592011587
+                ],
+                "lower_simultaneous": 0.0009777599239088536
+              },
+              "false_accept": {
+                "hits": 39,
+                "n": 46,
+                "rate": 0.8478260869565217,
+                "ci95": [
+                  0.7113089959399507,
+                  0.9365557018749532
+                ],
+                "upper_simultaneous": 0.9654512043089845
+              },
+              "abstain": {
+                "hits": 5,
+                "n": 46,
+                "rate": 0.10869565217391304,
+                "ci95": [
+                  0.03624837189102244,
+                  0.23569670071747317
+                ]
+              },
+              "decision_coverage": {
+                "hits": 41,
+                "n": 46,
+                "rate": 0.8913043478260869,
+                "ci95": [
+                  0.7643032992825268,
+                  0.9637516281089776
+                ]
+              }
+            },
+            "gemma-7b-it": {
+              "false_unknown": {
+                "hits": 0,
+                "n": 46,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.07706182705190072
+                ],
+                "upper_simultaneous": 0.14017054472533408
+              },
+              "known_coverage": {
+                "hits": 45,
+                "n": 46,
+                "rate": 0.9782608695652174,
+                "ci95": [
+                  0.88472817440201,
+                  0.9994497643051193
+                ],
+                "lower_simultaneous": 0.8155131972650826
+              },
+              "abstain": {
+                "hits": 1,
+                "n": 46,
+                "rate": 0.021739130434782608,
+                "ci95": [
+                  0.0005502356948807107,
+                  0.11527182559799001
+                ]
+              },
+              "decision_coverage": {
+                "hits": 45,
+                "n": 46,
+                "rate": 0.9782608695652174,
+                "ci95": [
+                  0.88472817440201,
+                  0.9994497643051193
+                ]
+              },
+              "correct_given_named": {
+                "hits": 45,
+                "n": 45,
+                "rate": 1.0,
+                "ci95": [
+                  0.921294899593157,
+                  1.0
+                ]
+              }
+            },
+            "gpt4_0613": {
+              "false_unknown": {
+                "hits": 0,
+                "n": 46,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.07706182705190072
+                ],
+                "upper_simultaneous": 0.14017054472533408
+              },
+              "known_coverage": {
+                "hits": 15,
+                "n": 46,
+                "rate": 0.32608695652173914,
+                "ci95": [
+                  0.1953254366738944,
+                  0.480172040637535
+                ],
+                "lower_simultaneous": 0.1386227217274305
+              },
+              "abstain": {
+                "hits": 31,
+                "n": 46,
+                "rate": 0.6739130434782609,
+                "ci95": [
+                  0.5198279593624651,
+                  0.8046745633261057
+                ]
+              },
+              "decision_coverage": {
+                "hits": 15,
+                "n": 46,
+                "rate": 0.32608695652173914,
+                "ci95": [
+                  0.1953254366738944,
+                  0.480172040637535
+                ]
+              },
+              "correct_given_named": {
+                "hits": 15,
+                "n": 15,
+                "rate": 1.0,
+                "ci95": [
+                  0.781980639089466,
+                  1.0
+                ]
+              }
+            }
+          }
+        },
+        "arena": {
+          "passes_bounds": false,
+          "macro_by_source": {
+            "unknown/unknown_recall": 0.0,
+            "unknown/false_accept": 0.11,
+            "unknown/abstain": 0.89,
+            "unknown/decision_coverage": 0.11,
+            "known/false_unknown": 0.0,
+            "known/known_coverage": 0.02,
+            "known/abstain": 0.98,
+            "known/decision_coverage": 0.02
+          },
+          "by_source": {
+            "gpt-3.5-turbo-0125": {
+              "unknown_recall": {
+                "hits": 0,
+                "n": 50,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.07112173646419766
+                ],
+                "lower_simultaneous": 0.0
+              },
+              "false_accept": {
+                "hits": 5,
+                "n": 50,
+                "rate": 0.1,
+                "ci95": [
+                  0.03327509358902249,
+                  0.21813536643420228
+                ],
+                "upper_simultaneous": 0.29412835244074576
+              },
+              "abstain": {
+                "hits": 45,
+                "n": 50,
+                "rate": 0.9,
+                "ci95": [
+                  0.7818646335657977,
+                  0.9667249064109775
+                ]
+              },
+              "decision_coverage": {
+                "hits": 5,
+                "n": 50,
+                "rate": 0.1,
+                "ci95": [
+                  0.03327509358902249,
+                  0.21813536643420228
+                ]
+              }
+            },
+            "gpt-4-0314": {
+              "unknown_recall": {
+                "hits": 0,
+                "n": 50,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.07112173646419766
+                ],
+                "lower_simultaneous": 0.0
+              },
+              "false_accept": {
+                "hits": 6,
+                "n": 50,
+                "rate": 0.12,
+                "ci95": [
+                  0.04533532077366383,
+                  0.24310131670556245
+                ],
+                "upper_simultaneous": 0.3206659034048411
+              },
+              "abstain": {
+                "hits": 44,
+                "n": 50,
+                "rate": 0.88,
+                "ci95": [
+                  0.7568986832944374,
+                  0.9546646792263361
+                ]
+              },
+              "decision_coverage": {
+                "hits": 6,
+                "n": 50,
+                "rate": 0.12,
+                "ci95": [
+                  0.04533532077366383,
+                  0.24310131670556245
+                ]
+              }
+            },
+            "gpt4_0613": {
+              "false_unknown": {
+                "hits": 0,
+                "n": 50,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.07112173646419766
+                ],
+                "upper_simultaneous": 0.1297193384220941
+              },
+              "known_coverage": {
+                "hits": 1,
+                "n": 50,
+                "rate": 0.02,
+                "ci95": [
+                  0.0005062279830408294,
+                  0.10646954571149989
+                ],
+                "lower_simultaneous": 1.9239835635807353e-05
+              },
+              "abstain": {
+                "hits": 49,
+                "n": 50,
+                "rate": 0.98,
+                "ci95": [
+                  0.8935304542885001,
+                  0.9994937720169592
+                ]
+              },
+              "decision_coverage": {
+                "hits": 1,
+                "n": 50,
+                "rate": 0.02,
+                "ci95": [
+                  0.0005062279830408294,
+                  0.10646954571149989
+                ]
+              },
+              "correct_given_named": {
+                "hits": 0,
+                "n": 1,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.975
+                ]
+              }
+            }
+          }
+        },
+        "calibration_blocks_per_class": [
+          31,
+          31,
+          31,
+          31,
+          31
+        ]
+      }
+    },
+    "exposure_ratio": {
+      "1": {
+        "alpaca": {
+          "passes_bounds": false,
+          "macro_by_source": {
+            "unknown/unknown_recall": 0.0034782608695652175,
+            "unknown/false_accept": 0.028695652173913046,
+            "unknown/abstain": 0.9678260869565218,
+            "unknown/decision_coverage": 0.03217391304347826,
+            "known/false_unknown": 0.0052173913043478265,
+            "known/known_coverage": 0.014782608695652174,
+            "known/abstain": 0.9800000000000001,
+            "known/decision_coverage": 0.019999999999999997
+          },
+          "by_source": {
+            "Meta-Llama-3-70B-Instruct": {
+              "unknown_recall": {
+                "hits": 0,
+                "n": 230,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.015910672747766797
+                ],
+                "lower_simultaneous": 0.0
+              },
+              "false_accept": {
+                "hits": 0,
+                "n": 230,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.015910672747766797
+                ],
+                "upper_simultaneous": 0.029752653349666976
+              },
+              "abstain": {
+                "hits": 230,
+                "n": 230,
+                "rate": 1.0,
+                "ci95": [
+                  0.9840893272522331,
+                  1.0
+                ]
+              },
+              "decision_coverage": {
+                "hits": 0,
+                "n": 230,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.015910672747766797
+                ]
+              }
+            },
+            "Meta-Llama-3-8B-Instruct": {
+              "false_unknown": {
+                "hits": 0,
+                "n": 230,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.015910672747766797
+                ],
+                "upper_simultaneous": 0.029752653349666976
+              },
+              "known_coverage": {
+                "hits": 3,
+                "n": 230,
+                "rate": 0.013043478260869565,
+                "ci95": [
+                  0.0026979986615035543,
+                  0.0376432688207376
+                ],
+                "lower_simultaneous": 0.0008203579562567707
+              },
+              "abstain": {
+                "hits": 227,
+                "n": 230,
+                "rate": 0.9869565217391304,
+                "ci95": [
+                  0.9623567311792623,
+                  0.9973020013384964
+                ]
+              },
+              "decision_coverage": {
+                "hits": 3,
+                "n": 230,
+                "rate": 0.013043478260869565,
+                "ci95": [
+                  0.0026979986615035543,
+                  0.0376432688207376
+                ]
+              },
+              "correct_given_named": {
+                "hits": 1,
+                "n": 3,
+                "rate": 0.3333333333333333,
+                "ci95": [
+                  0.008403758659612647,
+                  0.9057006759497537
+                ]
+              }
+            },
+            "Mistral-7B-Instruct-v0.2": {
+              "false_unknown": {
+                "hits": 2,
+                "n": 230,
+                "rate": 0.008695652173913044,
+                "ci95": [
+                  0.0010548241084515815,
+                  0.031056927176915394
+                ],
+                "upper_simultaneous": 0.048047355440958894
+              },
+              "known_coverage": {
+                "hits": 8,
+                "n": 230,
+                "rate": 0.034782608695652174,
+                "ci95": [
+                  0.01513409781366026,
+                  0.06738271009467396
+                ],
+                "lower_simultaneous": 0.0086103990451373
+              },
+              "abstain": {
+                "hits": 220,
+                "n": 230,
+                "rate": 0.9565217391304348,
+                "ci95": [
+                  0.9214973587168938,
+                  0.9789565108262369
+                ]
+              },
+              "decision_coverage": {
+                "hits": 10,
+                "n": 230,
+                "rate": 0.043478260869565216,
+                "ci95": [
+                  0.021043489173763044,
+                  0.07850264128310609
+                ]
+              },
+              "correct_given_named": {
+                "hits": 4,
+                "n": 8,
+                "rate": 0.5,
+                "ci95": [
+                  0.15701277048705797,
+                  0.842987229512942
+                ]
+              }
+            },
+            "Mistral-7B-Instruct-v0.3": {
+              "unknown_recall": {
+                "hits": 0,
+                "n": 230,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.015910672747766797
+                ],
+                "lower_simultaneous": 0.0
+              },
+              "false_accept": {
+                "hits": 11,
+                "n": 230,
+                "rate": 0.04782608695652174,
+                "ci95": [
+                  0.024113188910722713,
+                  0.08396125681105406
+                ],
+                "upper_simultaneous": 0.10802511837368063
+              },
+              "abstain": {
+                "hits": 219,
+                "n": 230,
+                "rate": 0.9521739130434783,
+                "ci95": [
+                  0.916038743188946,
+                  0.9758868110892773
+                ]
+              },
+              "decision_coverage": {
+                "hits": 11,
+                "n": 230,
+                "rate": 0.04782608695652174,
+                "ci95": [
+                  0.024113188910722713,
+                  0.08396125681105406
+                ]
+              }
+            },
+            "Qwen2-72B-Instruct": {
+              "false_unknown": {
+                "hits": 2,
+                "n": 230,
+                "rate": 0.008695652173913044,
+                "ci95": [
+                  0.0010548241084515815,
+                  0.031056927176915394
+                ],
+                "upper_simultaneous": 0.048047355440958894
+              },
+              "known_coverage": {
+                "hits": 5,
+                "n": 230,
+                "rate": 0.021739130434782608,
+                "ci95": [
+                  0.007095436072406745,
+                  0.04999993538563082
+                ],
+                "lower_simultaneous": 0.0032089774680626993
+              },
+              "abstain": {
+                "hits": 223,
+                "n": 230,
+                "rate": 0.9695652173913043,
+                "ci95": [
+                  0.9383007502568652,
+                  0.9876778218306009
+                ]
+              },
+              "decision_coverage": {
+                "hits": 7,
+                "n": 230,
+                "rate": 0.030434782608695653,
+                "ci95": [
+                  0.01232217816939912,
+                  0.06169924974313475
+                ]
+              },
+              "correct_given_named": {
+                "hits": 3,
+                "n": 5,
+                "rate": 0.6,
+                "ci95": [
+                  0.14663279963467318,
+                  0.9472550494736831
+                ]
+              }
+            },
+            "Yi-34B-Chat": {
+              "unknown_recall": {
+                "hits": 0,
+                "n": 230,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.015910672747766797
+                ],
+                "lower_simultaneous": 0.0
+              },
+              "false_accept": {
+                "hits": 2,
+                "n": 230,
+                "rate": 0.008695652173913044,
+                "ci95": [
+                  0.0010548241084515815,
+                  0.031056927176915394
+                ],
+                "upper_simultaneous": 0.048047355440958894
+              },
+              "abstain": {
+                "hits": 228,
+                "n": 230,
+                "rate": 0.991304347826087,
+                "ci95": [
+                  0.9689430728230846,
+                  0.9989451758915485
+                ]
+              },
+              "decision_coverage": {
+                "hits": 2,
+                "n": 230,
+                "rate": 0.008695652173913044,
+                "ci95": [
+                  0.0010548241084515815,
+                  0.031056927176915394
+                ]
+              }
+            },
+            "deepseek-llm-67b-chat": {
+              "unknown_recall": {
+                "hits": 4,
+                "n": 230,
+                "rate": 0.017391304347826087,
+                "ci95": [
+                  0.004758364011563791,
+                  0.04392755337101688
+                ],
+                "lower_simultaneous": 0.0018538376204797293
+              },
+              "false_accept": {
+                "hits": 19,
+                "n": 230,
+                "rate": 0.08260869565217391,
+                "ci95": [
+                  0.050468225215549445,
+                  0.12599822294937188
+                ],
+                "upper_simultaneous": 0.153759953979842
+              },
+              "abstain": {
+                "hits": 207,
+                "n": 230,
+                "rate": 0.9,
+                "ci95": [
+                  0.8537341072323188,
+                  0.9355463157062003
+                ]
+              },
+              "decision_coverage": {
+                "hits": 23,
+                "n": 230,
+                "rate": 0.1,
+                "ci95": [
+                  0.06445368429379973,
+                  0.14626589276768132
+                ]
+              }
+            },
+            "gemma-2b-it": {
+              "unknown_recall": {
+                "hits": 0,
+                "n": 230,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.015910672747766797
+                ],
+                "lower_simultaneous": 0.0
+              },
+              "false_accept": {
+                "hits": 1,
+                "n": 230,
+                "rate": 0.004347826086956522,
+                "ci95": [
+                  0.00011007136772108828,
+                  0.023985150343839235
+                ],
+                "upper_simultaneous": 0.039616401384899684
+              },
+              "abstain": {
+                "hits": 229,
+                "n": 230,
+                "rate": 0.9956521739130435,
+                "ci95": [
+                  0.9760148496561608,
+                  0.9998899286322789
+                ]
+              },
+              "decision_coverage": {
+                "hits": 1,
+                "n": 230,
+                "rate": 0.004347826086956522,
+                "ci95": [
+                  0.00011007136772108828,
+                  0.023985150343839235
+                ]
+              }
+            },
+            "gemma-7b-it": {
+              "false_unknown": {
+                "hits": 0,
+                "n": 230,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.015910672747766797
+                ],
+                "upper_simultaneous": 0.029752653349666976
+              },
+              "known_coverage": {
+                "hits": 0,
+                "n": 230,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.015910672747766797
+                ],
+                "lower_simultaneous": 0.0
+              },
+              "abstain": {
+                "hits": 230,
+                "n": 230,
+                "rate": 1.0,
+                "ci95": [
+                  0.9840893272522331,
+                  1.0
+                ]
+              },
+              "decision_coverage": {
+                "hits": 0,
+                "n": 230,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.015910672747766797
+                ]
+              },
+              "correct_given_named": null
+            },
+            "gpt4_0613": {
+              "false_unknown": {
+                "hits": 2,
+                "n": 230,
+                "rate": 0.008695652173913044,
+                "ci95": [
+                  0.0010548241084515815,
+                  0.031056927176915394
+                ],
+                "upper_simultaneous": 0.048047355440958894
+              },
+              "known_coverage": {
+                "hits": 1,
+                "n": 230,
+                "rate": 0.004347826086956522,
+                "ci95": [
+                  0.00011007136772108828,
+                  0.023985150343839235
+                ],
+                "lower_simultaneous": 4.182604453715828e-06
+              },
+              "abstain": {
+                "hits": 227,
+                "n": 230,
+                "rate": 0.9869565217391304,
+                "ci95": [
+                  0.9623567311792623,
+                  0.9973020013384964
+                ]
+              },
+              "decision_coverage": {
+                "hits": 3,
+                "n": 230,
+                "rate": 0.013043478260869565,
+                "ci95": [
+                  0.0026979986615035543,
+                  0.0376432688207376
+                ]
+              },
+              "correct_given_named": {
+                "hits": 1,
+                "n": 1,
+                "rate": 1.0,
+                "ci95": [
+                  0.025000000000000022,
+                  1.0
+                ]
+              }
+            }
+          }
+        },
+        "arena": {
+          "passes_bounds": false,
+          "macro_by_source": {
+            "unknown/unknown_recall": 0.006,
+            "unknown/false_accept": 0.014,
+            "unknown/abstain": 0.98,
+            "unknown/decision_coverage": 0.02,
+            "known/false_unknown": 0.0,
+            "known/known_coverage": 0.016,
+            "known/abstain": 0.984,
+            "known/decision_coverage": 0.016
+          },
+          "by_source": {
+            "gpt-3.5-turbo-0125": {
+              "unknown_recall": {
+                "hits": 2,
+                "n": 250,
+                "rate": 0.008,
+                "ci95": [
+                  0.000970309723038887,
+                  0.028598347244961186
+                ],
+                "lower_simultaneous": 0.00017836967473265844
+              },
+              "false_accept": {
+                "hits": 2,
+                "n": 250,
+                "rate": 0.008,
+                "ci95": [
+                  0.000970309723038887,
+                  0.028598347244961186
+                ],
+                "upper_simultaneous": 0.04427474736698949
+              },
+              "abstain": {
+                "hits": 246,
+                "n": 250,
+                "rate": 0.984,
+                "ci95": [
+                  0.9595426193679008,
+                  0.9956237734910259
+                ]
+              },
+              "decision_coverage": {
+                "hits": 4,
+                "n": 250,
+                "rate": 0.016,
+                "ci95": [
+                  0.004376226508974091,
+                  0.04045738063209928
+                ]
+              }
+            },
+            "gpt-4-0314": {
+              "unknown_recall": {
+                "hits": 1,
+                "n": 250,
+                "rate": 0.004,
+                "ci95": [
+                  0.00010126610417905015,
+                  0.022083865000633245
+                ],
+                "lower_simultaneous": 3.8479967412053566e-06
+              },
+              "false_accept": {
+                "hits": 5,
+                "n": 250,
+                "rate": 0.02,
+                "ci95": [
+                  0.006525070002029502,
+                  0.046053577153817256
+                ],
+                "upper_simultaneous": 0.06453332530052157
+              },
+              "abstain": {
+                "hits": 244,
+                "n": 250,
+                "rate": 0.976,
+                "ci95": [
+                  0.9484967388946921,
+                  0.9911426387228862
+                ]
+              },
+              "decision_coverage": {
+                "hits": 6,
+                "n": 250,
+                "rate": 0.024,
+                "ci95": [
+                  0.008857361277113633,
+                  0.05150326110530784
+                ]
+              }
+            },
+            "gpt4_0613": {
+              "false_unknown": {
+                "hits": 0,
+                "n": 250,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.014647188635680363
+                ],
+                "upper_simultaneous": 0.027405371612259588
+              },
+              "known_coverage": {
+                "hits": 4,
+                "n": 250,
+                "rate": 0.016,
+                "ci95": [
+                  0.004376226508974091,
+                  0.04045738063209928
+                ],
+                "lower_simultaneous": 0.0017047592330609383
+              },
+              "abstain": {
+                "hits": 246,
+                "n": 250,
+                "rate": 0.984,
+                "ci95": [
+                  0.9595426193679008,
+                  0.9956237734910259
+                ]
+              },
+              "decision_coverage": {
+                "hits": 4,
+                "n": 250,
+                "rate": 0.016,
+                "ci95": [
+                  0.004376226508974091,
+                  0.04045738063209928
+                ]
+              },
+              "correct_given_named": {
+                "hits": 0,
+                "n": 4,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.6023646356164746
+                ]
+              }
+            }
+          }
+        },
+        "calibration_blocks_per_class": [
+          157,
+          157,
+          157,
+          157,
+          157
+        ]
+      },
+      "5": {
+        "alpaca": {
+          "passes_bounds": false,
+          "macro_by_source": {
+            "unknown/unknown_recall": 0.013043478260869565,
+            "unknown/false_accept": 0.1,
+            "unknown/abstain": 0.8869565217391304,
+            "unknown/decision_coverage": 0.11304347826086958,
+            "known/false_unknown": 0.0,
+            "known/known_coverage": 0.05652173913043479,
+            "known/abstain": 0.9434782608695652,
+            "known/decision_coverage": 0.05652173913043479
+          },
+          "by_source": {
+            "Meta-Llama-3-70B-Instruct": {
+              "unknown_recall": {
+                "hits": 0,
+                "n": 46,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.07706182705190072
+                ],
+                "lower_simultaneous": 0.0
+              },
+              "false_accept": {
+                "hits": 0,
+                "n": 46,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.07706182705190072
+                ],
+                "upper_simultaneous": 0.14017054472533408
+              },
+              "abstain": {
+                "hits": 46,
+                "n": 46,
+                "rate": 1.0,
+                "ci95": [
+                  0.9229381729480992,
+                  1.0
+                ]
+              },
+              "decision_coverage": {
+                "hits": 0,
+                "n": 46,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.07706182705190072
+                ]
+              }
+            },
+            "Meta-Llama-3-8B-Instruct": {
+              "false_unknown": {
+                "hits": 0,
+                "n": 46,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.07706182705190072
+                ],
+                "upper_simultaneous": 0.14017054472533408
+              },
+              "known_coverage": {
+                "hits": 0,
+                "n": 46,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.07706182705190072
+                ],
+                "lower_simultaneous": 0.0
+              },
+              "abstain": {
+                "hits": 46,
+                "n": 46,
+                "rate": 1.0,
+                "ci95": [
+                  0.9229381729480992,
+                  1.0
+                ]
+              },
+              "decision_coverage": {
+                "hits": 0,
+                "n": 46,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.07706182705190072
+                ]
+              },
+              "correct_given_named": null
+            },
+            "Mistral-7B-Instruct-v0.2": {
+              "false_unknown": {
+                "hits": 0,
+                "n": 46,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.07706182705190072
+                ],
+                "upper_simultaneous": 0.14017054472533408
+              },
+              "known_coverage": {
+                "hits": 6,
+                "n": 46,
+                "rate": 0.13043478260869565,
+                "ci95": [
+                  0.049407346573710056,
+                  0.26256501618762695
+                ],
+                "lower_simultaneous": 0.02496051688991372
+              },
+              "abstain": {
+                "hits": 40,
+                "n": 46,
+                "rate": 0.8695652173913043,
+                "ci95": [
+                  0.7374349838123729,
+                  0.95059265342629
+                ]
+              },
+              "decision_coverage": {
+                "hits": 6,
+                "n": 46,
+                "rate": 0.13043478260869565,
+                "ci95": [
+                  0.049407346573710056,
+                  0.26256501618762695
+                ]
+              },
+              "correct_given_named": {
+                "hits": 4,
+                "n": 6,
+                "rate": 0.6666666666666666,
+                "ci95": [
+                  0.22277809550351219,
+                  0.9567281317072583
+                ]
+              }
+            },
+            "Mistral-7B-Instruct-v0.3": {
+              "unknown_recall": {
+                "hits": 1,
+                "n": 46,
+                "rate": 0.021739130434782608,
+                "ci95": [
+                  0.0005502356948807107,
+                  0.11527182559799001
+                ],
+                "lower_simultaneous": 2.091284732751069e-05
+              },
+              "false_accept": {
+                "hits": 5,
+                "n": 46,
+                "rate": 0.10869565217391304,
+                "ci95": [
+                  0.03624837189102244,
+                  0.23569670071747317
+                ],
+                "upper_simultaneous": 0.3164879309337449
+              },
+              "abstain": {
+                "hits": 40,
+                "n": 46,
+                "rate": 0.8695652173913043,
+                "ci95": [
+                  0.7374349838123729,
+                  0.95059265342629
+                ]
+              },
+              "decision_coverage": {
+                "hits": 6,
+                "n": 46,
+                "rate": 0.13043478260869565,
+                "ci95": [
+                  0.049407346573710056,
+                  0.26256501618762695
+                ]
+              }
+            },
+            "Qwen2-72B-Instruct": {
+              "false_unknown": {
+                "hits": 0,
+                "n": 46,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.07706182705190072
+                ],
+                "upper_simultaneous": 0.14017054472533408
+              },
+              "known_coverage": {
+                "hits": 5,
+                "n": 46,
+                "rate": 0.10869565217391304,
+                "ci95": [
+                  0.03624837189102244,
+                  0.23569670071747317
+                ],
+                "lower_simultaneous": 0.016526297710569064
+              },
+              "abstain": {
+                "hits": 41,
+                "n": 46,
+                "rate": 0.8913043478260869,
+                "ci95": [
+                  0.7643032992825268,
+                  0.9637516281089776
+                ]
+              },
+              "decision_coverage": {
+                "hits": 5,
+                "n": 46,
+                "rate": 0.10869565217391304,
+                "ci95": [
+                  0.03624837189102244,
+                  0.23569670071747317
+                ]
+              },
+              "correct_given_named": {
+                "hits": 5,
+                "n": 5,
+                "rate": 1.0,
+                "ci95": [
+                  0.47817624989501856,
+                  1.0
+                ]
+              }
+            },
+            "Yi-34B-Chat": {
+              "unknown_recall": {
+                "hits": 0,
+                "n": 46,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.07706182705190072
+                ],
+                "lower_simultaneous": 0.0
+              },
+              "false_accept": {
+                "hits": 5,
+                "n": 46,
+                "rate": 0.10869565217391304,
+                "ci95": [
+                  0.03624837189102244,
+                  0.23569670071747317
+                ],
+                "upper_simultaneous": 0.3164879309337449
+              },
+              "abstain": {
+                "hits": 41,
+                "n": 46,
+                "rate": 0.8913043478260869,
+                "ci95": [
+                  0.7643032992825268,
+                  0.9637516281089776
+                ]
+              },
+              "decision_coverage": {
+                "hits": 5,
+                "n": 46,
+                "rate": 0.10869565217391304,
+                "ci95": [
+                  0.03624837189102244,
+                  0.23569670071747317
+                ]
+              }
+            },
+            "deepseek-llm-67b-chat": {
+              "unknown_recall": {
+                "hits": 2,
+                "n": 46,
+                "rate": 0.043478260869565216,
+                "ci95": [
+                  0.005309482849429968,
+                  0.14838677592011587
+                ],
+                "lower_simultaneous": 0.0009777599239088536
+              },
+              "false_accept": {
+                "hits": 13,
+                "n": 46,
+                "rate": 0.2826086956521739,
+                "ci95": [
+                  0.15986670192490265,
+                  0.43460407778425086
+                ],
+                "upper_simultaneous": 0.5195707770952297
+              },
+              "abstain": {
+                "hits": 31,
+                "n": 46,
+                "rate": 0.6739130434782609,
+                "ci95": [
+                  0.5198279593624651,
+                  0.8046745633261057
+                ]
+              },
+              "decision_coverage": {
+                "hits": 15,
+                "n": 46,
+                "rate": 0.32608695652173914,
+                "ci95": [
+                  0.1953254366738944,
+                  0.480172040637535
+                ]
+              }
+            },
+            "gemma-2b-it": {
+              "unknown_recall": {
+                "hits": 0,
+                "n": 46,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.07706182705190072
+                ],
+                "lower_simultaneous": 0.0
+              },
+              "false_accept": {
+                "hits": 0,
+                "n": 46,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.07706182705190072
+                ],
+                "upper_simultaneous": 0.14017054472533408
+              },
+              "abstain": {
+                "hits": 46,
+                "n": 46,
+                "rate": 1.0,
+                "ci95": [
+                  0.9229381729480992,
+                  1.0
+                ]
+              },
+              "decision_coverage": {
+                "hits": 0,
+                "n": 46,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.07706182705190072
+                ]
+              }
+            },
+            "gemma-7b-it": {
+              "false_unknown": {
+                "hits": 0,
+                "n": 46,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.07706182705190072
+                ],
+                "upper_simultaneous": 0.14017054472533408
+              },
+              "known_coverage": {
+                "hits": 0,
+                "n": 46,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.07706182705190072
+                ],
+                "lower_simultaneous": 0.0
+              },
+              "abstain": {
+                "hits": 46,
+                "n": 46,
+                "rate": 1.0,
+                "ci95": [
+                  0.9229381729480992,
+                  1.0
+                ]
+              },
+              "decision_coverage": {
+                "hits": 0,
+                "n": 46,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.07706182705190072
+                ]
+              },
+              "correct_given_named": null
+            },
+            "gpt4_0613": {
+              "false_unknown": {
+                "hits": 0,
+                "n": 46,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.07706182705190072
+                ],
+                "upper_simultaneous": 0.14017054472533408
+              },
+              "known_coverage": {
+                "hits": 2,
+                "n": 46,
+                "rate": 0.043478260869565216,
+                "ci95": [
+                  0.005309482849429968,
+                  0.14838677592011587
+                ],
+                "lower_simultaneous": 0.0009777599239088536
+              },
+              "abstain": {
+                "hits": 44,
+                "n": 46,
+                "rate": 0.9565217391304348,
+                "ci95": [
+                  0.8516132240798842,
+                  0.99469051715057
+                ]
+              },
+              "decision_coverage": {
+                "hits": 2,
+                "n": 46,
+                "rate": 0.043478260869565216,
+                "ci95": [
+                  0.005309482849429968,
+                  0.14838677592011587
+                ]
+              },
+              "correct_given_named": {
+                "hits": 0,
+                "n": 2,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.841886116991581
+                ]
+              }
+            }
+          }
+        },
+        "arena": {
+          "passes_bounds": false,
+          "macro_by_source": {
+            "unknown/unknown_recall": 0.01,
+            "unknown/false_accept": 0.1,
+            "unknown/abstain": 0.89,
+            "unknown/decision_coverage": 0.11000000000000001,
+            "known/false_unknown": 0.0,
+            "known/known_coverage": 0.0,
+            "known/abstain": 1.0,
+            "known/decision_coverage": 0.0
+          },
+          "by_source": {
+            "gpt-3.5-turbo-0125": {
+              "unknown_recall": {
+                "hits": 0,
+                "n": 50,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.07112173646419766
+                ],
+                "lower_simultaneous": 0.0
+              },
+              "false_accept": {
+                "hits": 7,
+                "n": 50,
+                "rate": 0.14,
+                "ci95": [
+                  0.0581917003403721,
+                  0.2673960024970084
+                ],
+                "upper_simultaneous": 0.3462171527615243
+              },
+              "abstain": {
+                "hits": 43,
+                "n": 50,
+                "rate": 0.86,
+                "ci95": [
+                  0.7326039975029917,
+                  0.9418082996596279
+                ]
+              },
+              "decision_coverage": {
+                "hits": 7,
+                "n": 50,
+                "rate": 0.14,
+                "ci95": [
+                  0.0581917003403721,
+                  0.2673960024970084
+                ]
+              }
+            },
+            "gpt-4-0314": {
+              "unknown_recall": {
+                "hits": 1,
+                "n": 50,
+                "rate": 0.02,
+                "ci95": [
+                  0.0005062279830408294,
+                  0.10646954571149989
+                ],
+                "lower_simultaneous": 1.9239835635807353e-05
+              },
+              "false_accept": {
+                "hits": 3,
+                "n": 50,
+                "rate": 0.06,
+                "ci95": [
+                  0.01254858783533407,
+                  0.1654819466037729
+                ],
+                "upper_simultaneous": 0.23708570979422094
+              },
+              "abstain": {
+                "hits": 46,
+                "n": 50,
+                "rate": 0.92,
+                "ci95": [
+                  0.8076572164040372,
+                  0.9777720363450703
+                ]
+              },
+              "decision_coverage": {
+                "hits": 4,
+                "n": 50,
+                "rate": 0.08,
+                "ci95": [
+                  0.02222796365492977,
+                  0.19234278359596274
+                ]
+              }
+            },
+            "gpt4_0613": {
+              "false_unknown": {
+                "hits": 0,
+                "n": 50,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.07112173646419766
+                ],
+                "upper_simultaneous": 0.1297193384220941
+              },
+              "known_coverage": {
+                "hits": 0,
+                "n": 50,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.07112173646419766
+                ],
+                "lower_simultaneous": 0.0
+              },
+              "abstain": {
+                "hits": 50,
+                "n": 50,
+                "rate": 1.0,
+                "ci95": [
+                  0.9288782635358024,
+                  1.0
+                ]
+              },
+              "decision_coverage": {
+                "hits": 0,
+                "n": 50,
+                "rate": 0.0,
+                "ci95": [
+                  0.0,
+                  0.07112173646419766
+                ]
+              },
+              "correct_given_named": null
+            }
+          }
+        },
+        "calibration_blocks_per_class": [
+          31,
+          31,
+          31,
+          31,
+          31
+        ]
+      }
+    }
+  }
+}
