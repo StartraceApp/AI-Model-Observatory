@@ -44,6 +44,16 @@ def safe_name(value):
 
 
 class Metadata(Strict):
+    service_tier: str | None = None
+    assisted: bool | None = None
+    command_count: Count | None = None
+    failed_commands: Count | None = None
+    file_changes: Count | None = None
+    tests_after_change_passed: Count | None = None
+    tests_after_change_failed: Count | None = None
+    usage_records: Count | None = None
+    reroute_count: Count | None = None
+    mixed_configuration: bool | None = None
     branched_history: bool | None = None
     web_capture: Literal["dom", "history_json", "sse", "sse_fallback"] | None = None
     sse_reported: bool | None = None

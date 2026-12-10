@@ -8,6 +8,72 @@ import {
 
 // Chinese interface copy is the source key. Keep model IDs, prompts and evidence outside this catalog.
 const english = {
+  "暂无完整的 Codex 任务记录。授权导入或开启只读采集后，按配置比较。":
+    "No completed Codex tasks yet. Import authorized sessions or enable read-only collection to compare configurations.",
+  "仅比较去重后的完整任务。日志中的测试计数来自日常工作，任务难度和工具权限可能不同。":
+    "Only distinct completed tasks are compared. Test counts come from everyday work. Task difficulty and tool permissions may vary.",
+  按配置比较: "Compare configurations",
+  客户端版本: "Client version",
+  "任务 / 对话": "Tasks / chats",
+  "有报告 / 重路由": "Reported / rerouted",
+  "推理 / 输出": "Reasoning / output",
+  "token 中位数": "Median tokens",
+  缓存输入占比: "Cached input share",
+  "调用 / 失败": "Tool calls / failures",
+  "测试通过 / 失败": "Tests passed / failed",
+  "重路由按有记录的任务计数，旧日志参考请求和解析标识差异。缓存占比按有效输入量加权。破折号表示缺少数据。":
+    "Reroutes count tasks with recorded changes. Older logs use differences between requested and resolved IDs. Cache share is weighted by valid input volume. A dash indicates missing data.",
+  "子代理 / 混合配置": "Subagent / mixed config",
+  观测任务数: "Tasks observed",
+  有子代理参与: "Subagent activity observed",
+  同一任务包含多种配置: "Multiple configurations in one task",
+  "命令、文件改动与测试明细": "Commands, file changes and tests",
+  "工具可能含嵌套调用。改动后测试仅表示同一任务内的先后顺序。重复运行可重复计数，不能据此推断任务成功率。":
+    "Tool records may include nested calls. Post-change tests reflect ordering within the task. Repeated runs can count more than once, so these counts cannot establish a task success rate.",
+  "命令 / 失败": "Commands / failed",
+  文件改动事件: "File change events",
+  "改动后通过 / 失败": "After changes, passed / failed",
+  重路由事件: "Reroute events",
+  有结果的调用: "Calls with known outcomes",
+  "桌面测试的配置来自日志，手动诊断的目标由测试者填写。请在同一题库版本、维度、难度和分区内比较。成绩只描述受测请求，无法确认先前任务的后端。":
+    "Desktop tests use the configuration recorded in the log. Manual tests use the target entered by the tester. Compare scores within the same question bank version, skill, difficulty and split. Results describe the tested requests and cannot identify the backend for earlier tasks.",
+  逐题用量与耗时: "Usage and timing by item",
+  "显示最近写入的至多 100 条桌面测试记录。耗时单位为毫秒。隐藏用例仅适用于编程题，破折号表示缺失或不适用。":
+    "Up to 100 recently recorded desktop tests. Times are in milliseconds. Hidden tests apply to coding items only. A dash means missing or not applicable.",
+  隐藏用例: "Hidden tests",
+  "通过 / 总数": "Passed / total",
+  "首内容 / 总耗时": "First content / total",
+  已评分: "Graded",
+  输出格式无效: "Invalid output",
+  需要隔离评分: "Sandbox required",
+  隔离评分不可用: "Sandbox unavailable",
+  评分超时: "Grading timed out",
+  主动诊断成绩: "Active diagnostic scores",
+  题库版本: "Question bank version",
+  有效题数: "Distinct scored items",
+  平均得分: "Mean score",
+  "重复 / 未评分": "Repeats / unscored",
+  缺题目标识: "Missing item ID",
+  "暂无 Codex 诊断记录。打开诊断页不会发送模型请求。":
+    "No Codex diagnostics yet. Opening diagnostics sends no model requests.",
+  "Codex 模型观测": "Codex model monitor",
+  "独立汇总 Codex 记录，排除回放，不受下方筛选影响。":
+    "Includes Codex records across the database, excluding replays. The filters below do not apply here.",
+  "打开 Codex 诊断 →": "Open Codex diagnostics →",
+  "无法更新 Codex 汇总，已有数据可能过期。":
+    "Could not refresh the Codex summary. Previously loaded data may be stale.",
+  重新读取: "Retry",
+  "正在读取 Codex 记录…": "Loading Codex records…",
+  最近更新的任务: "Last updated task",
+  "仅有中间记录 {n} 项": "Partial records only · {n}",
+  独立报告标识: "Separately reported ID",
+  未观测到报告: "No report observed",
+  "配置仅表示客户端设置。报告取自单独的日志字段，两者都不能证明底层模型身份。":
+    "The configuration reflects client settings. The report comes from separate log fields. Neither proves the underlying model identity.",
+  比较内容: "Comparison",
+  日常任务: "Everyday tasks",
+  "{n} 组": "Groups: {n}",
+  诊断客户端: "Diagnostic client",
   网页采集核查: "Web capture check",
   核查最近24小时: "Check the last 24 hours",
   "仅统计扩展声明的在线观测。排除导入和回放，仍需对照真实页面。":
@@ -319,6 +385,11 @@ const english = {
 export type Key = keyof typeof english;
 type Locale = "zh-CN" | "en";
 const names: Record<string, Key | "ChatGPT" | "Codex"> = {
+  graded: "已评分",
+  invalid_output: "输出格式无效",
+  sandbox_required: "需要隔离评分",
+  sandbox_unavailable: "隔离评分不可用",
+  timeout: "评分超时",
   too_few_calibration_groups: "校准组不足",
   ambiguous_candidates: "多个候选无法区分",
   outside_registered_profiles: "偏离登记画像",

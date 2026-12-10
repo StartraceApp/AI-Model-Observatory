@@ -128,6 +128,15 @@ def profile_key(store, event, meta, reported, features):
         meta.get("task_difficulty"),
         meta.get("client_version"),
         features.get("encoder"),
+        *(
+            [
+                meta.get("service_tier"),
+                bool(meta.get("assisted")),
+                bool(meta.get("mixed_configuration")),
+            ]
+            if event.client == "codex"
+            else []
+        ),
     )
 
 
@@ -155,6 +164,9 @@ def route_condition(store, r):
         or m.get("error_code")
         or m.get("historical_dom")
         or m.get("branched_history")
+        or m.get("mixed_configuration")
+        or m.get("assisted")
+        or m.get("reroute_count")
         or m.get("web_capture") == "sse_fallback"
         or m.get("sse_reported") is False
     ):
@@ -627,7 +639,14 @@ def training_rows(db, client):
         (client,),
     ):
         r = summary(row)
-        if not r["reported_model"] or not r["features"]:
+        if (
+            not r["reported_model"]
+            or not r["features"]
+            or any(
+                r["metadata"].get(k)
+                for k in ("mixed_configuration", "assisted", "reroute_count")
+            )
+        ):
             continue
         yield {
             "client": client,

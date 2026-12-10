@@ -32,6 +32,12 @@ def append_score(store, db, entry):
                             AND json_extract(result,'$.seed')=? LIMIT 1""",
             (key, entry["seed"]),
         ).fetchone()
+        if entry.get("version") == 101 and entry["dimension"] == "coding":
+            # Changing hidden cases does not create an independent repair prompt.
+            duplicate = db.execute(
+                "SELECT 1 FROM diagnostics WHERE json_extract(result,'$.profile')=? AND json_extract(result,'$.score') IS NOT NULL LIMIT 1",
+                (key,),
+            ).fetchone()
         entry["repeat"] = bool(duplicate)
         current = db.execute("SELECT state FROM profiles WHERE id=?", (key,)).fetchone()
         if current and not duplicate and store.settings(db)["drift_enabled"]:

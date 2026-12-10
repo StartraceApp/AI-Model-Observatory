@@ -295,6 +295,12 @@ def create_app(store=None, port=None):
 
         return inventory(store)
 
+    @app.get("/api/codex-study")
+    def codex_study():
+        from .codex_study import study
+
+        return study(store)
+
     @app.get("/api/web-audit")
     def web_audit():
         from datetime import UTC, datetime, timedelta

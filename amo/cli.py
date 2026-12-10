@@ -109,6 +109,10 @@ def start(store):
             time.sleep(0.2)
         else:
             raise SystemExit("启动超时，请运行 amo doctor")
+        if os.name == "nt":
+            # Release the launcher handle while the Windows runtime is intact.
+            # A retained startup frame can otherwise outlive handle finalization.
+            del process
     print(URL)
 
 
@@ -173,6 +177,9 @@ def main():
         "drift",
         "audit",
         "catalog",
+        "codex-study",
+        "codex-history",
+        "codex-test",
     ):
         cmd = args[0]
         module = {
@@ -183,6 +190,9 @@ def main():
             "drift": "amo.drift",
             "audit": "amo.field_audit",
             "catalog": "amo.catalog",
+            "codex-study": "amo.codex_study",
+            "codex-history": "amo.codex_history",
+            "codex-test": "amo.codex_test",
         }[cmd]
         tail = args if cmd in ("train", "evaluate") else args[1:]
         raise SystemExit(
@@ -193,7 +203,7 @@ def main():
         )
     parser = argparse.ArgumentParser(
         prog="amo",
-        epilog="另有 train / evaluate / test / diagnostics / drift / audit / catalog 子命令",
+        epilog="另有 codex-study / codex-history / codex-test / train / evaluate / test / diagnostics / drift / audit / catalog 子命令",
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
     for name in (

@@ -7,6 +7,7 @@ import {
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Evaluation } from "./evaluation";
+import { CodexStudy } from "./codex-study";
 import { Trends, Capability } from "./plots";
 import "./style.css";
 
@@ -555,7 +556,16 @@ function Details({
     </div>
   );
 }
-function Diagnostics({ data, reload }: { data: State; reload: () => void }) {
+const loadCodexStudy = () => api("codex-study");
+function Diagnostics({
+  data,
+  reload,
+  initialClient,
+}: {
+  data: State;
+  reload: () => void;
+  initialClient: string;
+}) {
   const { t, label, dimensions, message } = useI18n();
   const [q, setQ] = useState({
     dimension: "math",
@@ -568,7 +578,7 @@ function Diagnostics({ data, reload }: { data: State; reload: () => void }) {
     [answer, setAnswer] = useState(""),
     [target, setTarget] = useState(""),
     [reasoning, setReasoning] = useState(""),
-    [client, setClient] = useState("chatgpt"),
+    [client, setClient] = useState(initialClient),
     [result, setResult] = useState<
       string | { score: number | string; next?: number }
     >("");
@@ -646,6 +656,7 @@ function Diagnostics({ data, reload }: { data: State; reload: () => void }) {
             </details>
             <div className="actions">
               <select
+                aria-label={t("诊断客户端")}
                 value={client}
                 onChange={(e) => setClient(e.target.value)}
               >
@@ -802,6 +813,7 @@ function App() {
     [source, setSource] = useState(""),
     [model, setModel] = useState("");
   const [dark, setDark] = useState(localStorage.getItem("theme") === "dark");
+  const [diagnosticClient, setDiagnosticClient] = useState("chatgpt");
   const reload = () =>
     api("state?offset=" + offset)
       .then(setData)
@@ -911,6 +923,7 @@ function App() {
               className={page === i ? "active" : ""}
               onClick={() => {
                 setPage(i);
+                if (i === 3) setDiagnosticClient("chatgpt");
                 setNotice("");
               }}
             >
@@ -944,6 +957,17 @@ function App() {
           </div>
         </header>
         {!detail && feedback}
+        {page === 0 && (
+          <CodexStudy
+            load={loadCodexStudy}
+            revision={data}
+            diagnose={() => {
+              setDiagnosticClient("codex");
+              setNotice("");
+              setPage(3);
+            }}
+          />
+        )}
         {page !== 3 && page !== 6 && (
           <div className="filters">
             <select
@@ -1082,7 +1106,14 @@ function App() {
                 ) : (
                   <p>{t("尚无可用成绩")}</p>
                 )}
-                <button onClick={() => setPage(3)}>
+                <button
+                  onClick={() => {
+                    setDiagnosticClient(
+                      latest?.client === "codex" ? "codex" : "chatgpt",
+                    );
+                    setPage(3);
+                  }}
+                >
                   {t("查看能力诊断 →")}
                 </button>
               </section>
@@ -1145,7 +1176,13 @@ function App() {
             </section>
           </>
         )}
-        {page === 3 && <Diagnostics data={data} reload={reload} />}
+        {page === 3 && (
+          <Diagnostics
+            data={data}
+            reload={reload}
+            initialClient={diagnosticClient}
+          />
+        )}
         {page === 4 && <Trends rows={rows} />}
         {(page === 5 || page === 1) && (
           <section>

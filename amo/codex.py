@@ -18,7 +18,7 @@ COUNTS = (
     "total_tokens",
 )
 MAX_LINE = 16 * 1024 * 1024
-PARSER_VERSION = 2
+PARSER_VERSION = 3
 
 
 def session_root():
@@ -76,7 +76,116 @@ class Reader:
         self.calls = {}
         self.test_calls = set()
         self.deltas = set()
+        self.completed_items = set()
+        self.scored = set()
         self.dirty = True
+
+    def completed(self, payload):
+        item = payload.get("item") or {}
+        kind = item.get("type")
+        if kind not in {
+            "UserMessage",
+            "AgentMessage",
+            "CommandExecution",
+            "FileChange",
+            "McpToolCall",
+            "SubAgentActivity",
+        }:
+            return
+        cid = item.get("id")
+        if cid and (kind, cid) in self.completed_items:
+            return
+        if cid:
+            self.completed_items.add((kind, cid))
+        t = self.turn
+        meta = t["metadata"]
+        if kind == "UserMessage" or (
+            kind == "AgentMessage" and item.get("phase") == "final_answer"
+        ):
+            value = "\n".join(
+                c["text"]
+                for c in item.get("content", [])
+                if isinstance(c, dict)
+                and c.get("type") in ("text", "Text", "output_text")
+                and isinstance(c.get("text"), str)
+            )
+            if value:
+                if kind == "UserMessage":
+                    t["prompt"] = value[:150000]
+                else:
+                    t["text"] = value[:500000]
+        elif kind == "SubAgentActivity":
+            meta["assisted"] = True
+        elif kind in ("CommandExecution", "FileChange", "McpToolCall"):
+            status = {
+                "completed": "ok",
+                "failed": "failed",
+                "declined": "declined",
+            }.get(item.get("status"), "unknown")
+            if kind == "CommandExecution":
+                code = item.get("exit_code")
+                if type(code) is int:
+                    status = "ok" if code == 0 else "failed"
+                meta["command_count"] = meta.get("command_count", 0) + 1
+                meta["failed_commands"] = meta.get("failed_commands", 0) + int(
+                    status == "failed"
+                )
+                args = item.get("command")
+                if isinstance(args, list) and all(isinstance(v, str) for v in args):
+                    cmd = (
+                        args[-1]
+                        if len(args) > 1
+                        and args[-2].lower() in ("-command", "-c", "-lc")
+                        else " ".join(args)
+                    )
+                    if re.fullmatch(
+                        r"\s*(?:[\w./\\-]*python(?:\.exe)?\s+-m\s+)?[\w./\\-]*pytest(?:\.exe)?(?:[ \t]+[\w./\\:= -]+)?\s*",
+                        cmd,
+                        re.IGNORECASE,
+                    ):
+                        self.record_tests(cid, item.get("aggregated_output"))
+            elif kind == "FileChange" and status == "ok":
+                meta["file_changes"] = meta.get("file_changes", 0) + 1
+            tool = self.calls.get(cid)
+            if tool is None and len(t["tools"]) < 2048:
+                tool = {
+                    "name": {
+                        "CommandExecution": "command",
+                        "FileChange": "file_change",
+                        "McpToolCall": "mcp",
+                    }[kind]
+                }
+                t["tools"].append(tool)
+                if cid:
+                    self.calls[cid] = tool
+            if tool is not None:
+                tool["status"] = status
+                duration = item.get("duration") or {}
+                if (
+                    isinstance(duration, dict)
+                    and type(duration.get("secs")) is int
+                    and type(duration.get("nanos", 0)) is int
+                ):
+                    ms = duration["secs"] * 1000 + duration.get("nanos", 0) / 1e6
+                    if 0 <= ms <= 604800000:
+                        tool["duration_ms"] = ms
+        self.dirty = True
+
+    def record_tests(self, cid, output):
+        if not isinstance(output, str) or (cid and cid in self.scored):
+            return
+        scores = test_counts(output)
+        if scores:
+            self.scored.add(cid)
+            meta = self.turn["metadata"]
+            for suffix, n in zip(("passed", "failed"), scores, strict=True):
+                for prefix in (
+                    ["tests_", "tests_after_change_"]
+                    if meta.get("file_changes")
+                    else ["tests_"]
+                ):
+                    key = prefix + suffix
+                    meta[key] = meta.get(key, 0) + n
 
     def emit(self, offset, stamp):
         if not self.turn or not self.dirty:
@@ -127,12 +236,25 @@ class Reader:
         meta = t["metadata"]
         self.last_stamp = stamp
         if kind == "turn_context":
+            if meta.get("configured_model") and (
+                meta["configured_model"],
+                meta.get("reasoning_effort"),
+            ) != (p.get("model"), p.get("effort")):
+                meta["mixed_configuration"] = True
             meta.update(
                 configured_model=p.get("model"), reasoning_effort=p.get("effort")
             )
+        elif kind == "item_completed":
+            self.completed(p)
+            return count
+        elif kind == "thread_settings_applied":
+            settings = p.get("thread_settings") or {}
+            if isinstance(settings.get("service_tier"), str):
+                meta["service_tier"] = settings["service_tier"]
         elif kind == "task_started":
             meta["context_window"] = p.get("model_context_window")
         elif kind in ("model_rerouted", "model/rerouted"):
+            meta["reroute_count"] = meta.get("reroute_count", 0) + 1
             meta.update(
                 requested_model_slug=p.get("from_model"),
                 resolved_model_slug=p.get("to_model"),
@@ -140,8 +262,13 @@ class Reader:
         elif kind in ("context_compacted", "compacted"):
             meta["compact_count"] = meta.get("compact_count", 0) + 1
         elif kind == "token_usage_record":
+            if p.get("response_id") and p["response_id"] in self.deltas:
+                return count
+            meta["usage_records"] = meta.get("usage_records", 0) + 1
             usage = p.get("turn_token_usage")
             if isinstance(usage, dict) and any(k in usage for k in COUNTS):
+                if p.get("response_id"):
+                    self.deltas.add(p["response_id"])
                 meta.update(
                     {k: usage[k] for k in COUNTS if isinstance(usage.get(k), int)}
                 )
@@ -212,11 +339,8 @@ class Reader:
                 )
                 if code is None and match:
                     code = int(match[1])
-                scores = test_counts(output) if cid in self.test_calls else None
-                if scores:
-                    self.test_calls.discard(cid)
-                    for k, n in zip(("tests_passed", "tests_failed"), scores):
-                        meta[k] = meta.get(k, 0) + n
+                if cid in self.test_calls:
+                    self.record_tests(cid, output)
             if isinstance(code, int):
                 tool["status"] = "ok" if code == 0 else "failed"
             elif tool["status"] == "started":
@@ -317,13 +441,18 @@ class Reader:
 
 
 def watch(store, root=None):
+    from .codex_history import classification
+
     root = Path(root or session_root()).resolve(strict=True)
     with store.db() as db:
         tracked = {r[0] for r in db.execute("SELECT id FROM cursors")}
     existing = {
         f.resolve()
         for f in root.glob("*/*/*/rollout-*.jsonl")
-        if store.key("rollout", PARSER_VERSION, "live", str(f.resolve())) not in tracked
+        if not any(
+            store.key("rollout", v, "live", str(f.resolve())) in tracked
+            for v in range(2, PARSER_VERSION + 1)
+        )
     }
     readers = {}
     print("正在只读观察新增会话及已跟踪会话。按 Ctrl+C 停止。", flush=True)
@@ -336,6 +465,18 @@ def watch(store, root=None):
                 ):
                     continue
                 if file not in readers:
+                    with file.open("rb") as stream:
+                        header = stream.readline(MAX_LINE + 1)
+                    if not header.endswith(b"\n"):
+                        continue
+                    first = json.loads(header)
+                    if (
+                        not isinstance(first, dict)
+                        or first.get("type") != "session_meta"
+                        or classification(first.get("payload")) != "main"
+                    ):
+                        existing.add(file.resolve())
+                        continue
                     readers[file] = Reader(store, file, "live")
                 updated = readers[file].scan()
                 if updated:

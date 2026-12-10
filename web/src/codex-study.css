@@ -1,0 +1,144 @@
+.codex-study {
+  border-top: 3px solid var(--accent);
+  overflow-wrap: anywhere;
+}
+.study-heading,
+.study-time,
+.study-switch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.study-heading,
+.study-time {
+  justify-content: space-between;
+}
+.study-heading h2 {
+  margin: 0 0 3px;
+  font-size: 20px;
+}
+.study-time,
+.study-switch {
+  margin-top: 16px;
+}
+.study-heading button {
+  color: var(--accent);
+  font-weight: 600;
+}
+.study-switch button[aria-pressed="true"] {
+  background: var(--soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.codex-study .study-latest {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 15px;
+  background: var(--bg);
+  border-radius: 9px;
+  padding: 15px;
+  margin: 9px 0;
+}
+.study-latest dt {
+  font-size: 13px;
+}
+.study-latest dd {
+  margin: 5px 0 0;
+  font-weight: 600;
+  font-size: 16px;
+  text-align: left;
+}
+.study-latest div:first-child dd {
+  color: var(--accent);
+}
+.codex-study p {
+  margin: 12px 0 0;
+}
+.study-scroll {
+  max-height: 320px;
+  overflow: auto;
+  margin: 12px 0;
+  font-variant-numeric: tabular-nums;
+}
+.study-scroll table {
+  min-width: 720px;
+  white-space: normal;
+  overflow-wrap: normal;
+}
+.study-scroll th,
+.study-scroll td {
+  padding: 10px 9px;
+}
+.study-scroll td {
+  min-width: 76px;
+}
+.study-scroll tbody th {
+  overflow-wrap: anywhere;
+}
+.study-scroll thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.study-scroll small {
+  display: block;
+  font-weight: 400;
+}
+.codex-study .study-flags {
+  font-weight: 600;
+  margin: 8px 0;
+  color: var(--accent);
+}
+.codex-study details {
+  border: 0;
+  padding-bottom: 0;
+}
+.study-scroll tbody th {
+  background: var(--panel);
+  color: var(--ink);
+  max-width: 220px;
+  min-width: 130px;
+  white-space: normal;
+  position: sticky;
+  left: 0;
+}
+.study-scroll thead th:first-child {
+  left: 0;
+  z-index: 2;
+}
+.study-scroll progress {
+  width: 70px;
+  height: 10px;
+  accent-color: var(--accent);
+  margin-right: 9px;
+}
+.study-trials h3 {
+  margin: 20px 0 4px;
+}
+.study-trials table {
+  min-width: 890px;
+}
+.study-trials td {
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.study-trials th:first-child {
+  width: 140px;
+}
+.study-trials th,
+.study-trials td small {
+  text-wrap: balance;
+}
+@media (max-width: 800px) {
+  .codex-study .study-latest {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .study-scroll tbody th {
+    max-width: 130px;
+  }
+  .study-scroll th,
+  .study-scroll td {
+    padding: 10px 8px;
+  }
+}

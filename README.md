@@ -1,5 +1,7 @@
 # AI Model Observatory
 
+**当前优先测试 Codex 桌面模型。** 双击 Start.cmd 打开实时页，在 Codex 专区切换日常任务与主动诊断成绩。双击 Codex-Study.cmd 可查看只读汇总。桌面测试无需安装浏览器扩展。参见[测试与评分](docs/codex-tests.md)、[历史主会话导入](docs/codex-history.md)和[统计口径](docs/codex-study.md)。
+
 本地观测 ChatGPT 和 Codex 的可见模型信息，提取回复特征，评估行为归因、能力和统计变化。默认采用 CPU，界面将用户选择、客户端配置、服务端报告、独立推断和诊断成绩分别呈现。
 
 **当前版本为可运行的研究预览。** Chrome 和 Edge 已通过受控端到端回放，Codex 已完成选定真会话导入。真实 ChatGPT 自动观测仍待适用授权。当前没有通过独立验证的 ChatGPT 或 Codex 闭源模型分类器。首次运行显示证据不足属于正常结果。

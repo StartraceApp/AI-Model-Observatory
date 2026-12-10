@@ -60,6 +60,6 @@ disable 保留用户单元文件供检查。若移动项目或变更端口，在
 
 ## 本机验证
 
-Ubuntu 26.04、WSL2、CPython 3.12.15。按锁文件安装并再次执行离线安装，43 个已安装依赖通过兼容性检查。运行 bash amo.sh test -q 时，12 月 11 日复核时 90 项测试全部通过，Starlette 测试客户端报告一条 httpx 弃用提示。
+Ubuntu 26.04、WSL2、CPython 3.12.15。按锁文件安装并再次执行离线安装，43 个已安装依赖通过兼容性检查。运行 bash amo.sh test -q 时，12 月 11 日复核时 114 项测试全部通过，Starlette 测试客户端报告一条 httpx 弃用提示。
 
 验证使用临时 AMO_HOME 和端口 28765。Windows 与 Ubuntu 均读取到健康页，Dashboard 返回构建后的 HTML。测试完成本地配对、写入一条标明 replay 的人工事件、重启后读回、撤销配对和停止。已确认测试端口释放并清理临时数据库。systemd 用户单元通过 systemd-analyze --user verify，自动启动保持关闭。
