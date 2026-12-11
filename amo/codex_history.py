@@ -14,8 +14,9 @@ from pathlib import Path
 
 from .codex import MAX_LINE, PARSER_VERSION, Reader, session_root
 from .engine import evidence, ingest
+from .rollout_fields import METADATA_FIELDS
 from .schema import Event
-from .storage import DEFAULTS, Store, home
+from .storage import DEFAULTS, Store, dump, home
 
 
 def timestamp(value):
@@ -124,6 +125,36 @@ class Index:
                 return True
         return False
 
+    def backfill_rollout(self, event):
+        """Add only newly audited fields to matching terminal records."""
+        if not self.writer or not event.metadata.rollout_audited:
+            return 0
+        fields = event.metadata.model_dump(
+            include=METADATA_FIELDS,
+            exclude_none=True,
+        )
+        ids = [
+            self.key(self.key("codex", src, event.conversation_id), event.message_id)
+            for src in ("live", "import")
+        ]
+        with self.writer.db(True) as db:
+            policy = Store.settings(db)
+            if not policy["rollouts_enabled"]:
+                return 0
+            if (
+                not policy["codex_enabled"]
+                or not policy["capture_enabled"]
+                or policy["save_raw"]
+                or policy["store_vectors"]
+            ):
+                raise PermissionError("history policy")
+            return db.execute(
+                """UPDATE replies SET record=json_patch(record,?) WHERE id IN (?,?)
+                AND client='codex' AND source IN ('live','import') AND phase=?
+                AND json_type(record,'$.metadata.rollout_audited') IS NULL""",
+                (dump({"metadata": fields}), *ids, event.phase),
+            ).rowcount
+
 
 def records(stream, end, counts):
     # Bound each allocation and stop at the initial file size even if a writer appends.
@@ -170,6 +201,7 @@ class HistoryReader(Reader):
         )
         if self.store.duplicate(event):
             self.counts["duplicates"] += 1
+            self.counts["rollout_backfilled"] += self.store.backfill_rollout(event)
             return 0
         self.counts["eligible"] += 1
         self.counts[event.phase] += 1
@@ -185,6 +217,7 @@ class HistoryReader(Reader):
         self.audit = audit
         self.counts = counts = audit["counts"]
         self.until = until
+        self.rollout_enabled = self.store.settings["rollouts_enabled"]
         with self.path.open("rb") as stream:
             rows = records(stream, os.fstat(stream.fileno()).st_size, counts)
             _, header = next(rows, (0, None))
@@ -214,6 +247,10 @@ class HistoryReader(Reader):
                     counts["additional_session_boundary"] += 1
                     break
                 p = obj.get("payload")
+                if obj.get("method") == "thread/started" and "type" not in obj:
+                    if self.turn:
+                        self.consume(obj, start, stream.tell())
+                    continue
                 if not isinstance(p, dict):
                     continue
                 tid = p.get("turn_id")

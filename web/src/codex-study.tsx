@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "./i18n";
 import "./codex-study.css";
+import { CodexRollouts } from "./codex-rollouts";
 
 type Metric = number | null;
 type Configuration = {
@@ -456,17 +457,21 @@ function ScoreTable({ scores }: { scores: Score[] }) {
 
 export function CodexStudy({
   load,
+  loadRollouts,
+  rolloutsEnabled,
   revision,
   diagnose,
 }: {
   load: () => Promise<Study>;
+  loadRollouts: Parameters<typeof CodexRollouts>[0]["load"];
+  rolloutsEnabled: boolean;
   revision: object;
   diagnose: () => void;
 }) {
   const { t, label, date } = useI18n();
   const { num } = useNumbers();
   const { study, failed, reload } = useStudy(load, revision);
-  const [scores, setScores] = useState(false);
+  const [view, setView] = useState<"tasks" | "scores" | "rollouts">("tasks");
   const latest = study?.recent;
   return (
     <section className="codex-study" aria-label={t("Codex 模型观测")}>
@@ -479,82 +484,99 @@ export function CodexStudy({
         </div>
         <button onClick={diagnose}>{t("打开 Codex 诊断 →")}</button>
       </div>
-      {failed && (
+      {failed && view !== "rollouts" && (
         <p role="alert">
           {t("无法更新 Codex 汇总，已有数据可能过期。")}{" "}
           <button onClick={reload}>{t("重新读取")}</button>
         </p>
       )}
-      {!study && !failed && <p role="status">{t("正在读取 Codex 记录…")}</p>}
-      {study && (
+      {!study && !failed && view !== "rollouts" && (
+        <p role="status">{t("正在读取 Codex 记录…")}</p>
+      )}
+      {latest && (
         <>
-          {latest && (
-            <>
-              <div className="study-time">
-                <small>
-                  {t("最近更新的任务")} ·{" "}
-                  {latest.updated_at ? date(latest.updated_at) : "—"} ·{" "}
-                  {label(latest.phase)}
-                </small>
-                <small>
-                  {t("仅有中间记录 {n} 项", { n: num(study.partial) })}
-                </small>
-              </div>
-              <dl className="study-latest">
-                <div>
-                  <dt>{t("客户端配置")}</dt>
-                  <dd>{latest.configured || "—"}</dd>
-                </div>
-                <div>
-                  <dt>{t("独立报告标识")}</dt>
-                  <dd>{latest.reported || t("未观测到报告")}</dd>
-                </div>
-                <div>
-                  <dt>{t("推理强度")}</dt>
-                  <dd>{latest.effort || "—"}</dd>
-                </div>
-                <div>
-                  <dt>{t("客户端版本")}</dt>
-                  <dd>{latest.version || "—"}</dd>
-                </div>
-              </dl>
-              {(latest.assisted || latest.mixed_configuration) && (
-                <p className="study-flags">
-                  {[
-                    latest.assisted && t("有子代理参与"),
-                    latest.mixed_configuration && t("同一任务包含多种配置"),
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </p>
-              )}
-              <small>
-                {t(
-                  "配置仅表示客户端设置。报告取自单独的日志字段，两者都不能证明底层模型身份。",
-                )}
-              </small>
-            </>
-          )}
-          <div className="study-switch" role="group" aria-label={t("比较内容")}>
-            <button aria-pressed={!scores} onClick={() => setScores(false)}>
-              {t("日常任务")} · {t("{n} 组", { n: num(study.groups.length) })}
-            </button>
-            <button aria-pressed={scores} onClick={() => setScores(true)}>
-              {t("主动诊断成绩")} ·{" "}
-              {t("{n} 组", { n: num(study.scores.length) })}
-            </button>
+          <div className="study-time">
+            <small>
+              {t("最近更新的任务")} ·{" "}
+              {latest.updated_at ? date(latest.updated_at) : "—"} ·{" "}
+              {label(latest.phase)}
+            </small>
+            <small>
+              {t("仅有中间记录 {n} 项", { n: num(study?.partial ?? null) })}
+            </small>
           </div>
-          {scores ? (
-            <>
-              <ScoreTable scores={study.scores} />
-              {Array.isArray(study.trials) && study.trials.length > 0 && (
-                <TrialTable trials={study.trials} />
-              )}
-            </>
-          ) : (
-            <GroupTable groups={study.groups} />
+          <dl className="study-latest">
+            <div>
+              <dt>{t("客户端配置")}</dt>
+              <dd>{latest.configured || "—"}</dd>
+            </div>
+            <div>
+              <dt>{t("独立报告标识")}</dt>
+              <dd>{latest.reported || t("未观测到报告")}</dd>
+            </div>
+            <div>
+              <dt>{t("推理强度")}</dt>
+              <dd>{latest.effort || "—"}</dd>
+            </div>
+            <div>
+              <dt>{t("客户端版本")}</dt>
+              <dd>{latest.version || "—"}</dd>
+            </div>
+          </dl>
+          {(latest.assisted || latest.mixed_configuration) && (
+            <p className="study-flags">
+              {[
+                latest.assisted && t("有子代理参与"),
+                latest.mixed_configuration && t("同一任务包含多种配置"),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </p>
+          )}
+          <small>
+            {t(
+              "配置仅表示客户端设置。报告取自单独的日志字段，两者都不能证明底层模型身份。",
+            )}
+          </small>
+        </>
+      )}
+      <div className="study-switch" role="group" aria-label={t("比较内容")}>
+        <button
+          aria-pressed={view === "tasks"}
+          onClick={() => setView("tasks")}
+        >
+          {t("日常任务")} ·{" "}
+          {t("{n} 组", { n: num(study?.groups.length ?? null) })}
+        </button>
+        <button
+          aria-pressed={view === "scores"}
+          onClick={() => setView("scores")}
+        >
+          {t("主动诊断成绩")} ·{" "}
+          {t("{n} 组", { n: num(study?.scores.length ?? null) })}
+        </button>
+        <button
+          aria-pressed={view === "rollouts"}
+          onClick={() => setView("rollouts")}
+        >
+          {t("灰测线索")}
+        </button>
+      </div>
+      {view === "rollouts" ? (
+        rolloutsEnabled ? (
+          <CodexRollouts load={loadRollouts} />
+        ) : (
+          <p role="status">{t("Codex 灰测线索检测已暂停。")}</p>
+        )
+      ) : !study ? null : view === "scores" ? (
+        <>
+          <ScoreTable scores={study.scores} />
+          {Array.isArray(study.trials) && study.trials.length > 0 && (
+            <TrialTable trials={study.trials} />
           )}
         </>
+      ) : (
+        <GroupTable groups={study.groups} />
       )}
     </section>
   );

@@ -18,6 +18,7 @@ DEFAULTS = {
     "save_raw": False,
     "capture_enabled": True,
     "codex_enabled": True,
+    "rollouts_enabled": True,
     "features_enabled": True,
     "inference_enabled": True,
     "drift_enabled": True,

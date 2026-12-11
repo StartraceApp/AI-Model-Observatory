@@ -39,6 +39,7 @@ python -m amo.codex_history --days 7 --root "D:\sessions" --apply
 |`counts.files` / `main_files`|检查文件数、通过主会话筛选的文件数|
 |`eligible` / `written`|通过筛选与查重的终态数、实际写入数。预览写入恒为 0|
 |`duplicates` / `unchanged`|预查重复、入库时判定无更新|
+|`rollout_backfilled`|已存在的终态记录中，实际补齐灰测审计字段的行数。重复执行后为零|
 |`fork` / `subagent` / `unknown_source`|整份跳过的文件数|
 |`before_session` / `outside_or_invalid_time`|早于会话创建、超出有效时间范围或起止倒置|
 |`unfinished_tail` / `unfinished_turns`|未完成的末行或轮次|

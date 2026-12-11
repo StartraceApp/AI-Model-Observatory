@@ -10,7 +10,7 @@
 
 后续增加了[在线字段核查](live-check.md)、[分来源指纹库](fingerprint-library.md)、[跨题库拒识](open-set-next.md)和[持续路由变化检验](routing.md)。原归因结果保持冻结。新增拒识方法仍处在离线研究阶段，路由检验需要当前客户端有可用的独立文本分类器。
 
-Windows 的 114 项 Python 测试、8 项扩展单元测试、双端构建、桌面与窄屏面板测试、入库与重启验证均通过。[逐项记录](../experiments/verification.json)。WSL 独立环境通过 114 项 Python 测试。
+Windows 和 WSL Ubuntu 各通过 183 项 Python 测试。Windows 另通过 8 项扩展单元测试、双端构建、桌面与窄屏面板测试、入库与重启验证。[逐项记录](../experiments/verification.json)
 
 | 项目 | 结果 | 可复查证据 |
 |---|---|---|
@@ -18,6 +18,7 @@ Windows 的 114 项 Python 测试、8 项扩展单元测试、双端构建、桌
 | Chrome 和 Edge | 通过受控页面回放。真实浏览器执行扩展，真实 FastAPI 与 SQLite 合并逐条证据 | [双浏览器结果](../experiments/browser/results.json) |
 | ChatGPT 当前网页 | 待授权和真实验证。现有候选字段来自公开实现、页面适配器和受控样本 | [采集范围](../extension/README.md) |
 | Codex 当前客户端 | 已导入选定真实会话。核实配置、强度、用量、配额、工具和完成时间。该样本缺少服务端路由报告 | [脱敏字段证据](../experiments/codex-check.json) |
+| Codex 灰测线索 | 在已授权的主会话验证兼容标识及回补幂等，真实数据的跨周比较保留证据不足。独立合成试验另验证稳定分布、混合分布、分配冲突及重复检验 | [使用说明](codex-rollouts.md) · [跨周方法和模拟结果](rollout-behavior.md) |
 | 被动采集与重启 | 隔离测试的 120 条合成回复全部恢复，10 次受控标识切换，采集函数外连尝试和原文持久化均为零 | [性能与重启结果](../experiments/acceptance.json) |
 | 校准和拒识 | 完成独立数据划分和真实历史输出实验。未知来源召回很低 | [归因实验](../experiments/ml/style-report.json) |
 | 变化检测 | 已比较九种方法，完成公开历史变化回放、配对来源切换和受控扰动 | [漂移结果及复验](drift.md) |

@@ -3,7 +3,14 @@
 import re
 from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationInfo,
+    field_validator,
+)
 
 
 class Strict(BaseModel):
@@ -44,6 +51,22 @@ def safe_name(value):
 
 
 class Metadata(Strict):
+    rollout_audited: bool | None = None
+    rollout_tool_context: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    rollout_tool_context_mixed: bool | None = None
+    compaction_config_tag: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    compaction_config_mixed: bool | None = None
+    rollout_signals: list[dict] | None = Field(default=None, max_length=16)
+
+    @field_validator("rollout_signals")
+    @classmethod
+    def registered_signals(cls, value):
+        from .rollout_fields import valid_rollout_signal
+
+        if value and not all(valid_rollout_signal(s) for s in value):
+            raise ValueError("unregistered rollout signal")
+        return value
+
     service_tier: str | None = None
     assisted: bool | None = None
     command_count: Count | None = None
@@ -89,7 +112,9 @@ class Metadata(Strict):
 
     @field_validator("*", mode="after")
     @classmethod
-    def filter_strings(cls, v):
+    def filter_strings(cls, v, info: ValidationInfo):
+        if info.field_name in {"rollout_tool_context", "compaction_config_tag"}:
+            return v  # Already restricted to a 32-character hex digest.
         return safe_name(v) if isinstance(v, str) else v
 
 

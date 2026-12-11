@@ -116,6 +116,49 @@
 .study-trials h3 {
   margin: 20px 0 4px;
 }
+.rollout-panel {
+  margin-top: 18px;
+}
+.rollout-panel .study-heading h3,
+.rollout-context h4 {
+  margin: 0;
+}
+.rollout-verdict {
+  padding: 12px 15px;
+  border-left: 3px solid var(--accent);
+  background: var(--bg);
+  margin: 14px 0;
+}
+.rollout-verdict strong,
+.rollout-verdict span {
+  display: block;
+}
+.rollout-verdict span,
+.rollout-context small {
+  color: var(--muted);
+  font-size: 14px;
+}
+.rollout-dates,
+.rollout-context {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+.rollout-context {
+  margin: 16px 0;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.rollout-context h4,
+.rollout-context small {
+  width: 100%;
+}
+.rollout-panel h4 {
+  margin: 16px 0 4px;
+}
+.rollout-panel .study-scroll td {
+  overflow-wrap: anywhere;
+}
 .study-trials table {
   min-width: 890px;
 }

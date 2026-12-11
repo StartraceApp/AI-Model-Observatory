@@ -356,6 +356,17 @@ def ingest(store: Store, event: Event, *, private_only=False):
         ):
             return {"accepted": False, "record": old}
         meta = incoming if reparsed else old.get("metadata", {}) | incoming
+        if event.client == "codex" and (
+            not settings["rollouts_enabled"] or incoming.get("rollout_audited") is False
+        ):
+            from .rollout_fields import METADATA_FIELDS
+
+            for key in METADATA_FIELDS:
+                meta.pop(key, None)
+            if old.get("phase") == "final":
+                meta.update(
+                    {k: v for k, v in old["metadata"].items() if k in METADATA_FIELDS}
+                )
         if promoted:
             if incoming.get("web_capture") in ("sse", "sse_fallback"):
                 meta = separate_history(old["metadata"]) | incoming
@@ -617,6 +628,12 @@ def purge(store):
                 "DELETE FROM profiles WHERE version=0 AND id NOT IN (SELECT DISTINCT profile FROM replies)"
             )
             db.execute("DELETE FROM diagnostics WHERE created<?", (cutoff,))
+            db.execute(
+                "DELETE FROM rollout_notifications WHERE imported_at<?", (cutoff,)
+            )
+            from .rollout_monitor import remove_orphans
+
+            remove_orphans(db)
         db.execute("DELETE FROM sessions WHERE expires<=unixepoch()")
         db.execute("DELETE FROM pairing WHERE expires<=unixepoch()")
 

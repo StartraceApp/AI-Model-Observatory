@@ -32,6 +32,10 @@ test("paired dashboard, real SQLite, live updates, review, settings, small viewp
     }).trim();
   const child = spawn(python, ["-m", "amo", "serve"], { env, stdio: "ignore" });
   const errors: string[] = [];
+  let rolloutRequests = 0;
+  page.on("request", (r) => {
+    if (r.url() === url + "/api/codex-rollouts") rolloutRequests++;
+  });
   page.on("pageerror", (e) => errors.push(e.message));
   try {
     await expect
@@ -411,6 +415,279 @@ with Store().db(True) as db:
         page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
       )
       .toBeLessThanOrEqual(0);
+    expect(rolloutRequests).toBe(0);
+    // Exercise the real endpoint against the temporary DB before using
+    // response fixtures for client error states and malformed digest lengths.
+    const auth = { Authorization: "Bearer " + token };
+    const noSignal = await request.get(url + "/api/codex-rollouts", {
+      headers: auth,
+    });
+    expect(noSignal.status()).toBe(200);
+    const initialReport = await noSignal.json();
+    expect(initialReport.summary.explicit_turns).toBe(0);
+    expect(initialReport.model_behavior).toMatchObject({
+      status: "insufficient",
+      tested_groups: 0,
+      flagged_groups: 0,
+    });
+    const sourceField =
+      "thread/started.params.thread.daybreakProgramPropagationEnrolled";
+    for (let i = 0; i < 2; i++) {
+      const when = new Date(
+        Date.parse(event.observed_at) + 10000 + i * 1000,
+      ).toISOString();
+      const observation = await request.post(url + "/api/events", {
+        headers: auth,
+        data: {
+          ...event,
+          client: "codex",
+          source: "import",
+          event_id: "rollout-fixture-" + i,
+          conversation_id: "dedicated-rollout-fixture",
+          message_id: "rollout-message-" + i,
+          observed_at: when,
+          timing: {
+            started_at: new Date(Date.parse(when) - 500).toISOString(),
+            ttft_ms: 20,
+            total_ms: 500,
+          },
+          metadata: {
+            configured_model: "fixture-configuration",
+            reasoning_effort: "high",
+            client_version: "fixture-v",
+            rollout_audited: true,
+            compaction_config_tag: (i ? "b" : "a").repeat(32),
+            rollout_signals: [
+              {
+                kind: "assignment",
+                experiment: "daybreak_program_propagation",
+                value: i ? "enrolled" : "not_enrolled",
+                source_field: sourceField,
+                observed_at: when,
+              },
+            ],
+          },
+        },
+      });
+      expect(observation.status()).toBe(200);
+    }
+    await study
+      .getByRole("button", { name: "Rollout evidence", exact: true })
+      .click();
+    await expect(
+      study.getByRole("table", { name: "Explicit evidence timeline" }),
+    ).toContainText(sourceField);
+    const weekly = study.locator(".rollout-verdict + .weekly-behavior");
+    await expect(weekly).toContainText(
+      "Insufficient evidence for a weekly comparison",
+    );
+    await expect(weekly.locator("+ h4")).toHaveText(
+      "Product experiments in observed turns",
+    );
+    await expect(
+      study.getByText("Insufficient evidence of a model rollout"),
+    ).toBeVisible();
+    await expect(
+      study.getByRole("table", { name: "Compatibility marker changes" }),
+    ).toContainText("b".repeat(12));
+    await study.getByRole("button", { name: /Everyday tasks/ }).click();
+    expect(rolloutRequests).toBe(1);
+    const context = {
+      configured: "fixture-config",
+      effort: "high",
+      version: "fixture-v",
+      time: event.observed_at,
+    };
+    const signal = {
+      ...context,
+      experiment: "fixture-product-feature",
+      previous: "off",
+      value: "on",
+      source_field: "fixture.assignment",
+      kind: "assignment_change",
+    };
+    let scenario:
+      "markers" | "explicit" | "no_difference" | "paused" | "unavailable" =
+      "markers";
+    await page.route("**/api/codex-rollouts", async (route) => {
+      if (scenario === "paused") {
+        await route.fulfill({ json: { enabled: false } });
+        return;
+      }
+      if (scenario === "unavailable") {
+        await route.fulfill({ status: 503, json: { detail: "unavailable" } });
+        return;
+      }
+      const explicit = scenario === "explicit";
+      await route.fulfill({
+        json: {
+          summary: {
+            observed_turns: 6,
+            explicit_turns: explicit ? 2 : 0,
+            changes: explicit ? 1 : 0,
+            first_seen: explicit ? context.time : null,
+            coverage_start: context.time,
+          },
+          coverage: { eligible_turns: 6, audited_turns: 5 },
+          signals: explicit
+            ? [
+                signal,
+                {
+                  ...signal,
+                  kind: "assignment_observed",
+                  previous: null,
+                  value: false,
+                },
+                {
+                  ...signal,
+                  kind: "explicit_rollout",
+                  previous: null,
+                  value: 0,
+                },
+              ]
+            : [],
+          behavior: { suspected: 3, reported_switches: 2 },
+          model_behavior: {
+            reason: scenario === "markers" ? "panel_changed" : null,
+            status: explicit
+              ? "difference_observed"
+              : scenario === "no_difference"
+                ? "no_detected_difference"
+                : "insufficient",
+            prior_start: "2026-11-23T00:00:00Z",
+            recent_start: "2026-11-30T00:00:00Z",
+            week_end: "2026-12-07T00:00:00Z",
+            prior_threads: 11,
+            recent_threads: 13,
+            tested_groups: scenario === "markers" ? 0 : 1,
+            flagged_groups: explicit ? 1 : 0,
+          },
+          thread_notifications: {
+            threads: 3,
+            enrolled_threads: 2,
+            not_enrolled_threads: 2,
+            conflicting_threads: 1,
+            source_field: "fixture.thread.enrolled",
+            experiment: "fixture-notification-name",
+          },
+          markers: {
+            audited_turns: 5,
+            present_turns: 2,
+            comparable_pairs: 1,
+            changes: 1,
+            items: [
+              { ...context, previous: "deafbeeffeed", value: "a".repeat(64) },
+            ],
+          },
+          limits: ["incomplete_parser_coverage", "absence_is_not_control"],
+        },
+      });
+    });
+    await study
+      .getByRole("button", { name: "Rollout evidence", exact: true })
+      .click();
+    await expect(
+      study.getByText("Insufficient evidence of a model rollout"),
+    ).toBeVisible();
+    const threads = study.locator(".rollout-notifications");
+    await expect(
+      study.getByText("Insufficient evidence for a weekly comparison"),
+    ).toBeVisible();
+    await expect(
+      study.getByText(/Samples for a previously tested week changed/),
+    ).toBeVisible();
+    await expect(threads.getByRole("heading")).toHaveText(
+      "Daybreak thread notifications",
+    );
+    await expect(
+      threads.getByText("Threads with both values").locator("+dd"),
+    ).toHaveText("1");
+    await expect(threads).toContainText("fixture.thread.enrolled");
+    const markerTable = study.getByRole("table", {
+      name: "Compatibility marker changes",
+    });
+    await expect(markerTable).toContainText("deafbeeffeed");
+    await expect(study).not.toContainText("a".repeat(64));
+    await expect(
+      study.getByText("Turns with a suspected behavioral change"),
+    ).toContainText("3");
+    expect(rolloutRequests).toBe(2);
+    scenario = "explicit";
+    await study.getByRole("button", { name: "Refresh evidence" }).click();
+    await expect(
+      study.getByText("Explicit assignment change recorded"),
+    ).toBeVisible();
+    await expect(
+      study.getByText("Insufficient evidence of a model rollout"),
+    ).toBeVisible();
+    const explicitTimeline = study.getByRole("table", {
+      name: "Explicit evidence timeline",
+    });
+    await expect(
+      study.getByText(
+        "Behavior distributions differed under the same configuration",
+      ),
+    ).toBeVisible();
+    await expect(
+      study.getByText("Distinct threads in the earlier window").locator("+dd"),
+    ).toHaveText("11");
+    await expect(
+      study.getByText("Distinct threads in the later window").locator("+dd"),
+    ).toHaveText("13");
+    await expect(study.locator(".weekly-behavior")).toContainText(
+      "Dec 7, 2026",
+    );
+    await expect(explicitTimeline).toContainText("Assignment changed");
+    await expect(explicitTimeline).toContainText("Assignment observed");
+    await expect(explicitTimeline).toContainText("Explicit rollout event");
+    await expect(explicitTimeline).toContainText("false");
+    expect(rolloutRequests).toBe(3);
+    await page.getByLabel("Language").selectOption("zh-CN");
+    const zhStudy = page.getByRole("region", {
+      name: "Codex 模型观测",
+      exact: true,
+    });
+    await expect(
+      zhStudy.getByRole("table", { name: "按时间查看显式证据" }),
+    ).toContainText("fixture-product-feature");
+    await zhStudy.getByText("证据范围与限制").click();
+    await expect(
+      zhStudy.getByText("缺少分配记录无法证明属于对照组。"),
+    ).toBeVisible();
+    expect(rolloutRequests).toBe(3);
+    await expect
+      .poll(() =>
+        page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+      )
+      .toBeLessThanOrEqual(0);
+    await page.setViewportSize({ width: 1280, height: 850 });
+    await zhStudy
+      .locator(".rollout-panel")
+      .screenshot({ path: info.outputPath("codex-rollouts-zh.png") });
+    scenario = "no_difference";
+    await zhStudy.getByRole("button", { name: "刷新线索" }).click();
+    await expect(zhStudy.getByText("未检出同配置行为分布变化")).toBeVisible();
+    await expect(zhStudy.getByText("模型灰测证据不足")).toBeVisible();
+    scenario = "unavailable";
+    await zhStudy.getByRole("button", { name: "刷新线索" }).click();
+    await expect(zhStudy.getByRole("alert")).toContainText("未能刷新");
+    scenario = "paused";
+    await zhStudy.getByRole("button", { name: "刷新线索" }).click();
+    await expect(zhStudy.getByText("Codex 灰测线索检测已暂停。")).toBeVisible();
+    await expect(zhStudy.locator(".rollout-verdict")).toHaveCount(0);
+    await expect(zhStudy.locator(".rollout-panel table")).toHaveCount(0);
+    await expect(zhStudy.locator(".rollout-panel dd")).toHaveCount(0);
+    await page.getByRole("button", { name: "数据与设置", exact: true }).click();
+    await expect(page.getByLabel("检测 Codex 灰测线索")).toBeChecked();
+    await page.getByLabel("检测 Codex 灰测线索").click();
+    await expect(page.getByLabel("检测 Codex 灰测线索")).not.toBeChecked();
+    await page.getByRole("button", { name: "实时观测", exact: true }).click();
+    const beforePausedView = rolloutRequests;
+    await zhStudy
+      .getByRole("button", { name: "灰测线索", exact: true })
+      .click();
+    await expect(zhStudy.getByText("Codex 灰测线索检测已暂停。")).toBeVisible();
+    expect(rolloutRequests).toBe(beforePausedView);
     expect(errors).toEqual([]);
   } finally {
     if (child.exitCode === null) {

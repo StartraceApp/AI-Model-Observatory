@@ -295,6 +295,12 @@ def create_app(store=None, port=None):
 
         return inventory(store)
 
+    @app.get("/api/codex-rollouts")
+    def codex_rollouts():
+        from .rollout_monitor import report_path
+
+        return report_path(store.path)
+
     @app.get("/api/codex-study")
     def codex_study():
         from .codex_study import study
@@ -453,6 +459,9 @@ def create_app(store=None, port=None):
             ).fetchone()
             if row:
                 db.execute("DELETE FROM replies WHERE id=?", (rid,))
+                from .rollout_monitor import remove_orphans
+
+                remove_orphans(db)
                 db.execute("DELETE FROM profiles WHERE id=?", (row[1],))
                 db.execute("DELETE FROM baselines WHERE profile=?", (row[1],))
                 refresh_thread(db, row[0])
@@ -463,7 +472,15 @@ def create_app(store=None, port=None):
         if confirm != "CLEAR":
             raise HTTPException(409)
         with store.db(True) as db:
-            for table in ("replies", "profiles", "baselines", "diagnostics", "cursors"):
+            for table in (
+                "replies",
+                "profiles",
+                "baselines",
+                "diagnostics",
+                "cursors",
+                "rollout_notifications",
+                "rollout_behavior_weeks",
+            ):
                 db.execute("DELETE FROM " + table)
         with store.db() as db:
             db.execute("PRAGMA wal_checkpoint(TRUNCATE)")

@@ -557,6 +557,7 @@ function Details({
   );
 }
 const loadCodexStudy = () => api("codex-study");
+const loadCodexRollouts = () => api("codex-rollouts");
 function Diagnostics({
   data,
   reload,
@@ -795,6 +796,7 @@ function App() {
   const settingsNames: Dict = {
     capture_enabled: t("接收观测事件"),
     codex_enabled: t("允许 Codex 只读采集"),
+    rollouts_enabled: t("检测 Codex 灰测线索"),
     features_enabled: t("提取行为特征"),
     inference_enabled: t("运行本地分类器"),
     drift_enabled: t("检测分布漂移"),
@@ -960,6 +962,8 @@ function App() {
         {page === 0 && (
           <CodexStudy
             load={loadCodexStudy}
+            loadRollouts={loadCodexRollouts}
+            rolloutsEnabled={data.settings.rollouts_enabled !== false}
             revision={data}
             diagnose={() => {
               setDiagnosticClient("codex");

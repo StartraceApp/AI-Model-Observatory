@@ -8,6 +8,103 @@ import {
 
 // Chinese interface copy is the source key. Keep model IDs, prompts and evidence outside this catalog.
 const english = {
+  灰测线索: "Rollout evidence",
+  "检测 Codex 灰测线索": "Detect Codex rollout evidence",
+  "Codex 灰测线索检测已暂停。": "Codex rollout detection is paused.",
+  刷新线索: "Refresh evidence",
+  "实验分配只对应日志中命名的产品功能。压缩兼容标识、行为变化和响应速度都不能单独证明账号进入模型灰测或后端已切换。":
+    "An assignment applies only to the product feature named in the log. Compaction markers, behavior changes and response speed alone cannot establish model rollout enrollment or a backend switch.",
+  "正在读取灰测线索…": "Loading rollout evidence…",
+  "未能刷新灰测线索，已有快照可能过期。":
+    "Could not refresh rollout evidence. The previous snapshot may be stale.",
+  已记录显式分配变更: "Explicit assignment change recorded",
+  已记录显式实验线索: "Explicit experiment evidence recorded",
+  模型灰测证据不足: "Insufficient evidence of a model rollout",
+  "无法从这些记录判定账号是否参与底层模型灰测。":
+    "These records cannot determine whether this account participates in a rollout of the underlying model.",
+  轮次中的产品实验: "Product experiments in observed turns",
+  同配置跨周行为对照: "Behavior across weeks under the same configuration",
+  观测到同配置行为分布变化:
+    "Behavior distributions differed under the same configuration",
+  未检出同配置行为分布变化:
+    "No behavior distribution difference detected under the same configuration",
+  跨周对照证据不足: "Insufficient evidence for a weekly comparison",
+  "采集期间数据有更新，请刷新后再看本周结果。":
+    "Records changed during collection. Refresh to see this week’s results.",
+  "已检验周的样本发生变动。本周不再计算新的检验结论。":
+    "Samples for a previously tested week changed. No new conclusion is computed for that week.",
+  "线程数包含各窗口的可用样本，每个线程至多贡献一次。组数只计满足样本量和检验预算的匹配组。差异值得进一步核对，未检出差异也不能排除灰测。":
+    "Thread counts include available samples, with each thread contributing at most once. Tested groups meet both sample size and testing budget requirements. A difference warrants further investigation. Finding no difference does not rule out a rollout.",
+  "窗口采用 UTC 周一零点作为边界，包含起点，不含终点。":
+    "Windows use Monday 00:00 UTC boundaries. Each start is inclusive and each end is exclusive.",
+  前一窗口独立线程: "Distinct threads in the earlier window",
+  后一窗口独立线程: "Distinct threads in the later window",
+  满足可比条件的组: "Comparable groups tested",
+  检出差异的组: "Groups with a detected difference",
+  "Daybreak 线程通知": "Daybreak thread notifications",
+  "操作者提供的通知仅描述 Daybreak 功能登记，按主线程汇总。线程证据不增加显式轮次数，也不能用于判定模型灰测。":
+    "Operator-supplied notifications describe Daybreak feature enrollment only and are grouped by main thread. They do not add to turns with explicit evidence or establish enrollment in a model rollout.",
+  有通知的线程: "Threads with notifications",
+  出现已登记值: "Threads observed enrolled",
+  出现未登记值: "Threads observed not enrolled",
+  两种值均出现: "Threads with both values",
+  "同一线程可出现在两个登记计数中。缺少时间证据时无法判定状态转换。":
+    "A thread can occur in both enrollment counts. Without timing evidence, a transition cannot be inferred.",
+  "没有符合范围的完整轮次。": "No eligible completed turns were found.",
+  "现有轮次缺少可审核的字段记录。":
+    "The available turns lack experiment-field coverage.",
+  "已检查范围内未发现显式线索，仍可能存在不可见的分配。":
+    "The parser found no explicit evidence in the inspected turns. Unreported assignments remain possible.",
+  "这里记录客户端可见的值和事件，无法判定服务端实验的影响范围。":
+    "These are client-visible values and events. They do not establish the scope or impact of a server-side experiment.",
+  完整轮次: "Completed turns",
+  "已检查 / 符合范围": "Parser-inspected / eligible",
+  有显式线索的轮次: "Turns with explicit evidence",
+  分配变更次数: "Assignment changes",
+  可检查范围起点: "Earliest parser coverage",
+  最早显式线索: "Earliest explicit evidence",
+  按时间查看显式证据: "Explicit evidence timeline",
+  "按最近观测优先排列，最多展示 200 条。仅在同会话、版本、配置和强度可比且时间有严格先后时记录分配变更。":
+    "Up to 200 observations, newest first. A change requires strictly ordered timestamps in the same chat with comparable client version, configuration and effort.",
+  分配值发生变化: "Assignment changed",
+  观测到分配值: "Assignment observed",
+  明确的发布事件: "Explicit rollout event",
+  线索类型: "Evidence type",
+  实验标识: "Experiment ID",
+  上下文压缩兼容配置标识: "Context compaction compatibility marker",
+  "比较同一会话内相邻可比轮次的 model_info.comp_hash。仅展示本机可比的 12 位摘要。此标识反映上下文压缩配置的兼容性，无法据此推断实验分组或模型身份。":
+    "Compares model_info.comp_hash for comparable adjacent turns in the same chat. The 12-character digests are comparable only on this installation. The marker describes context compaction compatibility and cannot establish an experiment assignment or model identity.",
+  已检查兼容标识的轮次: "Turns inspected for the marker",
+  带兼容标识的轮次: "Turns with the marker",
+  可比相邻轮次对: "Comparable adjacent pairs",
+  兼容标识变化次数: "Marker changes",
+  兼容标识变化明细: "Compatibility marker changes",
+  先前摘要: "Previous digest",
+  当前摘要: "Current digest",
+  "没有可比较的相邻轮次，兼容标识变化未知。":
+    "No comparable adjacent turns. Marker changes are unknown.",
+  "当前快照没有兼容标识变化明细。":
+    "No compatibility marker changes in this snapshot.",
+  先前值: "Previous value",
+  观测值: "Observed value",
+  来源字段: "Source field",
+  辅助观察: "Supporting observations",
+  疑似行为变化轮次: "Turns with a suspected behavioral change",
+  报告标识切换轮次: "Turns with a reported ID change",
+  "这些计数覆盖同一完整轮次范围，可与实验字段互不重叠，不计入显式分配变更。":
+    "These counts cover the same completed turns. They can occur independently of experiment fields and do not count as explicit assignment changes.",
+  证据范围与限制: "Scope and limitations",
+  "仅观察客户端可见字段。": "Only client-visible fields are observed.",
+  "缺少分配记录无法证明属于对照组。":
+    "A missing assignment does not establish control-group membership.",
+  "行为异常无法确认实验分配。":
+    "A behavioral anomaly does not confirm an experiment assignment.",
+  "部分轮次未由支持实验字段的解析器检查。":
+    "Some turns were not inspected by a parser that supports experiment fields.",
+  "部分记录缺少可比较的上下文。": "Some records lack comparable context.",
+  "部分记录无法确定先后顺序。":
+    "Some observations cannot be ordered unambiguously.",
+  "当前列表仅显示部分证据。": "Only part of the evidence list is shown.",
   "暂无完整的 Codex 任务记录。授权导入或开启只读采集后，按配置比较。":
     "No completed Codex tasks yet. Import authorized sessions or enable read-only collection to compare configurations.",
   "仅比较去重后的完整任务。日志中的测试计数来自日常工作，任务难度和工具权限可能不同。":

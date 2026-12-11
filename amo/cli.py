@@ -178,6 +178,7 @@ def main():
         "audit",
         "catalog",
         "codex-study",
+        "codex-rollouts",
         "codex-history",
         "codex-test",
     ):
@@ -191,6 +192,7 @@ def main():
             "audit": "amo.field_audit",
             "catalog": "amo.catalog",
             "codex-study": "amo.codex_study",
+            "codex-rollouts": "amo.rollout_monitor",
             "codex-history": "amo.codex_history",
             "codex-test": "amo.codex_test",
         }[cmd]
@@ -203,7 +205,7 @@ def main():
         )
     parser = argparse.ArgumentParser(
         prog="amo",
-        epilog="另有 codex-study / codex-history / codex-test / train / evaluate / test / diagnostics / drift / audit / catalog 子命令",
+        epilog="另有 codex-study / codex-rollouts / codex-history / codex-test / train / evaluate / test / diagnostics / drift / audit / catalog 子命令",
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
     for name in (

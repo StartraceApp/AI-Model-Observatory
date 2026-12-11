@@ -6,7 +6,9 @@ import re
 import time
 from pathlib import Path
 
+from .codex_context import tool_policy_tag
 from .engine import ingest
+from .rollout_fields import METADATA_FIELDS
 from .schema import Event, safe_name
 from .storage import dump, now
 
@@ -18,7 +20,7 @@ COUNTS = (
     "total_tokens",
 )
 MAX_LINE = 16 * 1024 * 1024
-PARSER_VERSION = 3
+PARSER_VERSION = 4
 
 
 def session_root():
@@ -55,6 +57,9 @@ class Reader:
         self.turn = None
         self.calls = {}
         self.ignored = 0
+        self.main_session = False
+        self.rollout_enabled = True
+        self.provider = None
 
     def begin(self, tid, stamp, offset):
         self.begin_offset = offset
@@ -75,6 +80,9 @@ class Reader:
         }
         self.calls = {}
         self.test_calls = set()
+        self.saw_context = False
+        if self.main_session and self.rollout_enabled:
+            self.turn["metadata"]["rollout_audited"] = True
         self.deltas = set()
         self.completed_items = set()
         self.scored = set()
@@ -201,12 +209,40 @@ class Reader:
         return int(result["accepted"])
 
     def consume(self, o, start, end):
+        # A framed notification observed inside a turn is evidence about the
+        # thread. Never search a model response, tool result or arbitrary payload.
+        if o.get("method") == "thread/started" and "type" not in o:
+            from .rollout_fields import notification_signal
+
+            params = o.get("params")
+            signal = notification_signal(o)
+            if self.turn and self.turn["metadata"].get("rollout_audited") and signal:
+                tid = params["thread"].get("id")
+                if isinstance(tid, str) and self.store.key(tid) == self.thread:
+                    seen = self.turn["metadata"].setdefault("rollout_signals", [])
+                    if signal not in seen and len(seen) < 16:
+                        seen.append(signal)
+                        self.dirty = True
+            return 0
         p = o.get("payload")
         outer = o.get("type")
         stamp = o.get("timestamp")
         if not isinstance(p, dict) or not isinstance(stamp, str):
             return 0
         if outer == "session_meta":
+            from .codex_history import classification
+
+            self.main_session = classification(p) == "main"
+            provider = p.get("model_provider")
+            self.provider = (
+                self.store.key("codex.provider", provider)
+                if (
+                    self.rollout_enabled
+                    and isinstance(provider, str)
+                    and safe_name(provider)
+                )
+                else None
+            )
             if p.get("id"):
                 self.thread = self.store.key(p["id"])
             self.version = safe_name(p.get("cli_version"))
@@ -236,6 +272,28 @@ class Reader:
         meta = t["metadata"]
         self.last_stamp = stamp
         if kind == "turn_context":
+            if outer == "turn_context" and meta.get("rollout_audited"):
+                raw = p.get("comp_hash")
+                # Opaque identifiers may change shape. Only store a keyed digest.
+                tag = (
+                    self.store.key("codex.comp_hash", raw)
+                    if isinstance(raw, str) and re.fullmatch(r"[!-~]{1,128}", raw)
+                    else None
+                )
+                if self.saw_context and tag != meta.get("compaction_config_tag"):
+                    meta["compaction_config_mixed"] = True
+                policy = tool_policy_tag(self.store, self.provider, p)
+                if self.saw_context and policy != meta.get("rollout_tool_context"):
+                    meta["rollout_tool_context_mixed"] = True
+                if policy:
+                    meta["rollout_tool_context"] = policy
+                else:
+                    meta.pop("rollout_tool_context", None)
+                self.saw_context = True
+                if tag:
+                    meta["compaction_config_tag"] = tag
+                else:
+                    meta.pop("compaction_config_tag", None)
             if meta.get("configured_model") and (
                 meta["configured_model"],
                 meta.get("reasoning_effort"),
@@ -378,6 +436,16 @@ class Reader:
             flags = self.store.settings(db)
             if not flags["codex_enabled"] or not flags["capture_enabled"]:
                 return 0
+            self.rollout_enabled = flags["rollouts_enabled"]
+            if (
+                self.turn
+                and not self.rollout_enabled
+                and self.turn["metadata"].get("rollout_audited")
+            ):
+                for key in METADATA_FIELDS:
+                    self.turn["metadata"].pop(key, None)
+                self.turn["metadata"]["rollout_audited"] = False
+                self.dirty = True
             row = db.execute(
                 "SELECT state FROM cursors WHERE id=?", (self.key,)
             ).fetchone()
@@ -399,6 +467,8 @@ class Reader:
             self.scan_offset = state.get("offset", 0)
             self.thread = state.get("thread", self.store.key(self.path.name))
             self.version = state.get("version")
+            self.main_session = state.get("main_session") is True
+            self.provider = state.get("provider")
         initial = self.scan_offset
         count = 0
         with self.path.open("rb") as f:
@@ -430,6 +500,8 @@ class Reader:
                 "offset": self.begin_offset if self.turn else self.scan_offset,
                 "thread": self.thread,
                 "version": self.version,
+                "main_session": self.main_session,
+                "provider": self.provider,
                 "updated": now(),
             }
             with self.store.db(True) as db:
