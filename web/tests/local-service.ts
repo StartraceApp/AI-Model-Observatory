@@ -1,0 +1,75 @@
+import { expect, type APIRequestContext } from "@playwright/test";
+import { execFileSync, spawn } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { resolve, join } from "node:path";
+import { createServer } from "node:net";
+import { once } from "node:events";
+
+export async function startLocalService(request: APIRequestContext) {
+  const socket = createServer().listen(0, "127.0.0.1");
+  await once(socket, "listening");
+  const address = socket.address();
+  if (!address || typeof address === "string")
+    throw Error("Missing loopback port");
+  const closed = once(socket, "close");
+  socket.close();
+  await closed;
+  const home = mkdtempSync(join(tmpdir(), "amo-view-"));
+  const codex = join(home, "test-codex");
+  mkdirSync(join(codex, "sessions"), { recursive: true });
+  mkdirSync(join(codex, "archived_sessions"));
+  const url = "http://127.0.0.1:" + address.port;
+  const env = {
+    ...process.env,
+    AMO_HOME: home,
+    CODEX_HOME: codex,
+    AMO_PORT: String(address.port),
+    PYTHONUTF8: "1",
+  };
+  const python =
+    process.env.AMO_PYTHON || resolve("../.venv/Scripts/python.exe");
+  const run = (...args: string[]) =>
+    execFileSync(python, ["-m", "amo", ...args], {
+      env,
+      encoding: "utf8",
+    }).trim();
+  const child = spawn(python, ["-m", "amo", "serve"], {
+    env,
+    stdio: "ignore",
+    windowsHide: true,
+  });
+  async function stop() {
+    if (child.exitCode === null) {
+      const exit = once(child, "exit");
+      try {
+        run("stop");
+      } catch {
+        child.kill();
+      }
+      const timeout = setTimeout(() => child.kill(), 4000);
+      try {
+        await exit;
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+    rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+  }
+  try {
+    await expect
+      .poll(
+        () =>
+          request
+            .get(url + "/api/health")
+            .then((r) => r.status())
+            .catch(() => 0),
+        { timeout: 12000 },
+      )
+      .toBe(200);
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+  return { url, env, python, run, stop };
+}

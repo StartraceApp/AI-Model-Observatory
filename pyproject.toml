@@ -28,5 +28,5 @@ build-backend = "setuptools.build_meta"
 include = ["amo*"]
 
 [tool.setuptools.package-data]
-amo = ["migrations/*.sql"]
+amo = ["migrations/*.sql", "windows_toast.ps1"]
 

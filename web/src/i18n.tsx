@@ -6,8 +6,10 @@ import {
   type ReactNode,
 } from "react";
 
+import { monitorCopy } from "./monitor-copy";
 // Chinese interface copy is the source key. Keep model IDs, prompts and evidence outside this catalog.
 const english = {
+  ...monitorCopy,
   灰测线索: "Rollout evidence",
   "检测 Codex 灰测线索": "Detect Codex rollout evidence",
   "Codex 灰测线索检测已暂停。": "Codex rollout detection is paused.",

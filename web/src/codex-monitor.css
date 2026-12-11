@@ -1,0 +1,133 @@
+.codex-study .codex-monitor {
+  margin: 16px 0;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  scroll-margin-top: 15px;
+  min-width: 0;
+}
+.codex-monitor:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.monitor-heading,
+.monitor-heading > div,
+.monitor-alert {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+.monitor-heading,
+.monitor-alert {
+  justify-content: space-between;
+}
+.monitor-heading h3 {
+  margin: 0;
+}
+.monitor-state {
+  font-size: 13px;
+  padding: 2px 9px;
+  background: var(--bg);
+  border-radius: 12px;
+  color: var(--muted);
+}
+.monitor-state.ready {
+  color: var(--accent);
+  background: var(--soft);
+}
+.monitor-state.warn {
+  color: var(--ink);
+  border: 1px solid #b47d30;
+}
+.codex-monitor .monitor-summary {
+  display: grid;
+  grid-template-columns: minmax(170px, 1.4fr) repeat(3, minmax(0, 1fr));
+  gap: 9px;
+  margin: 12px 0;
+}
+.monitor-summary dt,
+.monitor-alert small,
+.monitor-alert time {
+  color: var(--muted);
+  font-size: 13px;
+}
+.monitor-summary dd {
+  margin: 3px 0 0;
+  text-align: left;
+  font-weight: 600;
+}
+.codex-monitor dl:not(.monitor-summary) {
+  grid-template-columns: minmax(100px, auto) minmax(0, 1fr);
+  max-width: 620px;
+}
+.codex-monitor dl:not(.monitor-summary) dd {
+  margin: 0;
+  text-align: left;
+}
+.codex-monitor .monitor-settings {
+  padding: 4px 0;
+}
+.monitor-alerts {
+  padding-top: 6px;
+}
+.monitor-alerts h4 {
+  margin: 3px 0;
+  font-size: inherit;
+  font-weight: 600;
+}
+.monitor-disclosure {
+  padding: 3px 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-weight: 600;
+}
+.monitor-disclosure::before,
+.monitor-alert::after {
+  content: "▸";
+  display: inline-block;
+  margin-right: 6px;
+}
+.monitor-disclosure[aria-expanded="true"]::before,
+.monitor-alert[aria-expanded="true"]::after {
+  content: "▾";
+}
+.monitor-alert {
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  border-top: 1px solid var(--line);
+  padding: 9px 0;
+  text-align: left;
+}
+.monitor-alert > span {
+  flex: 1;
+  min-width: 140px;
+}
+.monitor-alert small {
+  display: block;
+}
+.monitor-alert::after {
+  color: var(--muted);
+  margin: 0;
+}
+.monitor-evidence {
+  padding: 6px 12px 12px;
+  border-left: 2px solid var(--accent);
+  background: var(--bg);
+  margin-bottom: 8px;
+}
+.monitor-evidence p {
+  margin-top: 0;
+}
+@media (max-width: 720px) {
+  .codex-monitor .monitor-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .monitor-summary > div:first-child {
+    grid-column: 1/-1;
+  }
+  .codex-study .codex-monitor {
+    padding: 12px;
+  }
+}

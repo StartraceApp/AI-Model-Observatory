@@ -254,7 +254,7 @@ def monitor(store, db, r):
     return result.get("quarantine", False)
 
 
-def ingest(store: Store, event: Event, *, private_only=False):
+def ingest(store: Store, event: Event, *, private_only=False, background_epoch=None):
     stamp = event.observed_at.astimezone(UTC).isoformat()
     thread = store.key(event.client, event.source, event.conversation_id)
     message = store.key(thread, event.message_id)
@@ -284,6 +284,22 @@ def ingest(store: Store, event: Event, *, private_only=False):
             prefix_features[str(size)] = part
     with store.db(True) as db:
         settings = store.settings(db)
+        if background_epoch is not None:
+            from .monitor_capture import epoch_from
+
+            if (
+                event.client != "codex"
+                or event.source != "live"
+                or not private_only
+                or not settings["monitor_enabled"]
+                or not settings["features_enabled"]
+                or epoch_from(db) != background_epoch
+            ):
+                raise PermissionError("后台采集已暂停")
+            if db.execute(
+                "SELECT 1 FROM cursors WHERE id=?", ("bg:deleted:" + message,)
+            ).fetchone():
+                return {"accepted": False, "record": {}}
         if private_only and (settings["save_raw"] or settings["store_vectors"]):
             raise PermissionError("请先关闭原文和向量保存")
         if (
@@ -304,6 +320,12 @@ def ingest(store: Store, event: Event, *, private_only=False):
         if previous and (duplicate or event.sequence <= previous["sequence"]):
             return {"accepted": False, "record": old}
         incoming = event.metadata.model_dump(exclude_none=True)
+        if background_epoch is not None:
+            # Internal provenance. The public Event schema does not accept this key.
+            incoming["background_main"] = True
+        elif old.get("metadata", {}).get("background_main"):
+            # Only the authenticated local collector may revise one of its observations.
+            return {"accepted": False, "record": old}
         reparsed = event.client == "codex" and incoming.get(
             "parser_version", 0
         ) > old.get("metadata", {}).get("parser_version", 0)
@@ -628,6 +650,11 @@ def purge(store):
                 "DELETE FROM profiles WHERE version=0 AND id NOT IN (SELECT DISTINCT profile FROM replies)"
             )
             db.execute("DELETE FROM diagnostics WHERE created<?", (cutoff,))
+            db.execute("DELETE FROM monitor_week_checks WHERE week_end<?", (cutoff,))
+            db.execute(
+                "DELETE FROM cursors WHERE id LIKE 'bg:%' AND json_extract(state,'$.updated')<?",
+                (cutoff,),
+            )
             db.execute(
                 "DELETE FROM rollout_notifications WHERE imported_at<?", (cutoff,)
             )

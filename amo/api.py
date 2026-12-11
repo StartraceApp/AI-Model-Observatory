@@ -98,12 +98,22 @@ def create_app(store=None, port=None):
 
     @asynccontextmanager
     async def lifespan(app):
+        from .background import BackgroundMonitor
+
         purge(store)
         task = asyncio.create_task(maintain())
-        yield
-        task.cancel()
-        with suppress(asyncio.CancelledError):
-            await task
+        worker = BackgroundMonitor(store)
+        finished = asyncio.Event()
+        scanner = asyncio.create_task(worker.run(finished))
+        try:
+            yield
+        finally:
+            worker.stop.set()
+            finished.set()
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+            await scanner
 
     app = FastAPI(
         title="AMO", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan
@@ -295,6 +305,12 @@ def create_app(store=None, port=None):
 
         return inventory(store)
 
+    @app.get("/api/codex-monitor")
+    def codex_monitor():
+        from .background import status
+
+        return status(store)
+
     @app.get("/api/codex-rollouts")
     def codex_rollouts():
         from .rollout_monitor import report_path
@@ -455,9 +471,21 @@ def create_app(store=None, port=None):
     def delete(rid: str):
         with store.db(True) as db:
             row = db.execute(
-                "SELECT conversation_id,profile FROM replies WHERE id=?", (rid,)
+                """SELECT conversation_id,profile,json_extract(record,'$.training_message'),
+                   client,source FROM replies WHERE id=?""",
+                (rid,),
             ).fetchone()
             if row:
+                if (
+                    row[3] == "codex"
+                    and row[4] in ("live", "import")
+                    and row[2]
+                    and store.settings(db)["monitor_enabled"]
+                ):
+                    db.execute(
+                        "INSERT OR REPLACE INTO cursors VALUES (?,?)",
+                        ("bg:deleted:" + row[2], dump({"updated": now()})),
+                    )
                 db.execute("DELETE FROM replies WHERE id=?", (rid,))
                 from .rollout_monitor import remove_orphans
 
@@ -469,6 +497,8 @@ def create_app(store=None, port=None):
 
     @app.delete("/api/data")
     def clear(confirm: str):
+        from .background import reset_epoch
+
         if confirm != "CLEAR":
             raise HTTPException(409)
         with store.db(True) as db:
@@ -480,14 +510,19 @@ def create_app(store=None, port=None):
                 "cursors",
                 "rollout_notifications",
                 "rollout_behavior_weeks",
+                "monitor_week_checks",
             ):
                 db.execute("DELETE FROM " + table)
+            if store.settings(db)["monitor_enabled"]:
+                reset_epoch(db)
         with store.db() as db:
             db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         return {"cleared": True}
 
     @app.post("/api/settings")
     def settings(body: dict):
+        from .background import configure
+
         with store.db(True) as db:
             for k, v in body.items():
                 if (
@@ -497,7 +532,7 @@ def create_app(store=None, port=None):
                     and not 0 <= v <= 36500
                 ):
                     raise HTTPException(422, "设置无效")
-                db.execute("INSERT OR REPLACE INTO settings VALUES (?,?)", (k, dump(v)))
+            configure(db, body)
         purge(store)
         return {"ok": True}
 

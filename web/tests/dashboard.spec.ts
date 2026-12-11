@@ -1,36 +1,12 @@
 import { test, expect } from "@playwright/test";
-import { execFileSync, spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { resolve, join } from "node:path";
-import { createServer } from "node:net";
-import { once } from "node:events";
+import { execFileSync } from "node:child_process";
+import { startLocalService } from "./local-service";
 
 test("paired dashboard, real SQLite, live updates, review, settings, small viewport", async ({
   page,
   request,
 }, info) => {
-  const home = mkdtempSync(join(tmpdir(), "amo-view-"));
-  const sock = createServer().listen(0, "127.0.0.1");
-  await once(sock, "listening");
-  const addr = sock.address();
-  if (!addr || typeof addr === "string") throw Error("port");
-  const url = "http://127.0.0.1:" + addr.port;
-  sock.close();
-  const env = {
-    ...process.env,
-    AMO_HOME: home,
-    AMO_PORT: String(addr.port),
-    PYTHONUTF8: "1",
-  };
-  const python =
-    process.env.AMO_PYTHON || resolve("../.venv/Scripts/python.exe");
-  const run = (...args: string[]) =>
-    execFileSync(python, ["-m", "amo", ...args], {
-      env,
-      encoding: "utf8",
-    }).trim();
-  const child = spawn(python, ["-m", "amo", "serve"], { env, stdio: "ignore" });
+  const { url, env, python, run, stop } = await startLocalService(request);
   const errors: string[] = [];
   let rolloutRequests = 0;
   page.on("request", (r) => {
@@ -38,16 +14,6 @@ test("paired dashboard, real SQLite, live updates, review, settings, small viewp
   });
   page.on("pageerror", (e) => errors.push(e.message));
   try {
-    await expect
-      .poll(
-        async () =>
-          request
-            .get(url + "/api/health")
-            .then((r) => r.status())
-            .catch(() => 0),
-        { timeout: 12000 },
-      )
-      .toBe(200);
     await page.goto(url);
     await expect(page.getByLabel("语言")).toHaveValue("zh-CN");
     await page.getByLabel("语言").selectOption("en");
@@ -670,7 +636,9 @@ with Store().db(True) as db:
     await expect(zhStudy.getByText("模型灰测证据不足")).toBeVisible();
     scenario = "unavailable";
     await zhStudy.getByRole("button", { name: "刷新线索" }).click();
-    await expect(zhStudy.getByRole("alert")).toContainText("未能刷新");
+    await expect(
+      zhStudy.locator(".rollout-panel").getByRole("alert"),
+    ).toContainText("未能刷新");
     scenario = "paused";
     await zhStudy.getByRole("button", { name: "刷新线索" }).click();
     await expect(zhStudy.getByText("Codex 灰测线索检测已暂停。")).toBeVisible();
@@ -690,13 +658,6 @@ with Store().db(True) as db:
     expect(rolloutRequests).toBe(beforePausedView);
     expect(errors).toEqual([]);
   } finally {
-    if (child.exitCode === null) {
-      try {
-        run("stop");
-      } catch {
-        child.kill();
-      }
-    }
-    rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+    await stop();
   }
 });

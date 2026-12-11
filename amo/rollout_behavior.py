@@ -262,7 +262,7 @@ def _snapshot(db, start, middle, end, report):
     return groups
 
 
-def assemble_behavior(db, as_of=None):
+def assemble_behavior(db, as_of=None, *, selected=None):
     """Read a snapshot and compute provisional weekly statistics. Apply the durable lock before publishing."""
     end = _week_end(as_of)
     middle = end - timedelta(days=7)
@@ -292,19 +292,21 @@ def assemble_behavior(db, as_of=None):
         key for key, pair in groups.items() if min(map(len, pair)) >= MIN_THREADS
     ]
     eligible.sort(key=lambda key: (-min(map(len, groups[key])), key))
-    selected = eligible[:MAX_GROUPS]
+    selected_groups = eligible[:MAX_GROUPS]
     report["eligible_groups"] = len(eligible)
-    if not selected:
+    if not selected_groups:
         return report
-    alpha = WEEK_ALPHA / len(selected)
+    alpha = WEEK_ALPHA / len(selected_groups)
     panel = []
     flagged = 0
-    for key in selected:
+    for key in selected_groups:
         left, right = groups[key]
         n = min(len(left), len(right), MAX_THREADS)
         prior = sorted(left)[:n]
         recent = sorted(right)[:n]
         panel.append((key, prior, recent))
+        if selected is not None:
+            selected.append(([row[1] for row in prior], [row[1] for row in recent]))
         stat, p_value = _energy([r[2] for r in prior], [r[2] for r in recent])
         difference = p_value <= alpha
         flagged += int(difference)
@@ -346,7 +348,7 @@ def assemble_behavior(db, as_of=None):
         status="difference_observed" if flagged else "no_detected_difference",
         reason=None,
         flagged_groups=flagged,
-        tested_groups=len(selected),
+        tested_groups=len(selected_groups),
         panel_digest=_digest([METHOD, end.isoformat(), STRUCTURE, alpha, panel]),
     )
     return report

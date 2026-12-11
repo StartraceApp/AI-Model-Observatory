@@ -18,6 +18,7 @@ DEFAULTS = {
     "save_raw": False,
     "capture_enabled": True,
     "codex_enabled": True,
+    "monitor_enabled": False,
     "rollouts_enabled": True,
     "features_enabled": True,
     "inference_enabled": True,
@@ -61,9 +62,16 @@ class Store:
                 number = int(script.name.split("_")[0])
                 if number <= version:
                     continue
-                for stmt in script.read_text(encoding="utf-8").split(";"):
-                    if stmt.strip():
-                        db.execute(stmt)
+                statement = ""
+                for line in script.read_text(encoding="utf-8").splitlines(
+                    keepends=True
+                ):
+                    statement += line
+                    if sqlite3.complete_statement(statement):
+                        db.execute(statement)
+                        statement = ""
+                if statement.strip():
+                    raise ValueError(f"Incomplete AMO migration {number}")
                 db.execute(f"PRAGMA user_version={number}")
             db.execute(
                 "INSERT OR IGNORE INTO settings VALUES ('salt',?)",

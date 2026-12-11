@@ -456,12 +456,14 @@ function ScoreTable({ scores }: { scores: Score[] }) {
 }
 
 export function CodexStudy({
+  monitor,
   load,
   loadRollouts,
   rolloutsEnabled,
   revision,
   diagnose,
 }: {
+  monitor: React.ReactNode;
   load: () => Promise<Study>;
   loadRollouts: Parameters<typeof CodexRollouts>[0]["load"];
   rolloutsEnabled: boolean;
@@ -484,6 +486,7 @@ export function CodexStudy({
         </div>
         <button onClick={diagnose}>{t("打开 Codex 诊断 →")}</button>
       </div>
+      {monitor}
       {failed && view !== "rollouts" && (
         <p role="alert">
           {t("无法更新 Codex 汇总，已有数据可能过期。")}{" "}

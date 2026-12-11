@@ -8,6 +8,7 @@ import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Evaluation } from "./evaluation";
 import { CodexStudy } from "./codex-study";
+import { CodexMonitor, type MonitorReport } from "./codex-monitor";
 import { Trends, Capability } from "./plots";
 import "./style.css";
 
@@ -256,8 +257,14 @@ function Brand() {
   );
 }
 let token = localStorage.getItem("amo") || "";
-async function request(path: string, method = "GET", body?: unknown) {
+async function request(
+  path: string,
+  method = "GET",
+  body?: unknown,
+  signal?: AbortSignal,
+) {
   const response = await fetch("/api/" + path, {
+    signal,
     method,
     headers: {
       Authorization: "Bearer " + token,
@@ -558,6 +565,8 @@ function Details({
 }
 const loadCodexStudy = () => api("codex-study");
 const loadCodexRollouts = () => api("codex-rollouts");
+const loadCodexMonitor = async (signal: AbortSignal): Promise<MonitorReport> =>
+  (await request("codex-monitor", "GET", undefined, signal)).json();
 function Diagnostics({
   data,
   reload,
@@ -796,6 +805,7 @@ function App() {
   const settingsNames: Dict = {
     capture_enabled: t("接收观测事件"),
     codex_enabled: t("允许 Codex 只读采集"),
+    monitor_enabled: t("启用 Codex 后台监控"),
     rollouts_enabled: t("检测 Codex 灰测线索"),
     features_enabled: t("提取行为特征"),
     inference_enabled: t("运行本地分类器"),
@@ -816,6 +826,28 @@ function App() {
     [model, setModel] = useState("");
   const [dark, setDark] = useState(localStorage.getItem("theme") === "dark");
   const [diagnosticClient, setDiagnosticClient] = useState("chatgpt");
+  const [monitorOpenRequest, setMonitorOpenRequest] = useState(0);
+  useEffect(() => {
+    if (page !== 0 && location.hash === "#codex-monitor") {
+      history.replaceState(
+        history.state,
+        "",
+        location.pathname + location.search,
+      );
+      setMonitorOpenRequest(0);
+    }
+  }, [page]);
+  useEffect(() => {
+    function openMonitor() {
+      if (location.hash !== "#codex-monitor") return;
+      setPage(0);
+      setDetail(undefined);
+      setMonitorOpenRequest((n) => n + 1);
+    }
+    openMonitor();
+    window.addEventListener("hashchange", openMonitor);
+    return () => window.removeEventListener("hashchange", openMonitor);
+  }, []);
   const reload = () =>
     api("state?offset=" + offset)
       .then(setData)
@@ -961,6 +993,20 @@ function App() {
         {!detail && feedback}
         {page === 0 && (
           <CodexStudy
+            monitor={
+              <CodexMonitor
+                load={loadCodexMonitor}
+                openRequest={monitorOpenRequest}
+                key={JSON.stringify([
+                  data.settings.monitor_enabled,
+                  data.settings.capture_enabled,
+                  data.settings.codex_enabled,
+                  data.settings.save_raw,
+                  data.settings.store_vectors,
+                  data.settings.features_enabled,
+                ])}
+              />
+            }
             load={loadCodexStudy}
             loadRollouts={loadCodexRollouts}
             rolloutsEnabled={data.settings.rollouts_enabled !== false}

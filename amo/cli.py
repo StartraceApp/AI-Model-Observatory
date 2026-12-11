@@ -230,6 +230,10 @@ def main():
             p.add_argument("--confirm", action="store_true", required=True)
     p = sub.add_parser("codex-watch")
     p.add_argument("--root", type=Path)
+    p = sub.add_parser("monitor", help="持续观察本地 Codex 主会话")
+    p.add_argument(
+        "action", choices=("enable", "disable", "status"), default="status", nargs="?"
+    )
     for name in ("export", "training-data"):
         p = sub.add_parser(name)
         p.add_argument("path", type=Path)
@@ -241,6 +245,18 @@ def main():
     store = Store()
     if a.cmd == "serve":
         serve(store)
+    elif a.cmd == "monitor":
+        from .background import configure, status
+
+        if a.action != "status":
+            with store.db(True) as db:
+                configure(db, {"monitor_enabled": a.action == "enable"})
+            if a.action == "enable":
+                start(store)
+        result = status(store)
+        if result["enabled"] and not running():
+            result.update(state="degraded", running=False, reason="service_stopped")
+        print(json.dumps(result, ensure_ascii=False, indent=2))
     elif a.cmd == "check-web":
         from .web_check import run
 

@@ -1,0 +1,43 @@
+# Windows 登录后台启动与桌面提醒
+
+在 AMO 项目目录中执行，先用 `amo.cmd install` 安装依赖。以下命令面向当前 Windows 用户。
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows-autostart.ps1 -Action Status
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows-autostart.ps1 -Action Enable
+amo.cmd monitor enable
+```
+
+当前用户 Startup 下的 `AI Model Observatory.lnk` 以项目目录为工作目录，通过 `.venv\Scripts\pythonw.exe -m amo start` 在下次交互式登录时启动后台服务。服务读取本机监控开关。若使用自定义 `AMO_HOME` 或 `AMO_PORT`，登录用户的持久环境需包含相同值。Windows「启动应用」和组织策略也会影响实际登录启动。
+
+开始菜单 Programs 下的同名快捷方式含 AppUserModelID `AMO.ModelObservatory` 及占位 ToastActivatorCLSID。安装器还为当前应用创建专属的 `HKCU\Software\Classes\AppUserModelId\AMO.ModelObservatory`，保存 `AMOInstallRoot` 与 `DisplayName` 两个字符串。前者用于核对安装所有者，后者用于系统显示。Windows 用户的勿扰、横幅与通知偏好均按只读方式查询。`-ExecutionPolicy Bypass` 作用于当次 PowerShell 进程。[Microsoft 桌面通知身份说明](https://learn.microsoft.com/en-us/windows/win32/shell/enable-desktop-toast-with-appusermodelid) · [Windows Community Toolkit 的当前用户 AUMID 实现](https://github.com/CommunityToolkit/WindowsCommunityToolkit/blob/rel/7.1.0/Microsoft.Toolkit.Uwp.Notifications/Toasts/Compat/ToastNotificationManagerCompat.cs)
+
+普通安装状态返回 `Startup`、`Notifications`、`AUMID`。各项可为 `installed`、`absent` 或 `conflict`。重复启用保留匹配的快捷方式和登记信息，遇到其他所有者时停止。可用 `-Component Startup` 或 `-Component Notifications` 单独管理。传入 `-StagingDirectory` 和已存在的普通临时目录，可以在该目录下构造并检查两个快捷方式，登记表操作仅用于普通安装。
+
+## 告警与点击
+
+实际告警使用固定类别标题及一至两项结构化证据，例如达到周比较阈值的组数、序贯证据值与阈值、模型重路由次数或客户端报告的前后标识。打开证据使用当前本机端口，默认地址为 `http://127.0.0.1:18765/#codex-monitor`。按钮地址由本机配置生成，Dashboard 保留原有配对要求。
+
+|投递模式|用户可见行为|
+|---|---|
+|`windows_toast`|当 AMO 的 Windows 通知器返回 Enabled，使用系统 WinRT Toast。主体和「查看本机证据」按钮均可打开本机证据页。`delivered=true` 表示 Windows 已接受提交，同一条告警的重试使用相同的通知中心标签。实际横幅、通知中心与锁屏行为取决于 Windows 设置。|
+|`windows_desktop`|WinRT 读取此应用通知设置返回 `0x80070490` 时，使用 Windows Forms 非激活卡片。它位于主屏幕工作区右下角，显示约 6.5 秒，支持关闭和点击查看证据。只有操作系统确认窗体已经可见才回报投递成功。|
+|`dashboard`|本机证据保留在面板。状态中的错误码可说明偏好、会话或系统限制。|
+
+使用桌面卡片前，助手检查当前用户的 Toast 总开关、AMO 的 Enabled 与 ShowBanner、用户与机器的禁止通知策略，以及 WinRT 的 NotificationMode 和 Shell 的当前可接受提醒状态。每次实际投递都重新检查。系统勿扰、演示、全屏、用户离席、非交互会话或无法可靠查询勿扰时保留面板提醒。卡片使用 `WS_EX_NOACTIVATE` 并仅在用户点击按钮后打开浏览器。显式禁用的本机通知始终遵守用户偏好。[Windows 通知模式](https://learn.microsoft.com/en-us/uwp/api/windows.ui.notifications.toastnotificationmode) · [Shell 通知状态](https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-shqueryusernotificationstate) · [系统通知 XML](https://learn.microsoft.com/windows/apps/develop/notifications/app-notifications/app-notifications-schema)
+
+`not_registered` 表示缺少通知身份快捷方式，`registration_conflict` 表示它的身份与 AMO 不匹配。`notifications_disabled`、`quiet_mode`、`quiet_status_unavailable` 和 `desktop_session_unavailable` 分别对应禁用、静默环境、勿扰状态未知和没有可用的交互桌面。`windows_notification_error` 或 `notification_timeout` 表示调用出错或超时。状态探测最多缓存 30 秒。
+
+## 卸载与验证
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows-autostart.ps1 -Action Disable -Component Startup
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows-autostart.ps1 -Action Disable
+amo.cmd monitor disable
+```
+
+卸载通知组件时清除本安装拥有的开始菜单快捷方式及两个 AUMID 登记值，只有专属键已空时才删除该键。后台服务可用 AMO 的停止命令管理。通知、登录启动和业务监控开关可分别停用。
+
+Windows 11 build 26200 的实机检查确认两个快捷方式与 AUMID 正确登记，Shell 识别 AMO，通知服务正在运行。AMO 通知器设置读取仍返回 `0x80070490`（Element not found）。在当前允许提醒的交互会话中，生产 `delivery_status` 返回 `windows_desktop`、`available=true`，系统已成功构造隐藏的完整卡片。验证没有制造可见测试告警。
+
+运行 `python -m pytest -q tests/test_monitor_notify.py` 可复验隔离快捷方式、所有者冲突、WinRT 对象及隐藏卡片构造、安静模式跳过、结构化证据过滤和投递结果映射。实际投递成功需有后续真实告警。

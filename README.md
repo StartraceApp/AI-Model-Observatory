@@ -4,6 +4,8 @@
 
 在「Codex 模型观测 → 灰测线索」查看同配置跨周行为对照、客户端明确报告的产品实验分配，以及相邻轮次的上下文压缩兼容标识。命令行可运行 `amo.cmd codex-rollouts`。单账号的证据适用于本机可见范围。[使用说明](docs/codex-rollouts.md)
 
+「Codex 模型观测 → 后台监控」显示日常主会话积累的指纹、后台心跳和告警依据。开启后可以关闭面板，采集由 AMO 本地服务继续执行。`amo.cmd monitor status` 查看状态，`amo.cmd monitor disable` 暂停。[后台使用说明](docs/background-monitor.md) · [Windows 登录启动与提醒](docs/windows-monitor.md)
+
 本地观测 ChatGPT 和 Codex 的可见模型信息，提取回复特征，评估行为归因、能力和统计变化。默认采用 CPU，界面将用户选择、客户端配置、服务端报告、独立推断和诊断成绩分别呈现。
 
 **当前版本为可运行的研究预览。** Chrome 和 Edge 已通过受控端到端回放，Codex 已完成选定真会话导入。真实 ChatGPT 自动观测仍待适用授权。当前没有通过独立验证的 ChatGPT 或 Codex 闭源模型分类器。首次运行显示证据不足属于正常结果。
@@ -23,7 +25,7 @@
 - Stop.cmd 停止本机 Web 服务。Status.cmd 查看状态。Doctor.cmd 检查数据库、构建产物和设置。
 - Watch-Codex.cmd 独立运行只读观察器。按 Ctrl+C 停止。默认跟踪启动后新建及先前由同版观察器跟踪的会话。
 - Windows 数据目录为当前用户 LocalAppData 下的 AMO。可用 AMO_HOME 指定独立目录。Windows 与 WSL 应分别使用本地数据库。
-- 可选登录自启动由 scripts/windows-autostart.ps1 管理，参数为 Status、Enable 或 Disable。启用后只启动本地服务。
+- Windows 登录启动及本机提醒登记由 scripts/windows-autostart.ps1 管理，参数为 Status、Enable 或 Disable。登录后本地服务会按已保存的开关恢复后台监控。
 - WSL Ubuntu 见 [安装和实测说明](docs/wsl.md)。使用 bash amo.sh install 和 bash amo.sh start。Windows 与 WSL 同时运行时应分配不同端口。
 
 ## 连接数据
