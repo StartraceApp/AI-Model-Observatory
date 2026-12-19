@@ -4,8 +4,6 @@ import argparse
 import json
 import os
 import re
-import secrets
-import sqlite3
 import warnings
 from collections import Counter
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
@@ -14,9 +12,10 @@ from pathlib import Path
 
 from .codex import MAX_LINE, PARSER_VERSION, Reader, session_root
 from .engine import evidence, ingest
+from .monitor_policy import ReadOnlyIndex, classification
 from .rollout_fields import METADATA_FIELDS
 from .schema import Event
-from .storage import DEFAULTS, Store, dump, home
+from .storage import Store, dump, home
 
 
 def timestamp(value):
@@ -28,48 +27,6 @@ def timestamp(value):
     return dt.astimezone(UTC)
 
 
-def classification(meta):
-    if (
-        not isinstance(meta, dict)
-        or not isinstance(meta.get("id"), str)
-        or not meta["id"]
-    ):
-        return "unknown_source"
-    if any(
-        meta.get(k)
-        for k in (
-            "forked_from_id",
-            "forked_from",
-            "forked_from_thread_id",
-            "forkedFromId",
-        )
-    ):
-        return "fork"
-    source = meta.get("source")
-    if (
-        isinstance(source, dict)
-        and ("subagent" in source or "sub_agent" in source)
-        or source in ("subagent", "sub_agent")
-        or meta.get("thread_source") in ("subagent", "sub_agent")
-        or any(
-            meta.get(k)
-            for k in (
-                "parent_thread_id",
-                "parent_session_id",
-                "agent_nickname",
-                "agent_role",
-                "agent_path",
-            )
-        )
-    ):
-        return "subagent"
-    if source not in ("cli", "vscode") or (
-        "thread_source" in meta and meta["thread_source"] != "user"
-    ):
-        return "unknown_source"
-    return "main"
-
-
 def label(value):
     # Audit labels must be compact identifiers. Do not echo arbitrary strings or paths.
     return (
@@ -79,28 +36,12 @@ def label(value):
     )
 
 
-class Index:
+class Index(ReadOnlyIndex):
     """Read only the local deduplication keys and policy. Never initialize on preview."""
-
-    key = Store.key
 
     def __init__(self, stack, root, apply):
         self.writer = Store(root) if apply else None
-        self.db = None
-        self.settings = DEFAULTS.copy()
-        self.salt = secrets.token_bytes(32)
-        path = root / "amo.sqlite3"
-        if path.exists():
-            self.db = sqlite3.connect(
-                path.resolve().as_uri() + "?mode=ro", uri=True, timeout=15
-            )
-            stack.callback(self.db.close)
-            self.settings = Store.settings(self.db)
-            self.salt = json.loads(
-                self.db.execute(
-                    "SELECT value FROM settings WHERE name='salt'"
-                ).fetchone()[0]
-            ).encode()
+        super().__init__(stack, root)
         self.seen = set()
 
     def duplicate(self, event):

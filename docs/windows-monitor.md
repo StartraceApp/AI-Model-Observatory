@@ -21,7 +21,7 @@ amo.cmd monitor enable
 |投递模式|用户可见行为|
 |---|---|
 |`windows_toast`|当 AMO 的 Windows 通知器返回 Enabled，使用系统 WinRT Toast。主体和「查看本机证据」按钮均可打开本机证据页。`delivered=true` 表示 Windows 已接受提交，同一条告警的重试使用相同的通知中心标签。实际横幅、通知中心与锁屏行为取决于 Windows 设置。|
-|`windows_desktop`|WinRT 读取此应用通知设置返回 `0x80070490` 时，使用 Windows Forms 非激活卡片。它位于主屏幕工作区右下角，显示约 6.5 秒，支持关闭和点击查看证据。只有操作系统确认窗体已经可见才回报投递成功。|
+|`windows_desktop`|WinRT 首次读取此应用通知设置可能返回 `0x80070490`。仅在系统偏好和当前桌面状态允许时，实际投递会先尝试原生通知。提交失败才尝试约 6.5 秒的右下角非激活卡片。|
 |`dashboard`|本机证据保留在面板。状态中的错误码可说明偏好、会话或系统限制。|
 
 使用桌面卡片前，助手检查当前用户的 Toast 总开关、AMO 的 Enabled 与 ShowBanner、用户与机器的禁止通知策略，以及 WinRT 的 NotificationMode 和 Shell 的当前可接受提醒状态。每次实际投递都重新检查。系统勿扰、演示、全屏、用户离席、非交互会话或无法可靠查询勿扰时保留面板提醒。卡片使用 `WS_EX_NOACTIVATE` 并仅在用户点击按钮后打开浏览器。显式禁用的本机通知始终遵守用户偏好。[Windows 通知模式](https://learn.microsoft.com/en-us/uwp/api/windows.ui.notifications.toastnotificationmode) · [Shell 通知状态](https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-shqueryusernotificationstate) · [系统通知 XML](https://learn.microsoft.com/windows/apps/develop/notifications/app-notifications/app-notifications-schema)

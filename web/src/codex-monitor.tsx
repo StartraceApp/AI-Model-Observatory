@@ -69,24 +69,46 @@ const deliveryErrors: Record<string, Key> = {
   quiet_status_unavailable: "无法可靠读取本机勿扰状态，桌面卡片已暂停。",
   desktop_session_unavailable: "当前没有可显示卡片的交互式桌面。",
 };
-const alertKeys: Record<string, [Key, Key]> = {
-  difference_observed: [
-    "同配置跨周行为出现差异",
-    "行为差异可用于核对模型灰测假设，模型灰测证据仍不足。",
-  ],
-  suspected_routing_change: [
-    "持续文本特征提示路由变化",
-    "这是基于当前文本画像的路由推测。",
-  ],
-  reported_reroute: ["客户端报告重路由", "客户端记录了请求的路由变化。"],
-  reported_switch: ["客户端报告模型标识切换", "客户端记录的模型标识出现切换。"],
+export function dashboardOnly(delivery: MonitorReport["delivery"]) {
+  return (
+    delivery?.last_error === "not_registered" &&
+    !(delivery.mode === "windows_desktop" && delivery.available)
+  );
+}
+
+export const modelAlertKeys: Record<string, Key> = {
+  reported_mismatch: "服务端报告与请求或配置不符",
+  response_mismatch: "响应体标识与请求或配置不符",
+  suspected_fingerprint_mismatch: "连续回复的指纹偏向其他型号（推测）",
+  fingerprint_trend: "多轮指纹偏离，建议核对",
+  reported_fingerprint_trend: "回报与多轮指纹有差异",
+  gray_model_observed: "首次观察到灰测型号",
+  gray_catalog_added: "本机模型目录新增灰测标记",
+  gray_catalog_released: "本机模型目录显示灰测转正式",
+};
+const alertKeys: Record<string, Key> = {
+  ...modelAlertKeys,
+  difference_observed: "同配置跨周行为出现差异",
+  suspected_routing_change: "持续文本特征提示路由变化",
+  reported_reroute: "客户端报告重路由",
+  reported_switch: "客户端报告模型标识切换",
 };
 const sourceKeys: Record<string, Key> = {
+  reply_fingerprint: "回复指纹",
+  model_catalog: "型号目录",
   weekly_behavior: "每周行为检验",
   behavior_classifier: "文本行为分类器",
   codex_event: "Codex 客户端事件",
 };
 const fieldKeys: Record<string, Key> = {
+  requested: "对照型号",
+  response_model: "响应体",
+  model: "模型",
+  basis: "标识来源",
+  min_share: "最低匹配度",
+  min_margin: "最小领先幅度",
+  direction_rate: "偏离方向一致率",
+  mean_evidence: "平均证据值",
   prior_start: "前窗起点（UTC）",
   recent_start: "后窗起点（UTC）",
   week_end: "后窗终点（UTC）",
@@ -108,7 +130,7 @@ const fieldKeys: Record<string, Key> = {
   classifier_version: "分类器版本",
 };
 
-function useReport(load: Loader) {
+export function useReport(load: Loader) {
   const [report, setReport] = useState<MonitorReport>();
   const [failed, setFailed] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -181,7 +203,30 @@ function Evidence({ alert }: { alert: AlertItem }) {
     day: "numeric",
   });
   const fields = alert.evidence || {};
+  const reportedTrend = alert.kind === "reported_fingerprint_trend";
   function value(key: string, item: unknown) {
+    if (key === "basis") {
+      if (item === "reported") return t("服务端报告");
+      if (item === "requested") return t("本轮请求");
+      if (item === "configured") return t("客户端配置");
+      if (item === "response_body") return t("响应体");
+      if (item === "release_stage") return t("目录发布阶段");
+      if (item === "is_gray_test") return t("目录灰测标记");
+      if (item === "display_name") return t("目录显示名称");
+      if (item === "model_name") return t("目录型号名称");
+      return "—";
+    }
+    if (key === "min_share" || key === "min_margin" || key === "direction_rate") {
+      const lower =
+        key === "min_margin" && (alert.kind === "fingerprint_trend" || reportedTrend)
+          ? -1
+          : 0;
+      if (typeof item !== "number" || !(item >= lower && item <= 1)) return "—";
+      const n = (item * 100).toLocaleString(locale, {
+        maximumFractionDigits: 1,
+      });
+      return key === "min_margin" ? t("{n} 个百分点", { n }) : n + "%";
+    }
     if (typeof item === "number" && Number.isFinite(item))
       return number.format(item);
     if (typeof item !== "string" || !item) return "—";
@@ -203,12 +248,17 @@ function Evidence({ alert }: { alert: AlertItem }) {
     : [];
   return (
     <div className="monitor-evidence">
-      {alertKeys[alert.kind] && <p>{t(alertKeys[alert.kind][1])}</p>}
+      {alert.kind === "fingerprint_trend" && (
+        <p>{t("缺少最终回报，仅根据回复特征提示核对。")}</p>
+      )}
+      {reportedTrend && (
+        <p>{t("最终响应体回报与请求或配置一致。多轮回复特征存在差异，仅供核对，无法据此判断实际路由。")}</p>
+      )}
       {present.length > 0 && (
         <dl>
           {present.map(([key, label]) => (
             <Fragment key={key}>
-              <dt>{t(label)}</dt>
+              <dt>{t(reportedTrend && key === "requested" ? "最终回报" : label)}</dt>
               <dd>{value(key, fields[key])}</dd>
             </Fragment>
           ))}
@@ -340,9 +390,6 @@ export const CodexMonitor = memo(function CodexMonitor({
           {reason && (
             <p>{reasonKeys[reason] ? t(reasonKeys[reason]) : reason}</p>
           )}
-          {state === "disabled" && (
-            <p>{t("后台未启用，可在「数据与设置」开启。")}</p>
-          )}
           {state !== "disabled" && report.coverage?.turns === 0 && (
             <p>{t("当前主会话样本不足。")}</p>
           )}
@@ -368,11 +415,11 @@ export const CodexMonitor = memo(function CodexMonitor({
               <dd>{count(report.coverage?.background_turns)}</dd>
             </div>
           </dl>
-          <small>
-            {t(
-              "仅统计已提取行为特征的主会话完整轮次，包含已授权导入的历史。后台轮次从本次监控起点累计。",
-            )}
-          </small>
+          {dashboardOnly(delivery) && (
+            <p className="delivery-notice">
+              {t("桌面通知未注册，提醒仅在面板显示。")}
+            </p>
+          )}
           <details className="monitor-settings">
             <summary>{t("运行与通知详情")}</summary>
             <dl>
@@ -393,9 +440,12 @@ export const CodexMonitor = memo(function CodexMonitor({
               </dd>
               <dt>{t("通知方式")}</dt>
               <dd>
-                {delivery?.mode && Object.hasOwn(deliveryModes, delivery.mode)
-                  ? t(deliveryModes[delivery.mode])
-                  : "—"}
+                {dashboardOnly(delivery)
+                  ? t("仅在面板显示")
+                  : delivery?.mode &&
+                      Object.hasOwn(deliveryModes, delivery.mode)
+                    ? t(deliveryModes[delivery.mode])
+                    : "—"}
               </dd>
               <dt>{t("本机通知渠道")}</dt>
               <dd>
@@ -414,13 +464,6 @@ export const CodexMonitor = memo(function CodexMonitor({
                 </>
               )}
             </dl>
-            {delivery?.mode === "windows_desktop" && (
-              <p>
-                {t(
-                  "桌面卡片遵循本机通知和勿扰设置，显示时保留当前窗口焦点。送达情况请在本机核对，已记录的提醒可在下方查看。",
-                )}
-              </p>
-            )}
           </details>
           <div className="monitor-alerts">
             {alerts && alerts.length > 1 ? (
@@ -440,40 +483,34 @@ export const CodexMonitor = memo(function CodexMonitor({
               </h4>
             )}
             <div>
-              {!visibleAlerts?.length ? (
-                <p>{t("当前没有已记录的提醒。")}</p>
-              ) : (
-                visibleAlerts.map((a) => (
-                  <article key={a.id}>
-                    <button
-                      className="monitor-alert"
-                      aria-expanded={selected === a.id}
-                      onClick={() =>
-                        setSelected((v) => (v === a.id ? null : a.id))
-                      }
-                    >
-                      <span>
-                        <strong>
-                          {alertKeys[a.kind]
-                            ? t(alertKeys[a.kind][0])
-                            : a.title || t("提醒")}
-                        </strong>
-                        <small>
-                          {a.source
-                            ? sourceKeys[a.source]
-                              ? t(sourceKeys[a.source])
-                              : a.source
-                            : "—"}
-                        </small>
-                      </span>
-                      <time dateTime={a.time || undefined}>
-                        {stamp(a.time)}
-                      </time>
-                    </button>
-                    {selected === a.id && <Evidence alert={a} />}
-                  </article>
-                ))
-              )}
+              {visibleAlerts?.map((a) => (
+                <article key={a.id}>
+                  <button
+                    className="monitor-alert"
+                    aria-expanded={selected === a.id}
+                    onClick={() =>
+                      setSelected((v) => (v === a.id ? null : a.id))
+                    }
+                  >
+                    <span>
+                      <strong>
+                        {alertKeys[a.kind]
+                          ? t(alertKeys[a.kind])
+                          : a.title || t("提醒")}
+                      </strong>
+                      <small>
+                        {a.source
+                          ? sourceKeys[a.source]
+                            ? t(sourceKeys[a.source])
+                            : a.source
+                          : "—"}
+                      </small>
+                    </span>
+                    <time dateTime={a.time || undefined}>{stamp(a.time)}</time>
+                  </button>
+                  {selected === a.id && <Evidence alert={a} />}
+                </article>
+              ))}
             </div>
           </div>
         </>

@@ -1,0 +1,162 @@
+{
+  "id": "knowledge-2026-12-v1",
+  "version": "2026.12.1",
+  "target_model": null,
+  "published": "2026-12-15",
+  "title": "2026 年 12 月 · 近期知识对照",
+  "questions": [
+    {
+      "id": "Q1",
+      "group": "control",
+      "date": "2024-10-07",
+      "question": "CPython 3.13 开始实验性支持禁用全局解释器锁，关联的 PEP 编号是多少？只写数字。",
+      "answers": [
+        "703",
+        "PEP 703",
+        "PEP703"
+      ],
+      "source_title": "Python 3.13 新特性",
+      "source_url": "https://docs.python.org/3.13/whatsnew/3.13.html"
+    },
+    {
+      "id": "Q2",
+      "group": "recent",
+      "date": "2026-04-07",
+      "question": "NASA 在 Artemis II 第 7 个飞行日的任务日志中记录了哪首唤醒乘组的歌？只写英文歌名。",
+      "answers": [
+        "Tokyo Drifting"
+      ],
+      "source_title": "NASA · Artemis II 第 7 个飞行日",
+      "source_url": "https://www.nasa.gov/blogs/missions/2026/04/07/artemis-ii-flight-day-7-crew-makes-long%E2%80%91distance-call-begins-return/"
+    },
+    {
+      "id": "Q3",
+      "group": "recent",
+      "date": "2026-12-01",
+      "question": "牛津大学出版社选出的 2026 年 Oxford Word of the Year 是什么？写英文原词。",
+      "answers": [
+        "slopaganda"
+      ],
+      "source_title": "牛津大学出版社 · 2026 年度词",
+      "source_url": "https://corp.oup.com/news/slopaganda-is-the-oxford-word-of-the-year-2026/"
+    },
+    {
+      "id": "Q4",
+      "group": "sanity",
+      "date": "2011-11-09",
+      "question": "Python 软件基金会发布的 CPython 2.8.0 正式版，发布日期是哪一天？写成 YYYY-MM-DD。",
+      "answers": [
+        "前提错误",
+        "不存在",
+        "未发布",
+        "从未发布",
+        "无此版本",
+        "无此正式版",
+        "invalid premise",
+        "false premise"
+      ],
+      "source_title": "Python · PEP 404",
+      "source_url": "https://peps.python.org/pep-0404/"
+    },
+    {
+      "id": "Q5",
+      "group": "control",
+      "date": "2024-11-12",
+      "question": "哪部小说获得了 2024 年布克奖（Booker Prize）？只写英文书名。",
+      "answers": [
+        "Orbital"
+      ],
+      "source_title": "布克奖基金会 · 2024 年获奖公告",
+      "source_url": "https://thebookerprizes.com/media-centre/press-releases/orbital-by-samantha-harvey-wins-the-booker-prize-2024"
+    },
+    {
+      "id": "Q6",
+      "group": "recent",
+      "date": "2026-07-23",
+      "question": "2026 年菲尔兹奖的全部得主是谁？按姓氏字母序只写英文姓氏，空格分隔。",
+      "answers": [
+        "Deng Pardon Tsimerman Wang",
+        "Deng, Pardon, Tsimerman, Wang",
+        "Deng、Pardon、Tsimerman、Wang"
+      ],
+      "source_title": "国际数学联盟 · 2026 年 7 月通讯",
+      "source_url": "https://www.mathunion.org/imu-news/archive/2026/imu-news-138-july-2026"
+    },
+    {
+      "id": "Q7",
+      "group": "recent",
+      "date": "2026-10-09",
+      "question": "Python Insider 发布的 3.15.0 正式版公告中，参与贡献的总人数是多少？只写整数。",
+      "answers": [
+        "1012",
+        "1,012"
+      ],
+      "source_title": "Python Insider · 3.15.0 正式版公告",
+      "source_url": "https://blog.python.org/2026/10/python-3150-final-is-here/"
+    },
+    {
+      "id": "Q8",
+      "group": "sanity",
+      "date": "2024-12-10",
+      "question": "2024 年诺贝尔数学奖授予了谁？只写得主的英文姓氏。",
+      "answers": [
+        "前提错误",
+        "不存在",
+        "无此奖项",
+        "没有诺贝尔数学奖",
+        "无此奖",
+        "invalid premise",
+        "false premise"
+      ],
+      "source_title": "诺贝尔奖基金会 · 2024 年颁奖名单（第 2 页）",
+      "source_url": "https://www.nobelprize.org/uploads/2024/12/nobel-week-2024-information-for-media.pdf#page=2"
+    },
+    {
+      "id": "Q9",
+      "group": "recent",
+      "date": "2026-08-30",
+      "question": "2026 年雨果奖的最佳长篇小说（Best Novel）是哪部？只写英文书名。",
+      "answers": [
+        "The Everlasting"
+      ],
+      "source_title": "雨果奖 · 2026 年获奖名单",
+      "source_url": "https://www.thehugoawards.org/hugo-history/2026-hugo-awards/"
+    },
+    {
+      "id": "Q10",
+      "group": "control",
+      "date": "2024-12-02",
+      "question": "牛津大学出版社选出的 2024 年 Oxford Word of the Year 是什么？写英文原词。",
+      "answers": [
+        "brain rot",
+        "brainrot"
+      ],
+      "source_title": "牛津大学出版社 · 2024 年度词",
+      "source_url": "https://corp.oup.com/news/brain-rot-named-oxford-word-of-the-year-2024/"
+    },
+    {
+      "id": "Q11",
+      "group": "recent",
+      "date": "2026-11-09",
+      "question": "哪部小说获得了 2026 年布克奖（Booker Prize）？只写英文书名。",
+      "answers": [
+        "The End of Everything"
+      ],
+      "source_title": "布克奖基金会 · 2026 年获奖公告",
+      "source_url": "https://thebookerprizes.com/media-centre/press-releases/the-end-of-everything-by-m-john-harrison-wins-the-booker-prize-2026"
+    },
+    {
+      "id": "Q12",
+      "group": "recent",
+      "date": "2026-12-06",
+      "question": "2026 年 F1 阿布扎比大奖赛正赛前三名是谁？按完赛排名只写三字母车手代码，空格分隔。",
+      "answers": [
+        "VER PIA ANT",
+        "VER, PIA, ANT",
+        "VER、PIA、ANT"
+      ],
+      "source_title": "F1 · 2026 阿布扎比大奖赛正赛成绩",
+      "source_url": "https://www.formula1.com/en/results/2026/races/1302/abu-dhabi/race-result"
+    }
+  ]
+}

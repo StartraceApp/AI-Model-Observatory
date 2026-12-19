@@ -41,21 +41,66 @@ export function Chart({
 }) {
   const { t } = useI18n();
   const ref = useRef<HTMLDivElement>(null);
+  // The live page refreshes frequently. Keep each canvas and its observers
+  // mounted between samples and limit entrance motion to the first paint.
+  const latest = useRef(option);
+  const redraw = useRef<(() => void) | null>(null);
+  const visible = !!option;
   useEffect(() => {
-    if (!option || !ref.current) return;
+    latest.current = option;
+    redraw.current?.();
+  }, [option]);
+  useEffect(() => {
+    if (!visible || !ref.current) return;
     const chart = echarts.init(ref.current);
+    const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    let first = true;
     const draw = () => {
-      const text = getComputedStyle(document.documentElement)
-        .getPropertyValue("--muted")
-        .trim();
+      const option = latest.current;
+      if (!option) return;
+      const root = document.documentElement;
+      const css = getComputedStyle(root);
+      const token = (key: string) => css.getPropertyValue(key).trim();
+      const text = token("--muted");
+      const line = token("--line");
+      const accent = token("--accent");
+      const dark = root.dataset.theme === "dark";
+      const axis = (value: Obj, grid: boolean) => ({
+        ...value,
+        nameTextStyle: { color: text },
+        axisLine: { lineStyle: { color: line } },
+        axisTick: { show: false },
+        splitLine: { show: grid, lineStyle: { color: line, type: "dashed" } },
+        axisLabel: { color: text, hideOverlap: true, ...value.axisLabel },
+      });
       chart.setOption(
         {
-          animation: false,
-          color: ["#008d82", "#587ad8", "#c88836", "#9c66b4"],
-          textStyle: { color: text },
-          tooltip: { trigger: "item", renderMode: "richText" },
+          animation: first && !motion.matches,
+          animationDuration: 570,
+          animationEasing: "cubicOut",
+          color: dark
+            ? [accent, "#b1b4ff", "#7bd3c4", "#e39baa", "#a6c6ea"]
+            : [accent, "#625aa9", "#167461", "#bc475d", "#39679f"],
+          textStyle: { color: text, fontFamily: css.fontFamily },
+          tooltip: {
+            trigger: "item", renderMode: "richText", confine: true,
+            backgroundColor: token("--panel"), borderColor: line,
+            textStyle: { color: token("--ink") },
+          },
           grid: { left: 58, right: 30, bottom: 44, top: 44 },
           ...option,
+          ...(option.xAxis && { xAxis: axis(option.xAxis, false) }),
+          ...(option.yAxis && { yAxis: axis(option.yAxis, !option.visualMap) }),
+          ...(option.visualMap && { visualMap: {
+            ...option.visualMap, inRange: { color: [token("--bg"), dark ? "#995121" : "#ffa566"] },
+          } }),
+          series: option.series.map((series: Obj) => {
+            if (series.type === "heatmap") return { ...series, label: { show: true, color: token("--ink") } };
+            if (series.type === "bar") return { ...series, itemStyle: { borderRadius: [4, 4, 0, 0] } };
+            if (series.type === "radar") return { ...series, areaStyle: { opacity: 0.09 }, symbolSize: 4 };
+            if (series.type === "scatter") return { ...series, symbolSize: 8 };
+            return { ...series, symbol: "circle", symbolSize: 5, lineStyle: { width: 2 } };
+          }),
           ...(option.legend
             ? {
                 legend: {
@@ -79,6 +124,10 @@ export function Chart({
             ? {
                 radar: {
                   ...option.radar,
+                  axisName: { ...option.radar.axisName, color: text },
+                  axisLine: { lineStyle: { color: line } },
+                  splitLine: { lineStyle: { color: line } },
+                  splitArea: { show: false },
                   radius: Math.min(65, Math.max(20, chart.getWidth() / 2 - 74)),
                 },
               }
@@ -86,24 +135,31 @@ export function Chart({
         },
         true,
       );
+      first = false;
     };
+    redraw.current = draw;
     draw();
     const resize = new ResizeObserver(() => {
+      const node = ref.current;
+      if (!node || (chart.getWidth() === node.clientWidth && chart.getHeight() === node.clientHeight)) return;
       chart.resize();
       draw();
     });
     resize.observe(ref.current);
     const theme = new MutationObserver(draw);
+    motion.addEventListener("change", draw);
     theme.observe(document.documentElement, {
       attributes: true,
       attributeFilter: ["data-theme"],
     });
     return () => {
+      redraw.current = null;
+      motion.removeEventListener("change", draw);
       resize.disconnect();
       theme.disconnect();
       chart.dispose();
     };
-  }, [option]);
+  }, [visible]);
   return (
     <section>
       <h2>{title}</h2>
@@ -186,10 +242,9 @@ function matrix(rows: Row[]) {
       show: false,
       min: 0,
       max: Math.max(...cells.map((c) => c[2])),
-      inRange: { color: ["#eef5f5", "#009688"] },
     },
     series: [
-      { type: "heatmap", data: cells, label: { show: true, color: "#152f41" } },
+      { type: "heatmap", data: cells },
     ],
   };
 }
@@ -388,12 +443,7 @@ export function Capability({ rows }: { rows: Obj[] }) {
             />
           </label>
         </div>
-        <p>
-          {t(
-            "最近 500 次诊断中，同分区同难度有 {count} 项有效评分。八项齐全后显示雷达图。",
-            { count: valid.length },
-          )}
-        </p>
+        <p>{t("有效评分 {count} 项", { count: valid.length })}</p>
         <div className="scroll">
           <table>
             <thead>

@@ -1,3 +1,3 @@
-"""AI Model Observatory."""
+"""星鉴 Startrace · AI Model Observatory."""
 
-__version__ = "0.1.0"
+__version__ = "0.3.2"

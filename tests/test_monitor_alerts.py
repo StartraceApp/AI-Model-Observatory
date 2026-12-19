@@ -214,6 +214,48 @@ def test_outbox_survives_restart_expires_retries_and_ignores_stale_owner(
     assert alerts.list_alerts(store)[0]["delivery_status"] == "delivered"
 
 
+def test_mute_persists_keeps_evidence_and_never_replays_old_alerts(store, monkeypatch):
+    from amo.background import configure
+
+    with store.db() as db:
+        original = store.settings(db)
+        assert original["reminders_enabled"] is True
+    for key in ("queued", "leased", "retry"):
+        add(store, key, END, metadata={"reroute_count": 1})
+    assert len(alerts.update_alerts(store, SINCE)) == 3
+    leased, retry = alerts.pending_notifications(store, SINCE, limit=2)
+    assert alerts.mark_delivery(
+        store, retry["id"], False, token=retry["delivery_token"]
+    )
+    with store.db(True) as db:
+        configure(db, {"reminders_enabled": False})
+    assert not alerts.mark_delivery(
+        store, leased["id"], True, token=leased["delivery_token"]
+    )
+    store = Store(store.root)
+    with store.db() as db:
+        assert store.settings(db) == original | {"reminders_enabled": False}
+    add(store, "quiet", END + timedelta(minutes=1), metadata={"reroute_count": 1})
+    assert len(alerts.update_alerts(store, SINCE)) == 1
+    rows = alerts.list_alerts(store)
+    assert len(rows) == 4 and {row["delivery_status"] for row in rows} == {"muted"}
+    assert not alerts.pending_notifications(store, SINCE)
+    resume = (END + timedelta(seconds=90)).isoformat()
+    monkeypatch.setattr("amo.background.now", lambda: resume)
+    with store.db(True) as db:
+        configure(db, {"reminders_enabled": True})
+        assert store.settings(db) == original
+    assert not alerts.update_alerts(store, SINCE)
+    assert not alerts.pending_notifications(store, SINCE)
+    add(store, "late", END + timedelta(seconds=75), metadata={"reroute_count": 1})
+    (late,) = alerts.update_alerts(store, SINCE)
+    assert late["delivery_status"] == "muted"
+    add(store, "new", END + timedelta(minutes=2), metadata={"reroute_count": 1})
+    (new,) = alerts.update_alerts(store, SINCE)
+    (pending,) = alerts.pending_notifications(store, SINCE)
+    assert pending["id"] == new["id"]
+
+
 def _panel(store, *, untrusted=False):
     for w in (0, 1):
         for i in range(18):

@@ -80,6 +80,76 @@ def test_pair_origin_and_revocation(service):
         assert ws.receive_json()["changed"]
 
 
+def test_paired_codex_reply_details_use_the_requested_record(service, monkeypatch):
+    store, client = service
+    stored = ingest(store, event(client="codex", source="live", metadata={}))["record"]
+    match = {
+        "pool": "controlled_reference",
+        "source_label": "Seeded panel",
+        "score": 0.8,
+        "labels": ["fixture-a"],
+        "candidate_shares": {"fixture-a": 0.53, "fixture-b": 0.47},
+        "samples_by_config": {"fixture-a": 2, "fixture-b": 2},
+    }
+
+    def get_match(index, rid):
+        assert index.db.execute("SELECT 1 FROM replies WHERE id=?", (rid,)).fetchone()
+        assert rid == stored["id"] and "inference_enabled" in index.settings
+        return match
+
+    monkeypatch.setattr("amo.reply_similarity.match_stored", get_match)
+    path = "/api/records/" + stored["id"]
+    assert client.get(path, headers={"authorization": ""}).status_code == 401
+    detail = client.get(path).json()
+    assert detail["reference_match"] == match and detail["id"] == stored["id"]
+    assert detail["model_summary"] == {
+        "source": "inferred",
+        "models": [
+            {"name": "fixture-a", "percent": 53, "gray": False},
+            {"name": "fixture-b", "percent": 47, "gray": False},
+        ],
+    }
+    assert "private plain body" not in json.dumps(detail)
+    batch = "/api/timeline/behavior"
+    body = {"ids": [stored["id"], "f" * 32, stored["id"]]}
+    assert (
+        client.post(batch, headers={"authorization": ""}, json=body).status_code == 401
+    )
+    assert client.post(batch, json=body).json() == {
+        stored["id"]: detail["behavior_summary"]
+    }
+    assert client.post(batch, json={"ids": [stored["id"]] * 17}).status_code == 422
+    assert client.post(batch, json={"ids": ["invalid"]}).status_code == 422
+
+
+def test_timeline_keeps_receipts_configuration_and_behavior_independent(
+    service, monkeypatch
+):
+    store, client = service
+    record = ingest(store, event(client="codex", source="live", metadata={}))["record"]
+    rid = record["id"]
+    record.update(response_model="from-body", requested_models=["requested"])
+    record["metadata"]["configured_model"] = "configured"
+    with store.db(True) as db:
+        db.execute("UPDATE replies SET record=? WHERE id=?", (json.dumps(record), rid))
+    monkeypatch.setattr(
+        "amo.reply_similarity.match_stored",
+        lambda *_: {
+            "labels": ["style-only"],
+            "candidate_shares": {"style-only": 0.8, "other": 0.2},
+        },
+    )
+    timeline = client.get("/api/state").json()["records"][0]
+    assert timeline["response_model"] == "from-body" and not timeline["reported_model"]
+    result = client.post("/api/timeline/behavior", json={"ids": [rid]}).json()[rid]
+    assert result == client.get("/api/records/" + rid).json()["behavior_summary"]
+    assert result["models"] == [{"name": "style-only", "percent": 80, "gray": False}]
+    for name in ("FROM-BODY", "configured", "requested"):
+        exported = client.get("/api/export/json", params={"model": name}).json()
+        assert [r["id"] for r in exported] == [rid]
+    assert not client.get("/api/export/json?model=style-only").json()
+
+
 def test_merge_switch_and_privacy(service):
     s, c = service
     a = event(phase="partial", timing={"ttft_ms": 42, "intervals_ms": [12, 19]})
@@ -143,6 +213,19 @@ def test_settings_filter_retention(service):
     )
     bad = c.post("/api/events", json={"text": secret})
     assert bad.status_code == 422 and secret not in bad.text
+
+
+def test_reminders_are_independent_of_capture_and_retention(service, monkeypatch):
+    _, client = service
+    original = client.get("/api/state").json()["settings"]
+    assert original["reminders_enabled"] is True
+    monkeypatch.setattr("amo.api.purge", lambda _: pytest.fail("unrelated cleanup"))
+    route = "/api/settings"
+    assert client.post(route, json={"reminders_enabled": 0}).status_code == 422
+    for enabled in (False, True):
+        patch = {"reminders_enabled": enabled}
+        assert client.post(route, json=patch).status_code == 200
+        assert client.get("/api/state").json()["settings"] == original | patch
 
 
 def test_manual_grade(service):

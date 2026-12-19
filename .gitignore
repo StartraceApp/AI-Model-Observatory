@@ -13,5 +13,6 @@ build/
 *.log
 .playwright/
 test-results/
+test-results-*/
 *.tsbuildinfo
 

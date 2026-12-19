@@ -1,0 +1,2 @@
+# Preserve the reviewed upstream bytes and their release checksums.
+extend-exclude = ["amo/dubias_vendor"]

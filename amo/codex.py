@@ -1,13 +1,14 @@
 """Read selected Codex rollouts. Checkpoints contain offsets, never unfinished text."""
 
 import json
-import os
 import re
 import time
 from pathlib import Path
 
 from .codex_context import tool_policy_tag
 from .engine import ingest
+from .monitor_policy import MAX_LINE, classification, session_root
+from .reply_evidence import MODEL_IDENTIFIER
 from .rollout_fields import METADATA_FIELDS
 from .schema import Event, safe_name
 from .storage import dump, now
@@ -19,12 +20,31 @@ COUNTS = (
     "reasoning_output_tokens",
     "total_tokens",
 )
-MAX_LINE = 16 * 1024 * 1024
 PARSER_VERSION = 4
+REROUTE_TYPES = ("model_reroute", "model_rerouted", "model/rerouted")
 
 
-def session_root():
-    return Path(os.environ.get("CODEX_HOME", Path.home() / ".codex")) / "sessions"
+def reroute_models(payload, thread, turn, *, thread_key=None):
+    """Older rollout events omit IDs. Any explicit owner must match the open turn."""
+    if payload.get("turn_id", turn) != turn or payload.get("turnId", turn) != turn:
+        return None
+    for field in ("thread_id", "threadId"):
+        if field in payload:
+            owner = payload[field]
+            if not isinstance(owner, str) or not owner:
+                return None
+            if (thread_key(owner) if thread_key else owner) != thread:
+                return None
+    for old, new in (("to_model", "toModel"), ("from_model", "fromModel")):
+        if old in payload and new in payload and payload[old] != payload[new]:
+            return None
+    target = payload.get("to_model", payload.get("toModel"))
+    if not isinstance(target, str) or not re.fullmatch(MODEL_IDENTIFIER, target):
+        return None
+    if not safe_name(target):
+        return None
+    source = payload.get("from_model", payload.get("fromModel"))
+    return (safe_name(source) if isinstance(source, str) else None), target
 
 
 def test_counts(output):
@@ -84,6 +104,7 @@ class Reader:
         if self.main_session and self.rollout_enabled:
             self.turn["metadata"]["rollout_audited"] = True
         self.deltas = set()
+        self.rerouted_models = set()
         self.completed_items = set()
         self.scored = set()
         self.dirty = True
@@ -230,8 +251,6 @@ class Reader:
         if not isinstance(p, dict) or not isinstance(stamp, str):
             return 0
         if outer == "session_meta":
-            from .codex_history import classification
-
             self.main_session = classification(p) == "main"
             provider = p.get("model_provider")
             self.provider = (
@@ -311,11 +330,17 @@ class Reader:
                 meta["service_tier"] = settings["service_tier"]
         elif kind == "task_started":
             meta["context_window"] = p.get("model_context_window")
-        elif kind in ("model_rerouted", "model/rerouted"):
+        elif outer == "event_msg" and kind in REROUTE_TYPES:
+            models = reroute_models(
+                p, self.thread, t["message_id"], thread_key=self.store.key
+            )
+            if not models:
+                return count
+            self.rerouted_models.add(models[1])
             meta["reroute_count"] = meta.get("reroute_count", 0) + 1
             meta.update(
-                requested_model_slug=p.get("from_model"),
-                resolved_model_slug=p.get("to_model"),
+                requested_model_slug=models[0],
+                resolved_model_slug=models[1],
             )
         elif kind in ("context_compacted", "compacted"):
             meta["compact_count"] = meta.get("compact_count", 0) + 1
@@ -513,8 +538,6 @@ class Reader:
 
 
 def watch(store, root=None):
-    from .codex_history import classification
-
     root = Path(root or session_root()).resolve(strict=True)
     with store.db() as db:
         tracked = {r[0] for r in db.execute("SELECT id FROM cursors")}

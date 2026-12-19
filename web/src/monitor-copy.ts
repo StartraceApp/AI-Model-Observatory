@@ -1,7 +1,45 @@
 export const monitorCopy = {
+  "开启桌面和回复提醒": "Enable desktop and reply alerts",
+  "关闭桌面和回复提醒，保留监控记录": "Mute desktop and reply alerts, keep history",
+  "桌面和回复提醒已关闭，仍可查看变化记录。": "Desktop and reply alerts are muted. History is still available.",
+  "提醒设置保存失败，请重试。": "Could not save alert settings. Try again.",
+  "已开启": "On",
+  "已静音": "Muted",
+  "保存中…": "Saving…",
+  服务端报告与请求或配置不符:
+    "Reported ID differs from request or configuration",
+  响应体标识与请求或配置不符:
+    "Response body ID differs from request or configuration",
+  对照型号: "Comparison model",
+  "多轮指纹偏离，建议核对":
+    "Reply fingerprints diverged over several turns. Check the model.",
+  回报与多轮指纹有差异:
+    "Reply fingerprints differ from the reported model over several turns",
+  最终回报: "Final reported model",
+  "最终响应体回报与请求或配置一致。多轮回复特征存在差异，仅供核对，无法据此判断实际路由。":
+    "The final response body matches the request or configuration. Differences across several replies warrant a check and cannot establish the actual route.",
+  偏离方向一致率: "Share of turns with the same direction of divergence",
+  平均证据值: "Mean evidence score",
+  "缺少最终回报，仅根据回复特征提示核对。":
+    "Final model reports are unavailable. This prompt is based on reply features alone.",
+  "连续回复的指纹偏向其他型号（推测）":
+    "Repeated fingerprints suggest a different model",
+  首次观察到灰测型号: "Limited-rollout model first observed",
+  本机模型目录新增灰测标记: "Local catalog added a limited-rollout marker",
+  本机模型目录显示灰测转正式: "Local catalog shows a move to general release",
+  目录发布阶段: "Catalog release stage",
+  目录灰测标记: "Catalog rollout flag",
+  目录显示名称: "Catalog display name",
+  目录型号名称: "Catalog model name",
+  回复指纹: "Reply fingerprints",
+  型号目录: "Model catalog",
+  标识来源: "ID source",
+  最低匹配度: "Lowest match share",
+  最小领先幅度: "Smallest lead",
+  "{n} 个百分点": "{n} percentage points",
+  "桌面通知未注册，提醒仅在面板显示。":
+    "Desktop notifications are not registered. Alerts appear only in the dashboard.",
   启用后后台特征轮次: "Background turns with features since enabling",
-  "仅统计已提取行为特征的主会话完整轮次，包含已授权导入的历史。后台轮次从本次监控起点累计。":
-    "Coverage counts completed main-session turns with behavioral features, including authorized history imports. Background turns are counted since the current monitoring period began.",
   "Codex 后台监控": "Codex background monitor",
   "启用 Codex 后台监控": "Enable Codex background monitoring",
   检查后台状态: "Check monitor status",
@@ -17,8 +55,6 @@ export const monitorCopy = {
   尚未完成检查: "No scan completed yet",
   已覆盖主线程: "Main threads observed",
   已覆盖轮次: "Turns observed",
-  "后台未启用，可在「数据与设置」开启。":
-    "Enable background monitoring in Data and settings.",
   "当前主会话样本不足。": "Insufficient main-session observations.",
   后台任务: "Background worker",
   运行中: "Running",
@@ -33,8 +69,6 @@ export const monitorCopy = {
   "Windows 系统通知（Toast）": "Windows system notification (toast)",
   "Windows 桌面卡片": "Windows desktop card",
   仅在面板显示: "Dashboard only",
-  "桌面卡片遵循本机通知和勿扰设置，显示时保留当前窗口焦点。送达情况请在本机核对，已记录的提醒可在下方查看。":
-    "Desktop cards respect this computer’s notification and Do not disturb settings and leave the active window focused. Check delivery on this computer and review locally recorded alerts below.",
   本机通知渠道: "Desktop notification channel",
   可用: "Available",
   不可用: "Unavailable",
@@ -66,7 +100,6 @@ export const monitorCopy = {
   "当前没有可显示卡片的交互式桌面。":
     "An interactive desktop is unavailable for displaying cards.",
   最近提醒: "Recent alerts",
-  "当前没有已记录的提醒。": "No alerts have been recorded.",
   同配置跨周行为出现差异:
     "Weekly behavior differed under the same configuration",
   持续文本特征提示路由变化: "Text behavior suggests a possible route change",
@@ -75,14 +108,6 @@ export const monitorCopy = {
   每周行为检验: "Weekly behavior test",
   文本行为分类器: "Text behavior classifier",
   "Codex 客户端事件": "Codex client event",
-  "行为差异可用于核对模型灰测假设，模型灰测证据仍不足。":
-    "The behavioral difference can inform a rollout investigation. Model rollout evidence remains insufficient.",
-  "这是基于当前文本画像的路由推测。":
-    "This routing inference is based on the current text profile.",
-  "客户端记录了请求的路由变化。":
-    "The client recorded a routing change for the request.",
-  "客户端记录的模型标识出现切换。":
-    "The model ID in the client record changed.",
   原标识: "Previous ID",
   新标识: "New ID",
   记录的重路由次数: "Recorded reroutes",

@@ -105,6 +105,37 @@ def test_preview_append_idempotence_and_privacy(tmp_path):
         assert db.execute("SELECT COUNT(*) FROM cursors").fetchone()[0] == 0
 
 
+@pytest.mark.parametrize("kind", ["model_reroute", "model_rerouted", "model/rerouted"])
+def test_reroute_requires_a_matching_event_envelope(tmp_path, kind):
+    path = tmp_path / "rollout-routing.jsonl"
+    fields = {
+        "type": kind,
+        "from_model": "selected",
+        "to_model": "served",
+        "thread_id": "private-thread",
+        "turn_id": "private-turn",
+    }
+    events = line("event_msg", RECENT, **fields)
+    for change in (
+        {"thread_id": "another-thread"},
+        {"turn_id": "another-turn"},
+        {"threadId": "another-thread"},
+        {"turnId": "another-turn"},
+        {"turn_id": ""},
+        {"thread_id": None},
+        {"to_model": ["bad"]},
+    ):
+        events += line("event_msg", RECENT, **(fields | {"to_model": "wrong"} | change))
+    events += line("response_item", RECENT, **(fields | {"to_model": "wrong"}))
+    path.write_bytes(header() + turn(extra=events))
+    assert execute(tmp_path, file=path, apply=True)["counts"]["written"] == 1
+    with Store(tmp_path / "db").db() as db:
+        row = json.loads(db.execute("SELECT record FROM replies").fetchone()[0])
+    assert row["reported_model"] == "served"
+    assert row["metadata"]["requested_model_slug"] == "selected"
+    assert row["metadata"]["reroute_count"] == 1
+
+
 def test_sources_duplicates_and_turn_not_directory_time(tmp_path):
     root = tmp_path / "sessions"
     folder = root / "2024" / "01" / "02"

@@ -83,6 +83,48 @@ test("background monitor opens and refreshes local alert evidence from a paired 
         source: "codex_event",
         evidence: { from_model: "fixture-old", to_model: "fixture-next" },
       },
+      {
+        id: "mismatch",
+        time: stamp,
+        kind: "reported_mismatch",
+        source: "codex_event",
+        evidence: { requested: "asked", reported: "served", basis: "requested" },
+      },
+      {
+        id: "response",
+        time: stamp,
+        kind: "response_mismatch",
+        source: "codex_event",
+        evidence: { requested: "configured", response_model: "body-id", basis: "configured" },
+      },
+      {
+        id: "fingerprint",
+        time: stamp,
+        kind: "suspected_fingerprint_mismatch",
+        source: "reply_fingerprint",
+        evidence: { requested: "asked", candidate: "other", min_share: 0.48, min_margin: 0.124 },
+      },
+      {
+        id: "gray",
+        time: stamp,
+        kind: "gray_model_observed",
+        source: "model_catalog",
+        evidence: { model: "rollout-fixture", basis: "configured" },
+      },
+      {
+        id: "catalog-add",
+        time: stamp,
+        kind: "gray_catalog_added",
+        source: "model_catalog",
+        evidence: { model: "catalog-fixture", basis: "is_gray_test" },
+      },
+      {
+        id: "catalog-release",
+        time: stamp,
+        kind: "gray_catalog_released",
+        source: "model_catalog",
+        evidence: { model: "released-fixture", basis: "release_stage" },
+      },
     ],
   };
   let snapshot = structuredClone(normal),
@@ -99,12 +141,17 @@ test("background monitor opens and refreshes local alert evidence from a paired 
     await page.getByLabel("语言").selectOption("en");
     await page.locator("input[name=code]").fill(service.run("pair"));
     await page.getByRole("button", { name: "Connect", exact: true }).click();
+    await expect(page).toHaveURL(/#codex-monitor$/);
+    const evidence = page.locator('a[href="#analysis-monitor"]');
+    await expect(evidence).toHaveCount(1);
+    await expect(evidence).toHaveAccessibleName("See alert evidence");
+    await evidence.click();
     const panel = page.getByRole("region", {
       name: "Codex background monitor",
       exact: true,
     });
     await expect(panel).toBeInViewport();
-    await expect(page).toHaveURL(/#codex-monitor$/);
+    await expect(page).toHaveURL(/#analysis-monitor$/);
     await expect(
       panel.getByRole("button", { name: /Recent alerts/ }),
     ).toHaveAttribute("aria-expanded", "true");
@@ -134,6 +181,21 @@ test("background monitor opens and refreshes local alert evidence from a paired 
       .getByRole("button", { name: /Client reported a change in model ID/ })
       .click();
     await expect(panel).toContainText("fixture-next");
+    await panel.getByRole("button", { name: /Reported ID differs from request/ }).click();
+    await expect(panel.locator(".monitor-evidence")).toContainText("served");
+    await panel.getByRole("button", { name: /Response body ID differs/ }).click();
+    await expect(panel.locator(".monitor-evidence")).toContainText("body-id");
+    await expect(panel.locator(".monitor-evidence")).toContainText("Client configuration");
+    await panel.getByRole("button", { name: /Repeated fingerprints suggest/ }).click();
+    await expect(panel).toContainText("48%");
+    await expect(panel).toContainText("12.4 percentage points");
+    await panel.getByRole("button", { name: /Limited-rollout model first observed/ }).click();
+    await expect(panel.locator(".monitor-evidence")).toContainText("Client configuration");
+    await panel.getByRole("button", { name: /Local catalog added/ }).click();
+    await expect(panel.locator(".monitor-evidence")).toContainText("Catalog rollout flag");
+    await panel.getByRole("button", { name: /Local catalog shows/ }).click();
+    await expect(panel.locator(".monitor-evidence")).toContainText("Catalog release stage");
+    await expect(panel.locator(".monitor-evidence")).toContainText("released-fixture");
     await panel.getByText("Worker and notification details").click();
     await expect(
       panel.getByText("Notification channel", { exact: true }).locator("+dd"),
@@ -148,7 +210,7 @@ test("background monitor opens and refreshes local alert evidence from a paired 
     ).toHaveText("Windows desktop card");
     await expect(
       panel.getByText(/Check delivery on this computer/),
-    ).toBeVisible();
+    ).toHaveCount(0);
     await panel.screenshot({
       path: info.outputPath("monitor-evidence-en.png"),
     });
@@ -161,13 +223,19 @@ test("background monitor opens and refreshes local alert evidence from a paired 
     await expect(zh.getByText("通知方式").locator("+dd")).toHaveText(
       "Windows 桌面卡片",
     );
-    await expect(zh.getByText(/送达情况请在本机核对/)).toBeVisible();
-    await page.getByRole("button", { name: "数据与设置", exact: true }).click();
+    await expect(zh.getByText(/送达情况请在本机核对/)).toHaveCount(0);
+    snapshot = {
+      ...normal,
+      delivery: { mode: "dashboard", available: false, last_error: "not_registered" },
+    };
+    await zh.getByRole("button", { name: "检查后台状态" }).click();
+    await expect(zh.getByText("桌面通知未注册，提醒仅在面板显示。")).toBeVisible();
+    await page.getByRole("link", { name: "数据与设置", exact: true }).click();
     await expect(page.getByLabel("启用 Codex 后台监控")).not.toBeChecked();
     // A fragment navigation in an already open dashboard must return to the
     // evidence panel without requiring a new pairing or document navigation.
     await page.evaluate(() => {
-      location.hash = "codex-monitor";
+      location.hash = "analysis-monitor";
     });
     await expect(
       zh.getByRole("table", { name: "匹配组的检验依据" }),
@@ -257,7 +325,7 @@ test("settings, retained alerts and pause states agree with the local monitor AP
 }) => {
   const service = await startLocalService(request);
   try {
-    await page.goto(service.url + "/#codex-monitor");
+    await page.goto(service.url + "/#analysis-monitor");
     await page.locator("input[name=code]").fill(service.run("pair"));
     await page.getByRole("button", { name: "连接观测台" }).click();
     const panel = page.getByRole("region", {
@@ -301,7 +369,7 @@ test("settings, retained alerts and pause states agree with the local monitor AP
     await panel.getByRole("button", { name: "检查后台状态" }).click();
     await expect(panel.getByText("fixture-b", { exact: true })).toBeVisible();
 
-    await page.getByRole("button", { name: "数据与设置", exact: true }).click();
+    await page.getByRole("link", { name: "数据与设置", exact: true }).click();
     const features = page.getByLabel("提取行为特征");
     await features.click();
     await expect(features).not.toBeChecked();
@@ -315,11 +383,11 @@ test("settings, retained alerts and pause states agree with the local monitor AP
       reason: "features_paused",
     });
     await page.evaluate(() => {
-      location.hash = "codex-monitor";
+      location.hash = "analysis-monitor";
     });
     await expect(panel).toContainText("行为特征提取已暂停。");
     await expect(panel.getByText("fixture-b", { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "数据与设置", exact: true }).click();
+    await page.getByRole("link", { name: "数据与设置", exact: true }).click();
     await monitor.click();
     await expect
       .poll(read)

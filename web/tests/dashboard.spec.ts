@@ -26,6 +26,52 @@ test("paired dashboard, real SQLite, live updates, review, settings, small viewp
     await page.getByLabel("Language").selectOption("zh-CN");
     await page.locator("input[name=code]").fill(run("pair"));
     await page.getByRole("button", { name: "连接观测台" }).click();
+    await expect(page.getByRole("heading", { name: "监控概览" })).toBeVisible();
+    const topbar = page.locator(".mh-topbar");
+    const mainNav = topbar.locator(".mh-nav");
+    const overviewLink = mainNav.getByRole("link", { name: "监控概览" });
+    const timelineLink = mainNav.getByRole("link", { name: "会话时间线" });
+    const analysisLink = mainNav.getByRole("link", { name: "详细分析" });
+    const settings = page.locator('a[href="#analysis-settings"]');
+    const analysisNav = page.locator(".analysis-nav");
+    const originalTopbar = await topbar.elementHandle();
+    const checkNavigation = async (name: string) => {
+      const active = mainNav.locator('span[aria-current="page"]');
+      await expect(active).toHaveText(name);
+      await expect(mainNav.locator('[aria-current="page"]')).toHaveCount(1);
+      await expect(mainNav.getByRole("link")).toHaveCount(3);
+      await expect(mainNav.getByRole("link", {name: "模型体检站"})).toHaveAttribute("href", "#checkup");
+      await expect(mainNav.getByRole("link", { name, exact: true })).toHaveCount(0);
+      await expect(active).not.toHaveAttribute("href");
+      await expect(active).toHaveJSProperty("tabIndex", -1);
+      await expect(settings).toHaveCount(1);
+      await expect(topbar.getByRole("link", { name: "数据与设置" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "数据与设置" })).toHaveCount(0);
+      expect(await topbar.evaluate((bar, original) => bar === original, originalTopbar)).toBe(true);
+    };
+    const checkAnalysis = async (name: string) => {
+      const current = analysisNav.locator('span[aria-current="page"]');
+      await expect(current).toHaveText(name);
+      await expect(current).toHaveJSProperty("tabIndex", -1);
+      await expect(analysisNav.getByRole("button")).toHaveCount(4);
+      await expect(analysisNav.getByRole("button", { name, exact: true })).toHaveCount(0);
+    };
+    await checkNavigation("监控概览");
+    await expect(topbar.locator("span.orbit-brand")).toHaveCount(1);
+    await expect(page.locator('a[href="#codex-monitor"]')).toHaveCount(0);
+    await expect(page.locator('a[href="#analysis-timeline"]')).toHaveCount(1);
+    await expect(page.locator('a[href="#analysis-monitor"]')).toHaveCount(0);
+    await timelineLink.click();
+    await expect(page).toHaveURL(/#analysis-timeline$/);
+    await checkNavigation("会话时间线");
+    await expect(page.locator(".nav")).toHaveCount(0);
+    await expect(analysisNav).toHaveCount(0);
+    await overviewLink.click();
+    await checkNavigation("监控概览");
+    await analysisLink.click();
+    await checkNavigation("详细分析");
+    await checkAnalysis("实时观测");
+    await originalTopbar.dispose();
     await expect(page.getByText("等待第一条观测")).toBeVisible();
     await expect(page.getByText(/暂无完整的 Codex 任务记录/)).toBeVisible();
     const token = await page.evaluate(() => localStorage.getItem("amo"));
@@ -80,12 +126,15 @@ test("paired dashboard, real SQLite, live updates, review, settings, small viewp
     await expect(
       page.getByRole("img", { name: "Response time · seconds" }),
     ).toBeVisible();
-    await page
-      .getByRole("button", { name: "Data and settings", exact: true })
-      .click();
+    await checkAnalysis("Performance and drift");
+    await expect(settings).toBeInViewport();
+    await page.getByRole("link", { name: "Data and settings", exact: true }).click();
     await expect(
-      page.getByRole("button", { name: "Data and settings", exact: true }),
+      page.getByRole("heading", { name: "Data and settings", exact: true }),
     ).toBeInViewport();
+    await expect(settings).toHaveCount(0);
+    await expect(analysisNav).toHaveCount(0);
+    await expect(mainNav.getByRole("link", { name: "Detailed analysis" })).toBeVisible();
     await expect(page.getByLabel("Enable active diagnostics")).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
     expect(
@@ -95,14 +144,22 @@ test("paired dashboard, real SQLite, live updates, review, settings, small viewp
     ).toBeTruthy();
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.getByLabel("Language").selectOption("zh-CN");
+    await timelineLink.click();
+    await expect(page.getByRole("heading", { name: "会话时间线", exact: true })).toBeVisible();
+    await analysisLink.click();
+    await checkAnalysis("实时观测");
     for (const name of [
-      "会话时间线",
       "指纹分析",
       "性能与漂移",
       "事件中心",
       "数据与设置",
     ]) {
-      await page.getByRole("button", { name, exact: true }).click();
+      if (name === "数据与设置") {
+        await page.getByRole("link", { name, exact: true }).click();
+      } else {
+        await analysisNav.getByRole("button", { name, exact: true }).click();
+        await checkAnalysis(name);
+      }
       if (name === "指纹分析") {
         await page.getByRole("button", { name: "核查最近24小时" }).click();
         await expect(
@@ -117,8 +174,27 @@ test("paired dashboard, real SQLite, live updates, review, settings, small viewp
         page.getByRole("heading", { name, exact: true }),
       ).toBeVisible();
     }
+    await expect(page.getByText("全部筛选结果 · 特征和证据 · 不含原文")).toBeVisible();
+    await expect(page.getByText(/原文开关只影响/)).toHaveCount(0);
+    const checkConfirmation = async (text: string, control: () => Promise<void>) => {
+      const prompt = page.waitForEvent("dialog");
+      const pending = control();
+      const dialog = await prompt;
+      const message = dialog.message();
+      await dialog.dismiss();
+      await pending;
+      expect(message).toContain(text);
+    };
+    const rawText = page.getByLabel("保存过滤后的问答原文");
+    await expect(rawText).not.toBeChecked();
+    await checkConfirmation("已有记录不受影响", () => rawText.click());
+    await expect(rawText).not.toBeChecked();
+    await checkConfirmation("独立备份和训练产物将保留", () =>
+      page.getByRole("button", { name: "清空观测数据库" }).click(),
+    );
     await page.getByLabel("启用主动诊断").click();
     await expect(page.getByLabel("启用主动诊断")).toBeChecked();
+    await analysisLink.click();
     await page.getByRole("button", { name: "能力诊断", exact: true }).click();
     await page.getByText("生成题目").click();
     await expect(page.getByText("请求预算")).toBeVisible();
@@ -179,6 +255,7 @@ test("paired dashboard, real SQLite, live updates, review, settings, small viewp
     // Restore the real API after the chart-only fixture above.
     await page.unroute("**/api/state?*");
     await page.reload();
+    await page.getByRole("button", { name: "Live monitor", exact: true }).click();
     const study = page.getByRole("region", {
       name: "Codex model monitor",
       exact: true,
@@ -261,9 +338,9 @@ test("paired dashboard, real SQLite, live updates, review, settings, small viewp
     ).toBeTruthy();
     await page.setViewportSize({ width: 1280, height: 850 });
     await study.screenshot({ path: info.outputPath("codex-study-en.png") });
-    await study
-      .getByRole("button", { name: "Open Codex diagnostics →" })
-      .click();
+    await expect(page.getByRole("button", { name: /diagnostics/i })).toHaveCount(1);
+    await analysisNav.getByRole("button", { name: "Diagnostics", exact: true }).click();
+    await checkAnalysis("Diagnostics");
     await page.getByRole("button", { name: "Generate item" }).click();
     await expect(page.getByLabel("Diagnostic client")).toHaveValue("codex");
     await page
@@ -283,6 +360,10 @@ test("paired dashboard, real SQLite, live updates, review, settings, small viewp
     await study
       .getByRole("button", { name: /Active diagnostic scores/ })
       .click();
+    const currentStudy = study.locator('.study-switch span[aria-current="true"]');
+    await expect(currentStudy).toContainText("Active diagnostic scores");
+    await expect(currentStudy).toHaveJSProperty("tabIndex", -1);
+    await expect(study.getByRole("button", { name: /Active diagnostic scores/ })).toHaveCount(0);
     const grades = study.getByRole("table", {
       name: "Active diagnostic scores",
     });
@@ -457,6 +538,7 @@ with Store().db(True) as db:
       study.getByRole("table", { name: "Compatibility marker changes" }),
     ).toContainText("b".repeat(12));
     await study.getByRole("button", { name: /Everyday tasks/ }).click();
+    await expect(currentStudy).toContainText("Everyday tasks");
     expect(rolloutRequests).toBe(1);
     const context = {
       configured: "fixture-config",
@@ -617,9 +699,9 @@ with Store().db(True) as db:
       zhStudy.getByRole("table", { name: "按时间查看显式证据" }),
     ).toContainText("fixture-product-feature");
     await zhStudy.getByText("证据范围与限制").click();
-    await expect(
-      zhStudy.getByText("缺少分配记录无法证明属于对照组。"),
-    ).toBeVisible();
+    await expect(zhStudy.locator(".rollout-panel details li")).toHaveText([
+      "部分轮次未由支持实验字段的解析器检查。",
+    ]);
     expect(rolloutRequests).toBe(3);
     await expect
       .poll(() =>
@@ -645,11 +727,12 @@ with Store().db(True) as db:
     await expect(zhStudy.locator(".rollout-verdict")).toHaveCount(0);
     await expect(zhStudy.locator(".rollout-panel table")).toHaveCount(0);
     await expect(zhStudy.locator(".rollout-panel dd")).toHaveCount(0);
-    await page.getByRole("button", { name: "数据与设置", exact: true }).click();
+    await page.getByRole("link", { name: "数据与设置", exact: true }).click();
     await expect(page.getByLabel("检测 Codex 灰测线索")).toBeChecked();
     await page.getByLabel("检测 Codex 灰测线索").click();
     await expect(page.getByLabel("检测 Codex 灰测线索")).not.toBeChecked();
-    await page.getByRole("button", { name: "实时观测", exact: true }).click();
+    await analysisLink.click();
+    await checkAnalysis("实时观测");
     const beforePausedView = rolloutRequests;
     await zhStudy
       .getByRole("button", { name: "灰测线索", exact: true })

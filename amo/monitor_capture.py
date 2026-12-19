@@ -2,43 +2,45 @@
 
 import json
 import os
+import re
 from collections import Counter
 from datetime import UTC, datetime, timedelta
 from time import monotonic
 
-from .codex import MAX_LINE, PARSER_VERSION, Reader
-from .codex_history import candidates, classification, records, timestamp
+from .codex import PARSER_VERSION, Reader
+from .codex_history import candidates, records, timestamp
 from .engine import ingest
-from .schema import Event
+from .monitor_policy import MAX_LINE, classification, main_header  # noqa: F401 - preserve existing imports
+from .reply_evidence import MODEL_IDENTIFIER, logged_models
+from .reply_transport import receipts
+from .schema import Event, safe_name
 from .storage import dump, now
 
 BATCH_BYTES = 8 * 1024 * 1024
 IDLE_SECONDS = 300
-
-
-def main_header(stream):
-    line = stream.readline(MAX_LINE + 1)
-    if len(line) > MAX_LINE or not line.endswith(b"\n"):
-        return None
-    header = json.loads(line)
-    if (
-        isinstance(header, dict)
-        and header.get("type") == "session_meta"
-        and classification(header.get("payload")) == "main"
-    ):
-        return header
-    return None
+# Only recent, newly completed turns can benefit from the optional sampling log.
+# Never scan logs while importing or displaying historical records.
+REPORT_AGE = timedelta(minutes=10)
 
 
 class MainTail(Reader):
-    def __init__(self, store, path, epoch):
+    def __init__(self, store, path, epoch, log_root=None):
         super().__init__(store, path, "live")
         self.epoch = epoch
+        self.log_root = log_root
         self.key = "bg:" + store.key("monitor", PARSER_VERSION, epoch, str(path))
         self.current = None
         self.identity = None
         self.anchor = None
+        self.branch = False
         self.last_used = monotonic()
+
+    def begin(self, tid, stamp, offset):
+        super().begin(tid, stamp, offset)
+        self.started = None
+        self.requests = set()
+        self.response_ids = []
+        self.saw_final = False
 
     def emit(self, offset, stamp):
         from .codex_test import PREFIX
@@ -48,7 +50,8 @@ class MainTail(Reader):
         if self.turn["prompt"].lstrip().replace("\r\n", "\n").startswith(PREFIX):
             return 0
         start = timestamp(self.turn["timing"]["started_at"])
-        if not self.lower <= start <= timestamp(stamp) <= self.upper:
+        end = timestamp(stamp)
+        if not self.lower <= start <= end <= self.upper:
             return 0
         event = Event(
             **self.turn,
@@ -61,17 +64,97 @@ class MainTail(Reader):
                 self.turn["phase"],
             ),
         )
-        return int(
-            ingest(self.store, event, private_only=True, background_epoch=self.epoch)[
-                "accepted"
-            ]
+        reports = set(self.rerouted_models)
+        receipt = {}
+        if (
+            event.phase == "final"
+            and self.log_root is not None
+            and self.started is not None
+            and self.lower <= self.started <= end
+            and self.upper - end <= REPORT_AGE
+        ):
+            # The same bounded, read-only verifier as the per-turn footer.
+            # Never use a configured/requested model as a server report.
+            try:
+                names = logged_models(
+                    self.log_root, self.owner, event.message_id, self.started, end
+                )
+            except (ValueError, TypeError, OverflowError):
+                # Malformed optional trace rows must not discard the final turn.
+                names = []
+            sampled = {name for name in names if safe_name(name)}
+            if self.rollout_enabled and self.response_ids:
+                from .receipt_bridge import bridge_active
+                from .receipt_cache import combine, observed
+
+                receipt = receipts(
+                    self.log_root, self.owner, self.response_ids, self.started, end
+                )
+                from types import SimpleNamespace
+
+                def lookup():
+                    with self.store.db() as db:
+                        return observed(
+                            SimpleNamespace(db=db, key=self.store.key),
+                            self.response_ids,
+                            self.started,
+                            end,
+                            final=True,
+                            witnessed=self.saw_final and bool(event.text),
+                        )
+
+                live = lookup()
+                # A fresh task_complete can precede the collector's SQLite commit.
+                # Keep the delay bounded and outside any open DB transaction.
+                if (
+                    not live
+                    and (datetime.now(UTC) - end).total_seconds() < 0.4
+                    and bridge_active(self.store.root)
+                ):
+                    from time import sleep
+
+                    for seconds in (0.06, 0.18):
+                        sleep(seconds)
+                        live = lookup()
+                        if live:
+                            break
+                receipt = combine(receipt, live)
+                if header := receipt.get("response_header_model"):
+                    sampled.add(header)
+            reports.update(sampled)
+            if len(sampled) == 1:
+                event.metadata.model_slug = next(iter(sampled))
+        if len(self.requests) == 1 and not event.metadata.reroute_count:
+            event.metadata.requested_model_slug = next(iter(self.requests))
+        result = ingest(
+            self.store,
+            event,
+            private_only=True,
+            background_epoch=self.epoch,
+            background_reports=sorted(reports),
+            background_requests=sorted(self.requests),
+            response_receipt=receipt,
         )
+        return int(result["accepted"])
 
     def consume_record(self, obj, start, end):
         if obj is None:
             self.turn = None
             return 0
         outer, payload = obj.get("type"), obj.get("payload")
+        if outer is None and obj.get("method") == "model/rerouted" and self.turn:
+            params = obj.get("params")
+            if (
+                isinstance(params, dict)
+                and params.get("threadId") == self.owner
+                and params.get("turnId") == self.turn["message_id"]
+            ):
+                obj = {
+                    "type": "event_msg",
+                    "timestamp": obj.get("timestamp") or self.last_stamp,
+                    "payload": {**params, "type": "model/rerouted"},
+                }
+                outer, payload = obj["type"], obj["payload"]
         if obj.get("method") == "thread/started" and outer is None:
             return super().consume(obj, start, end) if self.turn else 0
         if not isinstance(payload, dict) or outer not in (
@@ -102,6 +185,15 @@ class MainTail(Reader):
             if not isinstance(tid, str) or not tid:
                 self.turn = None
                 return 0
+            # A branch can reference prior context. Only its own task_started
+            # may open a turn, never a standalone replayed turn_context.
+            if self.branch and (
+                payload.get("thread_id", self.owner) != self.owner
+                or outer == "turn_context"
+                and (not self.turn or tid != self.turn["message_id"])
+            ):
+                self.turn = None
+                return 0
             identity = self.store.key("turn", tid)
             if identity != self.current:
                 self.turn = None
@@ -111,6 +203,35 @@ class MainTail(Reader):
                     self.begin(tid, obj["timestamp"], start)
         if not self.turn:
             return 0
+        if outer == "response_item" and kind in (
+            "function_call",
+            "custom_tool_call",
+            "message",
+        ):
+            self.saw_final = (
+                kind == "message"
+                and payload.get("role") == "assistant"
+                and payload.get("phase") == "final_answer"
+            )
+        if tid == self.turn["message_id"]:
+            if outer == "event_msg" and kind == "task_started":
+                self.started = timestamp(obj["timestamp"])
+            elif outer == "token_usage_record":
+                from .reply_transport import _identifier
+
+                requested = payload.get("model")
+                rid = _identifier(payload.get("response_id"))
+                if payload.get("thread_id") == self.owner:
+                    # A missing final ID must not inherit an earlier tool receipt.
+                    if not self.response_ids or rid != self.response_ids[-1]:
+                        self.response_ids.append(rid)
+                    if (
+                        rid
+                        and isinstance(requested, str)
+                        and re.fullmatch(MODEL_IDENTIFIER, requested)
+                        and safe_name(requested)
+                    ):
+                        self.requests.add(requested)
         if (
             outer == "event_msg"
             and kind
@@ -137,9 +258,12 @@ class MainTail(Reader):
             stat = os.fstat(stream.fileno())
             self.upper = max(self.upper, datetime.now(UTC))
             signature = (stat.st_ino, stat.st_mtime_ns, stat.st_size)
-            header = main_header(stream)
+            header = main_header(stream, self.store)
             if header is None:
                 return 0, signature
+            # Retain the raw identifier only in memory, never in checkpoints.
+            self.owner = header["payload"]["id"]
+            self.branch = bool(header["payload"].get("forked_from_id"))
             session_started = timestamp(
                 header["payload"].get("timestamp") or header.get("timestamp")
             )
@@ -295,7 +419,7 @@ class SessionTails:
                         previous = self.prior.get(key)
                         if self.seen.get(path) != sig:
                             with path.open("rb") as stream:
-                                if main_header(stream) is None:
+                                if main_header(stream, self.store) is None:
                                     self.seen[path] = sig
                                     continue
                         elif previous is None:
@@ -311,7 +435,9 @@ class SessionTails:
                     if self.seen.get(path) == sig:
                         continue
                     if path not in self.readers:
-                        self.readers[path] = MainTail(self.store, path, self.epoch)
+                        self.readers[path] = MainTail(
+                            self.store, path, self.epoch, self.root.parent
+                        )
                     count, complete = self.readers[path].read(settings, upper)
                     accepted += count
                     self.seen[path] = complete

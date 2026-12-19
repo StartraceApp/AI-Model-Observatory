@@ -19,6 +19,7 @@ DEFAULTS = {
     "capture_enabled": True,
     "codex_enabled": True,
     "monitor_enabled": False,
+    "reminders_enabled": True,
     "rollouts_enabled": True,
     "features_enabled": True,
     "inference_enabled": True,
@@ -40,6 +41,10 @@ def home():
     return Path(
         os.environ.get("AMO_HOME") or user_data_dir("AMO", appauthor=False)
     ).resolve()
+
+
+def local_key(salt, *parts):
+    return hmac.new(salt, dump(parts).encode(), hashlib.sha256).hexdigest()[:32]
 
 
 def digest(value):
@@ -98,9 +103,7 @@ class Store:
             db.close()
 
     def key(self, *parts):
-        return hmac.new(self.salt, dump(parts).encode(), hashlib.sha256).hexdigest()[
-            :32
-        ]
+        return local_key(self.salt, *parts)
 
     @staticmethod
     def settings(db):

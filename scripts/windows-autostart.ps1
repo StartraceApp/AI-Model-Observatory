@@ -27,7 +27,7 @@ $manageIdentity = -not $StagingDirectory -and $Component -in @('All','Notificati
 function Get-IdentityState {
     if (-not (Test-Path -LiteralPath $aumidPath)) { return 'absent' }
     $values = Get-ItemProperty -LiteralPath $aumidPath
-    if ($values.AMOInstallRoot -eq $installRoot -and $values.DisplayName -eq 'AI Model Observatory') { return 'installed' }
+    if ($values.AMOInstallRoot -eq $installRoot -and $values.DisplayName -in @('AI Model Observatory','Startrace')) { return 'installed' }
     return 'conflict'
 }
 function Remove-OwnedIdentity {
@@ -104,7 +104,7 @@ try {
         $newKey=New-Item -Path $aumidParent -Name $aumidName -ErrorAction Stop
         try {
             $newKey.SetValue('AMOInstallRoot',$installRoot)
-            $newKey.SetValue('DisplayName','AI Model Observatory')
+            $newKey.SetValue('DisplayName','Startrace')
         } finally {
             $newKey.Close()
         }

@@ -1,4 +1,16 @@
-# AI Model Observatory
+# <img src="web/public/amo-orbit.svg" width="36" alt=""> 星鉴 · Startrace
+
+星鉴把你选择的模型、请求型号、服务端回执和行为指纹放在一起，方便逐条核对 Codex 回复。保留原项目名 AI Model Observatory 和 AMO 命令、数据目录、端口，以兼容已有安装。
+
+- [模型体检站](docs/probes.md)支持一键全检和勾选单项，显示用量、进度及各项判断依据。手动检测不限次数，消耗 Codex 订阅用量，不占自动复测额度。自动复测可选项目和每天 1 至 3 组的上限。
+- [闭卷题库](docs/gray-lab.md)支持一键灰测，自动带入最近配置的型号，允许手动修改。每次调用一次 Codex 订阅，也可粘贴答案离线评分。
+- 监控概览上的铃铛默认开启，点击切换静音。静音保留监测和记录，恢复后只提醒新事件。
+- [数字指纹和分词器](docs/probes.md)使用内置的 [Dubias 参考库](docs/dubias.md)。手动粘贴数字可离线比对。另行授权后，新后端指纹或连续不符会触发 Codex 订阅复测，每组最多 15 次。
+- [GitHub 自动更新](docs/updates.md)在设置里开启。发行包可自动升级，源码目录只检查版本，不覆盖本地编辑。
+
+希望在回复结束后直接看到终稿型号时，可在回执入口选择安装「AMO · 终稿回执」并在 Codex 审核。该提示使用客户端的警告栏或事件流，显示位置取决于客户端。
+
+Windows 发行包解压到固定目录后，双击 `Install-AMO.cmd`。使用 `Start.cmd` 查看仪表盘。如需从原 Codex 图标接收回执，双击 `Codex-Receipts.cmd`，输入 Y 设置一次，R 可撤销。完全退出客户端后再用原图标打开，必要时重新登录 Windows。单次体验可用 `Codex-Observed.cmd`。[响应型号与安装说明](docs/observed-codex.md) · [回复旁链接的安装与撤销](docs/codex-hook.md)
 
 **当前优先测试 Codex 桌面模型。** 双击 Start.cmd 打开实时页，在 Codex 专区切换日常任务与主动诊断成绩。双击 Codex-Study.cmd 可查看只读汇总。桌面测试无需安装浏览器扩展。参见[测试与评分](docs/codex-tests.md)、[历史主会话导入](docs/codex-history.md)和[统计口径](docs/codex-study.md)。
 

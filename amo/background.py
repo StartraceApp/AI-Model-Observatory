@@ -12,30 +12,28 @@ from time import monotonic
 from .codex import session_root
 from .codex_history import timestamp
 from .monitor_capture import SessionTails, epoch_from
+from .monitor_policy import pause_reason
 from .storage import Store, dump, now
 
 INTERVAL = 15
 EVALUATE_SECONDS = 300
 
 
-def pause_reason(policy):
-    if not policy["capture_enabled"]:
-        return "capture_paused"
-    if not policy["codex_enabled"]:
-        return "codex_paused"
-    if policy["save_raw"] or policy["store_vectors"]:
-        return "privacy_settings"
-    if not policy["features_enabled"]:
-        return "features_paused"
-    return None
-
-
 def reset_epoch(db):
+    from .monitor_signals import prime_reported_trend, prime_trend
+    from .probe_queue import cancel_pending, prime
+
+    cancel_pending(db)
     # A new opt-in, resume or data wipe must never replay a disabled interval.
+    start = now()
     db.execute(
-        "INSERT OR REPLACE INTO settings VALUES ('monitor_since',?)", (dump(now()),)
+        "INSERT OR REPLACE INTO settings VALUES ('monitor_since',?)", (dump(start),)
     )
     db.execute("DELETE FROM cursors WHERE id LIKE 'bg:%'")
+    prime(db)
+    if Store.settings(db)["monitor_enabled"]:
+        prime_trend(db, start)
+        prime_reported_trend(db, start)
 
 
 def configure(db, updates):
@@ -43,10 +41,46 @@ def configure(db, updates):
     for key, value in updates.items():
         db.execute("INSERT OR REPLACE INTO settings VALUES (?,?)", (key, dump(value)))
     after = before | updates
+    if before["reminders_enabled"] and not after["reminders_enabled"]:
+        # Keep the audit trail, but retire outstanding deliveries, including
+        # any leases held by the worker, before committing the preference.
+        db.execute(
+            """UPDATE monitor_alerts SET delivery_status='muted',delivery_token=NULL
+            WHERE delivery_status IN ('pending','leased','retry')"""
+        )
+    elif not before["reminders_enabled"] and after["reminders_enabled"]:
+        # A reply may only be indexed after the user unmutes.
+        db.execute(
+            "INSERT OR REPLACE INTO settings VALUES ('reminders_since',?)",
+            (dump(now()),),
+        )
+    if after["monitor_enabled"] and any(
+        before[k] != after[k]
+        for k in ("rollouts_enabled", "drift_enabled", "inference_enabled")
+    ):
+        from .monitor_signals import prime_reported_trend, prime_trend
+
+        start = now()
+        prime_trend(db, start)
+        prime_reported_trend(db, start)
+    if before["rollouts_enabled"] != after["rollouts_enabled"]:
+        from .monitor_catalog import CURSOR
+        from .probe_queue import cancel_pending
+
+        # Re-establish a quiet baseline after a pause, without replaying
+        # changes to the model catalog that happened while auditing was off.
+        db.execute("DELETE FROM cursors WHERE id=?", (CURSOR,))
+        db.execute("DELETE FROM cursors WHERE id GLOB 'bg:receipt-v1:*'")
+        db.execute("DELETE FROM cursors WHERE id GLOB 'bg:probe-*'")
+        cancel_pending(db)
     if before["monitor_enabled"] != after["monitor_enabled"] or (
         after["monitor_enabled"] and pause_reason(before) != pause_reason(after)
     ):
         reset_epoch(db)
+    elif not before["rollouts_enabled"] and after["rollouts_enabled"]:
+        from .probe_queue import prime
+
+        prime(db)
 
 
 def coverage(db, since):
@@ -91,6 +125,8 @@ def status(store):
             pass
     if enabled and pause_reason(settings):
         state, reason = "paused", pause_reason(settings)
+    if not settings["reminders_enabled"]:
+        delivery = dict(delivery, mode="dashboard", last_error=None)
     return {
         "enabled": enabled,
         "running": state == "running",
@@ -165,9 +201,14 @@ class BackgroundMonitor:
             self.last_eval = float("-inf")
         if changed or monotonic() - self.last_eval >= EVALUATE_SECONDS:
             from .monitor_alerts import update_alerts
+            from .probe_queue import discover
+            from .receipt_cache import prune
 
             try:
                 update_alerts(self.store, since)
+                discover(self.store, since)
+                with self.store.db(True) as db:
+                    prune(db, datetime.now(UTC))
                 self.last_eval = monotonic()
             except (ValueError, OSError, sqlite3.Error, RuntimeError):
                 self.last_eval = float("-inf")
@@ -192,6 +233,12 @@ class BackgroundMonitor:
             if not pending:
                 break
             alert = pending[0]
+            with self.store.db() as db:
+                if not db.execute(
+                    "SELECT 1 FROM monitor_alerts WHERE id=? AND delivery_token=?",
+                    (alert["id"], alert["delivery_token"]),
+                ).fetchone():
+                    break
             result = notify(alert, self.store.root)
             mark_delivery(
                 self.store,

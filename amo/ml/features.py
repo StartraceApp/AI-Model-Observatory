@@ -14,6 +14,18 @@ from statistics import fmean, pstdev
 
 VERSION = "behavior-1"
 PREFIXES = (64, 128, 256, 512, 1024)
+STRUCTURE = (
+    "newlines",
+    "space",
+    "sentence_chars_mean",
+    "sentence_chars_sd",
+    "paragraph_chars_mean",
+    "word_chars_mean",
+    "list",
+    "heading",
+    "code_blocks",
+    "code_indent",
+)
 CJK = r"[\u3400-\u9fff]"
 WORDS = re.compile(CJK + r"|[^\W\d_]+|\d+|[^\w\s]|_", re.UNICODE)
 PRIVATE = re.compile(

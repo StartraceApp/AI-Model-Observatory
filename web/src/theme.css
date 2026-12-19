@@ -1,0 +1,330 @@
+/* The control stays live above the soft-edged change of palette. */
+@property --theme-radius {
+  syntax: "<length>";
+  initial-value: 0px;
+  inherits: false;
+}
+@keyframes theme-reveal {
+  from {
+    --theme-radius: 0px;
+  }
+  to {
+    --theme-radius: var(--theme-reach);
+  }
+}
+:root[data-theme-changing] :is(.mh-page, .mh-topbar, .reply-page, .pair-stage) {
+  transition: none;
+}
+:root[data-theme-changing]::view-transition {
+  pointer-events: none;
+}
+:root[data-theme-changing]::view-transition-group(*) {
+  animation: none;
+}
+:root[data-theme-changing]::view-transition-old(root),
+:root[data-theme-changing]::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+:root[data-theme-changing]::view-transition-new(root) {
+  animation: theme-reveal 580ms cubic-bezier(0.25, 0.64, 0.29, 1) both;
+  mask-image: radial-gradient(
+    circle at var(--theme-origin),
+    #000 calc(var(--theme-radius) - 88px),
+    transparent var(--theme-radius)
+  );
+}
+:root[data-theme-changing]::view-transition-old(appearance) {
+  display: none;
+}
+:root[data-theme-changing]::view-transition-new(appearance) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme-changing]::view-transition-new(root) {
+    animation: none;
+    mask-image: none;
+  }
+}
+
+.theme-picker {
+  --cell: 66px;
+  --height: 31px;
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, var(--cell));
+  isolation: isolate;
+  flex: none;
+  border-radius: 999px;
+  padding: 3px;
+  background: color-mix(in srgb, var(--ink) 4%, var(--bg));
+  border: 1px solid var(--line);
+  view-transition-name: appearance;
+}
+.theme-picker::before {
+  content: "";
+  position: absolute;
+  inset: 3px auto 3px 3px;
+  width: var(--cell);
+  background: linear-gradient(
+    110deg,
+    color-mix(in srgb, var(--accent) 24%, var(--panel)),
+    var(--panel) 33%,
+    color-mix(in srgb, var(--accent) 17%, var(--panel)) 56%,
+    color-mix(in srgb, var(--muted) 22%, var(--panel))
+  );
+  background-size: 260% 100%;
+  box-shadow:
+    0 1px 4px #0002,
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent);
+  border-radius: inherit;
+  transition:
+    transform 0.42s var(--ease),
+    background-position 0.5s var(--ease);
+  z-index: -1;
+}
+.theme-picker[data-mode="auto"]::before {
+  transform: translateX(100%);
+  background-position: 50% 50%;
+}
+.theme-picker[data-mode="dark"]::before {
+  transform: translateX(200%);
+  background-position: 100% 50%;
+}
+.theme-picker label,
+.theme-options label {
+  display: flex;
+  position: relative;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border-radius: inherit;
+  cursor: pointer;
+  color: var(--muted);
+  white-space: nowrap;
+  user-select: none;
+  transition: color 0.2s;
+}
+.theme-picker label {
+  height: var(--height);
+  font-size: 12px;
+  font-weight: 500;
+}
+.theme-picker input[type="radio"],
+.shell .theme-options input[type="radio"] {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+  padding: 0;
+}
+.theme-picker label:has(:checked),
+.theme-options label:has(:checked) {
+  color: var(--soft-ink);
+  font-weight: 600;
+}
+.theme-picker label:has(:checked) svg,
+.theme-options label:has(:checked) svg {
+  color: var(--accent);
+}
+.theme-picker label:has(:focus-visible),
+.theme-options label:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.theme-picker label:hover,
+.theme-options label:hover {
+  color: var(--ink);
+}
+.theme-picker svg,
+.theme-options svg {
+  pointer-events: none;
+  flex: none;
+  transition: transform 0.34s var(--ease);
+}
+.theme-picker label:hover svg,
+.theme-options label:hover svg {
+  transform: scale(1.1);
+}
+.theme-picker label:active svg {
+  transform: scale(0.85);
+}
+@keyframes theme-orbit {
+  0% {
+    transform: rotate(-35deg) scale(0.8);
+  }
+  60% {
+    transform: rotate(7deg) scale(1.12);
+  }
+  100% {
+    transform: rotate(0deg) scale(1);
+  }
+}
+.theme-picker label:has(:checked) svg {
+  animation: theme-orbit 0.48s var(--ease);
+}
+@media (forced-colors: active) {
+  .theme-picker label:has(:checked),
+  .theme-options label:has(:checked) {
+    outline: 2px solid Highlight;
+  }
+}
+
+.theme-caption,
+.theme-caption span,
+.theme-times span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.theme-caption {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.shell .theme-caption h2 {
+  margin: 0;
+}
+.theme-caption span {
+  font-size: 13px;
+  color: var(--soft-ink);
+}
+.theme-caption svg {
+  color: var(--accent);
+}
+.shell .theme-rules > p {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 6px 0 0;
+}
+.theme-options {
+  margin-top: 15px;
+}
+.theme-options,
+.theme-times {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.theme-options label {
+  border-radius: 9px;
+  min-height: 40px;
+  gap: 8px;
+  padding: 6px 8px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  transition:
+    color 0.2s,
+    border-color 0.25s,
+    background-color 0.25s;
+}
+.theme-options label:has(:checked) {
+  background: var(--soft);
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
+}
+.theme-times {
+  margin-top: 16px;
+  animation: arrive 0.3s var(--ease);
+}
+.theme-times span {
+  font-size: 13px;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+.theme-times label {
+  min-width: 0;
+}
+.shell .theme-times input[type="time"] {
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+  min-height: 40px;
+  cursor: pointer;
+}
+.theme-times input[aria-invalid="true"] {
+  border-color: var(--negative);
+}
+.shell .theme-rules #theme-error {
+  color: var(--negative);
+  margin: 9px 0 0;
+}
+
+@media (max-width: 1250px) {
+  .theme-picker {
+    --cell: 34px;
+    --height: 30px;
+  }
+  .theme-picker label span {
+    display: none;
+  }
+}
+@media (max-width: 1199px) {
+  .shell .content[data-page="6"] .settings-side > section.theme-rules {
+    grid-row: 2;
+  }
+  .shell .content[data-page="6"]:has(> .notice) .settings-side > section.theme-rules {
+    grid-row: 3;
+  }
+}
+@media (min-width: 761px) and (max-width: 940px) {
+  .mh-nav:lang(en) {
+    width: clamp(322px, 43vw, 404px);
+  }
+  .mh-nav:lang(en) > :is(a, span) {
+    font-size: 13px;
+    text-align: center;
+  }
+}
+@media (max-width: 760px) {
+  .mh-actions select {
+    margin-right: 4px;
+  }
+}
+@media (max-width: 420px) {
+  .mh-topbar .mh-actions {
+    gap: 1px;
+  }
+  .mh-actions select {
+    font-size: 12px;
+    margin: 0;
+  }
+  .theme-picker {
+    --cell: 30px;
+    --height: 29px;
+  }
+  .theme-picker label svg {
+    width: 16px;
+    height: 16px;
+  }
+  .theme-options,
+  .theme-times {
+    gap: 8px;
+  }
+  .theme-options label {
+    font-size: 13px;
+    padding: 6px 3px;
+    gap: 5px;
+  }
+  .shell .theme-times input[type="time"] {
+    padding: 7px 5px;
+    font-size: 13px;
+  }
+}
+@media (max-width: 420px) {
+  .mh-topbar:lang(en) .orbit-brand {
+    font-size: 0;
+    gap: 0;
+  }
+}
+@media (max-width: 369px) {
+  .mh-topbar .orbit-brand {
+    font-size: 0;
+    gap: 0;
+  }
+  .theme-options:lang(en) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

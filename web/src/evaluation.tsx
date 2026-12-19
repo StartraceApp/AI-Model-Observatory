@@ -19,11 +19,7 @@ export function Evaluation({ load }: { load: () => Promise<Obj[]> }) {
       <section>
         <h2>{t("独立评估")}</h2>
         <p>
-          {error
-            ? t("读取评估报告失败。")
-            : t(
-                "当前实例尚无已启用的分类器报告。训练并校准后可查看独立测试混淆矩阵。",
-              )}
+          {error ? t("读取评估报告失败。") : t("暂无分类器报告")}
         </p>
       </section>
     );
@@ -49,8 +45,7 @@ export function Evaluation({ load }: { load: () => Promise<Obj[]> }) {
                 <p>
                   {scheme === "C"
                     ? t("融合方案含报告元数据。")
-                    : t("独立行为分类。")}{" "}
-                  {t("以下闭集成绩按登记标签计算，包含拒识前预测。")}
+                    : t("独立行为分类。")}
                 </p>
                 <div className="stats">
                   {[

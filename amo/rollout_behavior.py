@@ -11,6 +11,7 @@ from functools import lru_cache
 import numpy as np
 from scipy.spatial.distance import cdist
 
+from .ml.features import STRUCTURE
 from .schema import safe_name
 
 METHOD = "codex-weekly-energy-1"
@@ -20,18 +21,6 @@ MAX_GROUPS = 8
 MAX_ROWS = 8192
 ANNUAL_ALPHA = 0.05
 WEEK_ALPHA = ANNUAL_ALPHA / 53
-STRUCTURE = (
-    "newlines",
-    "space",
-    "sentence_chars_mean",
-    "sentence_chars_sd",
-    "paragraph_chars_mean",
-    "word_chars_mean",
-    "list",
-    "heading",
-    "code_blocks",
-    "code_indent",
-)
 CONTROL = (
     "configured_model",
     "client_version",

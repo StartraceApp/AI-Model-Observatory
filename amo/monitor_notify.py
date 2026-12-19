@@ -16,6 +16,14 @@ _TITLES = {
     "suspected_routing_change": "行为证据达到疑似路由变化阈值",
     "reported_reroute": "客户端报告了模型重路由",
     "reported_switch": "客户端报告的模型标识发生变化",
+    "reported_mismatch": "服务端报告与请求或配置不符",
+    "response_mismatch": "响应体标识与请求或配置不符",
+    "suspected_fingerprint_mismatch": "连续回复的指纹偏向其他型号（推测）",
+    "fingerprint_trend": "多轮指纹偏离，建议核对",
+    "reported_fingerprint_trend": "回报与多轮指纹有差异",
+    "gray_model_observed": "首次观察到灰测型号",
+    "gray_catalog_added": "本机模型目录新增灰测标记",
+    "gray_catalog_released": "本机模型目录显示灰测转正式",
 }
 _PROBE_SECONDS = 30
 _lock = Lock()
@@ -56,6 +64,52 @@ def _model(value):
 
 
 def _body(kind, evidence):
+    if kind == "gray_catalog_added":
+        return f"本机目录已将 {_model(evidence.get('model'))} 标为灰测。"
+    if kind == "gray_catalog_released":
+        return f"本机目录已将 {_model(evidence.get('model'))} 从灰测标为正式。"
+    basis = "请求" if evidence.get("basis") == "requested" else "配置"
+    if kind == "reported_mismatch":
+        return (
+            f"{basis} {_model(evidence.get('requested'))}，"
+            f"服务端报告 {_model(evidence.get('reported'))}。"
+        )
+    if kind == "response_mismatch":
+        return (
+            f"{basis} {_model(evidence.get('requested'))}，"
+            f"响应体标识 {_model(evidence.get('response_model'))}。"
+        )
+    if kind == "reported_fingerprint_trend":
+        return (
+            f"最终响应体回报 {_model(evidence.get('requested'))}。"
+            f"最近 {_count(evidence.get('reference_n'))} 轮中有 {_count(evidence.get('support_n'))} 轮"
+            f"的回复特征偏向 {_model(evidence.get('candidate'))}。"
+            "仅供核对，无法据此判断实际路由。"
+        )
+    if kind == "fingerprint_trend":
+        return (
+            f"{basis} {_model(evidence.get('requested'))}，"
+            f"最近 {_count(evidence.get('reference_n'))} 轮中有 {_count(evidence.get('support_n'))} 轮"
+            f"的回复特征偏向 {_model(evidence.get('candidate'))}。"
+            "缺少最终回报，仅供核对。"
+        )
+    if kind == "suspected_fingerprint_mismatch":
+        return (
+            f"{basis} {_model(evidence.get('requested'))}，"
+            f"连续 {_count(evidence.get('support_n'))} 条更像 {_model(evidence.get('candidate'))}。"
+            "仅据回复特征推测，尚无服务端确认。"
+        )
+    if kind == "gray_model_observed":
+        basis = {
+            "reported": "服务端报告",
+            "response_body": "响应体",
+            "requested": "请求",
+            "configured": "配置",
+        }.get(
+            evidence.get("basis") if isinstance(evidence.get("basis"), str) else "",
+            "本轮",
+        )
+        return f"{basis}型号 {_model(evidence.get('model'))} 带有明确灰测标记。"
     if kind == "difference_observed":
         return f"{_count(evidence.get('flagged_groups'))} / {_count(evidence.get('tested_groups'))} 个同配置组达到周检验阈值。"
     if kind == "suspected_routing_change":
@@ -128,6 +182,12 @@ def _native(mode, xml=None, tag=None):
     except OSError:
         return "windows_notification_error"
     code = response.stdout.strip().decode("ascii", errors="ignore")
+    if (
+        mode in ("Validate", "ValidateDesktop")
+        and response.returncode == 0
+        and code == "valid"
+    ):
+        return code
     allowed = {
         "available",
         "submitted",

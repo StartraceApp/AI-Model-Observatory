@@ -136,7 +136,7 @@ function Invoke-DesktopReminder($document,[bool]$display) {
         $card.StartPosition='Manual'
         $card.FormBorderStyle='FixedToolWindow'
         $card.TopMost=$true
-        $card.Text='AI Model Observatory'
+        $card.Text='Startrace'
         $card.ClientSize=New-Object Drawing.Size(394,132)
         $null=$card.Handle
         if ([Amo.PassiveCard]::IsWindowVisible($card.Handle)) { throw 'Window unexpectedly visible.' }
@@ -226,8 +226,19 @@ try {
         $setting = $notifier.get_Setting().ToString()
     } catch {
         if ($_.Exception.GetBaseException().HResult.ToString('X8') -ne '80070490') { throw }
-        # Before the first sender record exists the property getter may throw
-        # ERROR_NOT_FOUND. Use the fallback only under affirmative shell policy.
+        # Windows may not create the sender's notification settings until
+        # its first Toast. Respect the same policy as the desktop fallback.
+        if ($Mode -eq 'Send') {
+            $permission = Get-DesktopPermission
+            if ($permission -ne 'allowed') { Write-Output $permission; return }
+            try {
+                $notifier.Show($toast)
+                Write-Output 'submitted'
+                return
+            } catch {
+                # A failed native submission can still use the passive card.
+            }
+        }
         Invoke-DesktopReminder $doc ($Mode -eq 'Send')
         return
     }

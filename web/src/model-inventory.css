@@ -1,0 +1,130 @@
+.model-inventory {
+  container-type: inline-size;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.reply-document .model-inventory details {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  padding: 0.95rem clamp(1rem, 3vw, 1.6rem);
+  margin-top: 1rem;
+}
+
+.model-inventory summary {
+  font-weight: 600;
+  line-height: 1.8;
+}
+
+.model-inventory summary small {
+  display: inline-block;
+  white-space: nowrap;
+  margin-inline-start: 6px;
+  font-weight: 400;
+}
+
+.model-inventory small,
+.model-inventory .inventory-note {
+  color: var(--muted);
+}
+
+.inventory-note {
+  font-size: 14px;
+}
+
+.model-inventory .inventory-daily {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  max-width: none;
+  font-variant-numeric: tabular-nums;
+  text-wrap: balance;
+}
+
+.inventory-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block: 12px;
+  font-size: 14px;
+}
+
+.inventory-tools input {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.inventory-tools small {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.inventory-scroll {
+  max-height: min(52svh, 32rem);
+  overflow: auto;
+  scrollbar-width: thin;
+}
+
+.model-inventory table {
+  white-space: normal;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.model-inventory thead th {
+  position: sticky;
+  top: 0;
+}
+
+.model-inventory table :is(th, td) {
+  padding: 9px 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.model-inventory tr > :nth-child(2) {
+  width: 32%;
+}
+
+.model-inventory tr > :nth-child(3) {
+  width: 21%;
+  text-align: end;
+}
+
+.inventory-scroll td small {
+  display: block;
+  font-size: 12px;
+}
+
+.inventory-scroll [data-state="ready"] {
+  color: var(--live);
+}
+
+.inventory-scroll strong {
+  color: var(--accent);
+}
+
+@container (max-width: 480px) {
+  .inventory-tools input {
+    flex-basis: 100%;
+  }
+  .inventory-tools :is(input, select) {
+    min-height: 44px;
+  }
+  .model-inventory table :is(th, td) {
+    padding: 8px 4px;
+    font-size: 13px;
+  }
+  .model-inventory tr > :nth-child(2) {
+    width: 34%;
+  }
+  .model-inventory tr > :nth-child(2):last-child {
+    width: 40%;
+  }
+  .model-inventory tr > :nth-child(3) {
+    width: 4.75rem;
+  }
+}

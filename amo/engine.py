@@ -1,12 +1,131 @@
 """Merge observations without replacing missing evidence with inferred labels."""
 
 import json
+import os
+import re
 from datetime import UTC, datetime, timedelta
 
-from .schema import Event, scrub
+from .schema import Event, reply_body, scrub
 from .storage import Store, dump
 
 EMPTY = {"status": "insufficient", "label": None, "probabilities": {}}
+# A model name can contain a middle dot, but never span the caption separator.
+_MODEL_PART = (
+    r"(?:(?! · )[\w .:/+()@#$%·-]){1,128}"
+    r"（(?:\d{1,3}(?:\.\d)?%|服务端|配置|请求|推测|参考)）(?:【灰测】)?"
+)
+_ID_PART = r"[\w.:/-]{1,128}(?:【灰测】)?"
+_COMPARISON_PART = re.compile(
+    rf"(?:(?:选择|配置|请求|回报|本轮回报|步骤回报|响应体) {_ID_PART}(?:、{_ID_PART})*|"
+    rf"(?:指纹 )?{_MODEL_PART}|回报未捕获|重启 Codex 接收回执|回执未接入|回执入口异常|待终稿回执|后台离线|"
+    r"⚠ (?:回报冲突|多个回报|回报不符|响应标识不符|配置不符|请求不符|指纹连续偏离)|"
+    r"⚠ 上条(?:回报不符|发生改道|响应标识不符|回报切换|疑似改道|指纹连续偏离)|"
+    r"提示 (?:上轮检测到)?多轮指纹偏离，建议核对|"
+    r"提示 上轮回报与多轮指纹有差异，建议核对|"
+    rf"(?:新灰测|转正式) {_ID_PART}|上条首次出现灰测)"
+)
+
+
+def _comparison_footer(line):
+    if not line.startswith("[") or not line.endswith("]") or len(line) > 4096:
+        return False
+    parts = line[1:-1].split(" · ")
+    return any(
+        p.startswith(
+            (
+                "回报",
+                "本轮回报 ",
+                "步骤回报 ",
+                "响应体 ",
+                "重启 Codex 接收回执",
+                "回执",
+                "待终稿回执",
+            )
+        )
+        for p in parts
+    ) and all(_COMPARISON_PART.fullmatch(part) for part in parts)
+
+
+_MONITOR_CAPTION = re.compile(
+    rf"\[(?:模型未知|{_MODEL_PART}(?: · {_MODEL_PART})*|"
+    r"本条回复的监测结果(?: · 配置模型 [\w.-]+)?|"
+    r"(?:模型未知|(?:本轮模型|模型|推测|配置|请求|参考) |配置模型 |实际模型未确认|"
+    r"本轮服务端报告(?:过的)?模型 |(?:草稿)?行为推测[ ：（]|风格推测(?:并列)?首选 )"
+    r"(?:[^\[\]\\\r\n]|\\[\[\]\\])* · (?:耗时暂不可用|"
+    r"(?:(?:(?:截至)?发送前)?已用|总?耗时) (?:\d+ 小时 )?(?:\d+ 分 )?\d+(?:\.\d+)? 秒))\]"
+)
+
+
+_MEMORY_CITATION = re.compile(
+    r"<oai-mem-citation>\r?\n<citation_entries>\r?\n"
+    r"(?:[^<>\r\n]+:\d+-\d+\|note=\[[^\r\n]*\]\r?\n)+"
+    r"</citation_entries>\r?\n<rollout_ids>\r?\n"
+    r"(?:[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\r?\n)*"
+    r"</rollout_ids>\r?\n</oai-mem-citation>"
+)
+
+
+def monitor_footer_candidate(text):
+    """Look past a terminal Codex citation only to find a candidate AMO link."""
+    text = text.rstrip("\r\n")
+    if text.endswith("</oai-mem-citation>"):
+        marker = text.rfind("\n<oai-mem-citation>")
+        if marker != -1 and _MEMORY_CITATION.fullmatch(text, marker + 1):
+            return text[:marker].rstrip("\r\n")
+    return text
+
+
+def _split_monitor_footer(text, reply):
+    body, _, last = monitor_footer_candidate(text).rpartition("\n")
+    port = os.environ.get("AMO_PORT", "18765")
+    target = f"(http://127.0.0.1:{port}/#reply/{reply})"
+    if last.endswith(target) and (
+        _MONITOR_CAPTION.fullmatch(last[: -len(target)])
+        or _comparison_footer(last[: -len(target)])
+    ):
+        return body.rstrip("\r\n"), last[1 : -len(target) - 1]
+    return text, None
+
+
+def without_monitor_footer(text, reply):
+    return _split_monitor_footer(text, reply)[0]
+
+
+_PREVIEW_SCORE = re.compile(
+    r"([A-Za-z0-9][A-Za-z0-9._:/+-]{0,127})（(\d{1,3}(?:\.\d)?)%）(【灰测】)?"
+)
+
+
+def _caption_models(caption, labels):
+    """Only the displayed, catalog-bound scores. Never a label for training or alerts."""
+    if not caption or not labels:
+        return None
+    from .reply_display import CAPTION_LIMIT
+
+    parts = caption.split(" · ")
+    start = next((i for i, part in enumerate(parts) if part.startswith("指纹 ")), None)
+    if start is None:
+        return None
+    shown = []
+    for item in parts[start:]:
+        match = _PREVIEW_SCORE.fullmatch(
+            item.removeprefix("指纹 ") if not shown else item
+        )
+        if not match:
+            break
+        name, value, gray = match.groups()
+        score = float(value)
+        if (
+            name not in labels
+            or len(shown) >= CAPTION_LIMIT
+            or any(m["name"] == name for m in shown)
+            or score > (shown[-1]["percent"] if shown else 100)
+        ):
+            return None
+        shown.append({"name": name, "percent": score, "gray": bool(gray)})
+    if shown and sum(m["percent"] for m in shown) <= 100 + len(shown) * 0.05:
+        return shown
+    return None
 
 
 def evidence(meta):
@@ -254,12 +373,37 @@ def monitor(store, db, r):
     return result.get("quarantine", False)
 
 
-def ingest(store: Store, event: Event, *, private_only=False, background_epoch=None):
+def ingest(
+    store: Store,
+    event: Event,
+    *,
+    private_only=False,
+    background_epoch=None,
+    background_reports=(),
+    background_requests=(),
+    response_receipt=None,
+):
     stamp = event.observed_at.astimezone(UTC).isoformat()
     thread = store.key(event.client, event.source, event.conversation_id)
     message = store.key(thread, event.message_id)
     receipt = store.key(event.client, event.source, event.event_id)
-    text = scrub(event.text)
+    training_thread = (
+        thread
+        if event.source == "live"
+        else store.key(event.client, "live", event.conversation_id)
+    )
+    training_message = (
+        message
+        if event.source == "live"
+        else store.key(training_thread, event.message_id)
+    )
+    # Identify our per-reply URL before scrub redacts all URLs.
+    caption = caption_models = None
+    if event.client == "codex":
+        body, caption = _split_monitor_footer(event.text, training_message)
+        text = reply_body(body) if background_epoch is not None else scrub(body)
+    else:
+        text = scrub(event.text)
     prompt = scrub(event.prompt)
     with store.db() as db:
         settings = store.settings(db)
@@ -405,7 +549,21 @@ def ingest(store: Store, event: Event, *, private_only=False, background_epoch=N
             from .ml import extract
 
             features = extract(text, prompt, timing, tools)
+            if (
+                background_epoch is not None
+                and settings["inference_enabled"]
+                and event.phase == "final"
+            ):
+                from .reply_similarity import add_text_evidence
+
+                labels = add_text_evidence(store.root, features, text)
+                caption_models = _caption_models(caption, labels)
         reported, comparison, conflicts = evidence(meta)
+        if background_epoch is not None and len(background_reports) > 1:
+            # A reroute identifies one request, not necessarily the final answer.
+            # Preserve its original metadata but never train on a disputed label.
+            reported, comparison = None, "unavailable"
+            conflicts.append("multiple_reports")
         inference = EMPTY.copy()
         if (
             settings["inference_enabled"]
@@ -464,10 +622,8 @@ def ingest(store: Store, event: Event, *, private_only=False, background_epoch=N
             "id": message,
             # Preserve separate observation histories while linking the same
             # platform message across live capture and later offline import.
-            "training_thread": store.key(event.client, "live", event.conversation_id),
-            "training_message": store.key(
-                store.key(event.client, "live", event.conversation_id), event.message_id
-            ),
+            "training_thread": training_thread,
+            "training_message": training_message,
             "client": event.client,
             "source": event.source,
             "conversation_id": thread,
@@ -490,12 +646,44 @@ def ingest(store: Store, event: Event, *, private_only=False, background_epoch=N
             "inference": inference,
             "drift": old.get("drift"),
         }
+        if background_epoch is not None:
+            if caption_models:
+                r["caption_models"] = caption_models
+            elif "text" not in event.model_fields_set and old.get("caption_models"):
+                r["caption_models"] = old["caption_models"]
+            if len(background_reports) > 1:
+                r["reported_models"] = background_reports
+            if background_requests:
+                r["requested_models"] = background_requests
+            if response_receipt:
+                from .reply_transport import system_fingerprint
+
+                for key in (
+                    "response_model",
+                    "response_header_model",
+                    "routing_conflict",
+                    "fingerprint_conflict",
+                ):
+                    if response_receipt.get(key):
+                        r[key] = response_receipt[key]
+                if (
+                    event.phase == "final"
+                    and settings["rollouts_enabled"]
+                    and not r.get("routing_conflict")
+                    and not r.get("fingerprint_conflict")
+                    and (
+                        fp := system_fingerprint(
+                            response_receipt.get("system_fingerprint")
+                        )
+                    )
+                ):
+                    r["system_fingerprint"] = fp
         raw = None
         if settings["save_raw"]:
             saved = json.loads(previous["raw"]) if previous and previous["raw"] else {}
             raw = dump(
                 {
-                    "text": text
+                    "text": scrub(event.text)
                     if "text" in event.model_fields_set
                     else saved.get("text", ""),
                     "prompt": prompt
@@ -644,6 +832,13 @@ def purge(store):
                 )
             ]
             db.execute("DELETE FROM replies WHERE updated_at<?", (cutoff,))
+            db.execute(
+                """DELETE FROM cursors WHERE id GLOB 'probe:job:*'
+                AND (json_extract(state,'$.created_at')<? OR
+                (json_extract(state,'$.reply_id') IS NOT NULL AND NOT EXISTS (
+                  SELECT 1 FROM replies WHERE replies.id=json_extract(cursors.state,'$.reply_id'))))""",
+                (cutoff,),
+            )
             for thread in threads:
                 refresh_thread(db, thread)
             db.execute(
@@ -651,6 +846,7 @@ def purge(store):
             )
             db.execute("DELETE FROM diagnostics WHERE created<?", (cutoff,))
             db.execute("DELETE FROM monitor_week_checks WHERE week_end<?", (cutoff,))
+            db.execute("DELETE FROM monitor_alerts WHERE time<?", (cutoff,))
             db.execute(
                 "DELETE FROM cursors WHERE id LIKE 'bg:%' AND json_extract(state,'$.updated')<?",
                 (cutoff,),

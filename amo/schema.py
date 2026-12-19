@@ -38,6 +38,11 @@ def scrub(value: str) -> str:
     return SECRET.sub("[已过滤]", value)
 
 
+def reply_body(value: str) -> str:
+    """Use the same line endings and boundaries for preview and collected text."""
+    return scrub(value.replace("\r\n", "\n").replace("\r", "\n").strip())
+
+
 def safe_name(value):
     if value is None:
         return None

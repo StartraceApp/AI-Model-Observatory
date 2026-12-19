@@ -7,23 +7,207 @@ import {
 } from "react";
 
 import { monitorCopy } from "./monitor-copy";
+import { reportCopy } from "./report-copy";
+import { labCopy } from "./lab-copy";
+import { dubiasCopy } from "./dubias-copy";
 // Chinese interface copy is the source key. Keep model IDs, prompts and evidence outside this catalog.
 const english = {
+  ...dubiasCopy,
+  ...labCopy,
+  ...reportCopy,
+  "本条匹配依据": "Evidence for this match",
+  使用与结果说明: "Monitor guide",
+  "网页核查只看扩展上报的在线记录。指纹库排除回放，候选样本还需完成审核并带有报告标签。":
+    "Web checks use only live extension records. The fingerprint library excludes replays. Candidate samples must be reviewed and carry a reported label.",
+  "雷达图取最近 500 次诊断，所选分区和难度下八项评分齐全时显示。":
+    "The radar chart uses the last 500 diagnostics and appears when all eight skills have scores for the selected split and difficulty.",
+  "暂无完整的 Codex 任务记录": "No completed Codex tasks",
+  "暂无 Codex 诊断记录": "No Codex diagnostics",
+  暂无分类器报告: "No classifier reports",
+  "有效评分 {count} 项": "Valid scores · {count}",
+  暂无指纹评分: "No fingerprint score",
+  暂无冻结基线: "No frozen baselines",
+  "怎样查看一条回复？":
+    "How do I inspect a reply?",
+  "在首页选择一条回复，再选候选模型。「查看本条详情」会按这个模型对比。再次点选模型或按 Esc 可取消选择。":
+    "Choose a reply and a candidate on the overview. View this reply opens that model’s comparison. Select it again or press Esc to clear the choice.",
+  "从聊天链接打开时，首页会停在对应回复。选「回到最新回复」或「跟随最新回复」可恢复实时更新。":
+    "A chat link keeps its reply in view. Choose Back to latest reply or Follow latest reply to resume live updates.",
+  "模型名称从哪里来？":
+    "Where does the model name come from?",
+  "「客户端配置」是 Codex 请求的型号。「服务端报告」取自日志中的模型标识。缺少报告时，观测台会用回复特征和参考样本做指纹比对。":
+    "The client configuration is the model requested by Codex. A service report comes from the model ID in the log. Without a report, the monitor compares the reply’s traits with reference samples.",
+  "标有「接近」的模型与第一名分数相近。增加候选或更换样本后，排名和分数都可能改变。":
+    "Close marks candidates near the leader. Changing the samples or adding candidates can change both rankings and scores.",
+  "匹配度怎么算？":
+    "How is the match calculated?",
+  "先把 100% 平分给所有候选，再根据回复结构和用词调整。变化量按百分点显示，四舍五入后可能有尾差。":
+    "The candidates start with equal shares of 100%. Structure and wording adjust each share. Changes are in percentage points, so rounded figures may not add up exactly.",
+  "怎么看特征对比？":
+    "How do I read the trait charts?",
+  "圆点代表本条回复，色带是同语种样本中间 50% 的范围。任务不同也会影响写法，落在色带外未必扣分。":
+    "The dot marks this reply. The band covers the middle 50% of same-language samples. Tasks affect style, so a value outside the band may still help the match.",
+  "展开一项，可以看到只把这项换成样本中位数后的得分。各项会相互影响，分数变化不能相加。":
+    "Expand a trait to see the score if just that value were replaced by the sample median. Traits interact, so these changes cannot be added together.",
+  "灰测和路由变化能说明什么？":
+    "What do rollout and routing signals show?",
+  "「灰测」标记表示该型号在分批开放。实验字段只对应日志里列出的功能，缺少分配记录也无法判断账号是否在对照组。":
+    "A limited rollout label marks a model being released in stages. Experiment fields apply only to the named feature. A missing assignment does not establish control group membership.",
+  "Daybreak 登记、压缩兼容标识、速度或写法变化，都无法单独确认模型切换。跨周比较按 UTC 周一零点划分，未发现差异也无法排除灰测。":
+    "Daybreak registration, compression compatibility IDs, speed and writing changes cannot establish a model switch on their own. Weeks start Monday at 00:00 UTC. Similar results do not rule out a rollout.",
+  "路由分析只比较不同对话中完整回复的文本评分。":
+    "Routing analysis compares text scores from completed replies in separate conversations.",
+  "哪些记录参与统计？":
+    "Which records are counted?",
+  "后台从启用后开始计数，总样本含已授权导入的历史。Codex 汇总只计去重后的完整任务，排除回放，独立于观测页筛选。":
+    "Background counts start when monitoring is enabled. Totals include authorized imports. Codex summaries count distinct completed tasks, exclude replays and ignore observation filters.",
+  "测试可重复计数，不能据此推断任务成功率。逐题用量显示最近 100 条，观测事件从最近 500 条中筛选当前页的记录。":
+    "Repeated test runs count separately and cannot establish task success rates. Per-item usage shows the latest 100 entries. Events for this page are drawn from the latest 500.",
+  "同一对话最多展示最近 12 条同条件回复，百分比是分类器给报告标签的概率。这些回复可能相互影响。":
+    "Thread evidence shows up to 12 recent comparable replies. The percentage is the classifier’s probability for the reported label. Replies in a thread can influence each other.",
+  "怎样比较诊断成绩？":
+    "How should I compare test results?",
+  "桌面测试以日志为准，手动测试的目标由你填写。比较时请对齐题库版本、维度、难度和分区。同一种子的验证题只计首次有效作答。":
+    "Desktop tests use logged targets. You enter the target for manual tests. Compare the same question bank version, skill, difficulty and split. Only the first valid validation answer per seed counts.",
+  "闭集评估按登记标签统计拒识前的结果。AlpacaEval 使用四组历史样本登记，另一组测试未知类别，成绩只适用于该实验。":
+    "Closed-set results use registered labels before rejection. AlpacaEval uses four historical sources as known classes and a fifth as unknown. Scores apply to that experiment only.",
+  "监控、通知和日夜模式怎么设置？":
+    "How do I set up monitoring, alerts and appearance?",
+  "桌面提醒遵循系统通知和勿扰设置。在「数据与设置」中选「跟随系统」或「定时切换」即可启用自动日夜模式。":
+    "Desktop alerts respect system notifications and Do Not Disturb. Under Data and settings, choose system appearance or a schedule to activate automatic switching.",
+  "已选回复": "Selected reply",
+  "选择模型，同步查看匹配度和详情": "Select a model to view its match and details",
+  "所选模型": "Selected model",
+  "回到最新回复": "Back to latest",
+  "跟随最新回复": "Follow latest",
+  "所选与最近的回复": "Selected and recent replies",
+  "采集动态": "Capture activity",
+  "近 24 小时": "Last 24 hours",
+  "当前页内每小时的 Codex 回复数": "Hourly Codex replies on this page",
+  "打开回复": "Open reply",
+  "回复字符数": "Reply characters",
+  "工具调用次数": "Tool calls",
+  "每小时回复数": "Replies per hour",
+  "仅统计本页记录": "Current page only",
+  ...{
+    "在 Windows 中双击项目目录里的 Pair.cmd，或在项目终端运行 amo pair。将五分钟内有效的配对码填在下方。": "On Windows, open Pair.cmd in the project folder, or run amo pair in the project terminal. Enter the five-minute pairing code below.",
+    "监控首页": "Monitor home",
+    "这条回复的监控结果": "Monitoring results for this reply",
+    "推测模型": "Estimated model",
+    "模型": "Model",
+    "本轮请求的模型": "Model requested for this turn",
+    "参考模型": "Reference model",
+    "【灰测】": " [Limited rollout]",
+    "（{percent}%）": " ({percent}%)",
+    "相对匹配度": "Relative match",
+    "候选模型分布": "Candidate matches",
+    "最新回复": "Latest reply",
+    "查看全部": "View all",
+    "查看本条详情": "View this reply",
+    "监控概览": "Monitor overview",
+    "综合判别分": "Ensemble discriminant",
+    "指纹推测": "Fingerprint estimate",
+    "目前仅有一种参考配置，无法比较。": "Only one reference configuration is available.",
+    "没有足够的模型信息。": "No model information available.",
+    "匹配度只表示候选之间的相似程度，不能证明真实型号。": "Relative matches compare candidates and cannot verify the underlying model.",
+    "指纹比对暂不可用，稍后可刷新重试。": "Fingerprint matching is unavailable. Refresh to try again.",
+    "正在比对指纹…": "Comparing fingerprints…",
+    "模型信息": "Model information",
+    "参考库共 {count} 条": "{count} reference samples in total",
+    "同语种结构样本": "Same-language structure samples",
+    "共 {count} 条参考回复": "{count} reference replies",
+    "接近": "Close",
+    "查看后台监控": "View monitor details",
+    "模型标识或回复特征出现明显变化时，提醒会显示在这里。": "Alerts appear here when a model identifier or reply behavior changes noticeably.",
+    "匹配结果": "Result",
+    "等待新的 Codex 回复": "Waiting for a new Codex reply",
+    "采集概览": "Collection summary",
+    " 或 ": " or ",
+    "{seconds} 秒": "{seconds} s",
+    "{minutes} 分 {seconds} 秒": "{minutes} min {seconds} s",
+    "查看匹配依据和技术详情": "Show matching evidence and technical details",
+    "回复结构对照": "Reply structure comparison",
+    "这条回复暂无可用的结构对照。": "No structural comparison is available for this reply.",
+    "Codex 受控采样": "Controlled Codex samples",
+    "公开模型回复集": "Public model responses",
+    "本机历史回复": "Local reply history",
+    "回复风格排名": "Reply style ranking",
+    "风格推测首选": "Top style match",
+    "风格推测并列首选": "Top style matches (tie)",
+    "次名": "Runner-up",
+    "排名分": "Ranking score",
+    "前两名分差": "Gap between the top two",
+    "十维结构相似度": "Similarity across ten structural features",
+    "收缩质心判别分": "Shrunken-centroid discriminant score",
+    "逻辑回归原始分": "Logistic regression logit",
+    "线性 SVM 决策分": "Linear SVM decision score",
+    "首选候选与参考样本的十维结构相似度": "Similarity to the top candidate’s reference samples across ten structural features",
+    "并列最接近": "Closest matches (tie)",
+    "最接近": "Closest match",
+    "结构相似度 {score}/100": "Structural similarity {score}/100",
+    "参考来源": "Reference source",
+    "同语种，跨题型": "Same language, across task types",
+    "样本标注的模型": "Model label in the dataset",
+    "样本请求的模型": "Model requested for the samples",
+    "参与比较的回复数": "Replies compared",
+    "正在读取这条回复的监控结果…": "Loading monitoring results for this reply…",
+    "正在等待这条回复完成采集。结果就绪后会自动显示。": "Waiting for this reply to be recorded. Results will appear automatically.",
+    "尚无这条回复的记录。后台采集已关闭或暂停，可在设置中查看原因。": "This reply has no record yet. Background capture is off or paused. See Settings for details.",
+    "尚未找到这条回复的记录。较早的回复可能未被采集，也可能已过保留期。": "No record for this reply was found. Older replies may not have been captured or may have expired.",
+    "无法读取监控结果。请检查本地服务和监控状态后重试。": "Monitoring results are unavailable. Check the local service and monitor status, then retry.",
+    "回复链接无效。请重新打开对应回复里的链接。": "Invalid reply link. Reopen the link from the corresponding reply.",
+    "正在监控 Codex": "Monitoring Codex",
+    "正在启动监控": "Starting the monitor",
+    "监控已暂停": "Monitoring paused",
+    "监控需要检查": "Monitoring needs attention",
+    "打开设置中的「接收观测事件」，即可继续采集。": "Turn on event capture in Settings to resume monitoring.",
+    "打开设置中的「允许 Codex 只读采集」，即可继续采集。": "Allow read-only Codex capture in Settings to resume.",
+    "打开设置中的「提取行为特征」，即可继续统计回复。": "Turn on behavior feature extraction in Settings to resume reply statistics.",
+    "后台监控要求关闭「保存过滤后的问答原文」和「保存语义向量」。请在设置中检查这两个开关。": "Background monitoring requires raw text and semantic vector storage to be off. Review both switches in Settings.",
+    "暂时无法读取本机 Codex 的会话目录。": "The local Codex session directory is unavailable.",
+    "后台服务已有一段时间没有完成检查。": "The background service has missed its expected check-in.",
+    "Codex 记录的模型标识发生变化": "Codex recorded a different model identifier",
+    "Codex 报告了请求改道": "Codex reported a rerouted request",
+    "回复特征提示模型可能发生变化": "Reply patterns suggest a possible model change",
+    "相同配置下，不同周的回复表现有差异": "Replies under the same configuration differed across weeks",
+    "无法读取监控状态": "Unable to read monitor status",
+    "正在读取监控状态": "Reading monitor status",
+    "设置": "Settings",
+    "详细分析": "Detailed analysis",
+    "本机监控": "Local monitor",
+    "请确认本机观测台服务已启动，再刷新状态。": "Check that the local Observatory service is running, then refresh.",
+    "每 {n} 秒检查一次本机对话，回复结束后自动更新记录。": "Checks local chats every {n} seconds and records completed replies.",
+    "在设置中开启「启用 Codex 后台监控」，即可记录后续对话。": "Enable Codex background monitoring in Settings to record new turns.",
+    "刷新": "Refresh",
+    "打开设置": "Open settings",
+    "已记录对话": "Chats recorded",
+    "已记录回复": "Replies recorded",
+    "最近的 Codex 回复": "Recent Codex replies",
+    "实时连接正在恢复，当前显示上次读取的回复。": "Reconnecting. Showing the last available replies.",
+    "Codex 配置的模型": "Configured in Codex",
+    "未记录": "Not recorded",
+    "服务端报告的模型": "Reported by server",
+    "未提供": "Not provided",
+    "回复耗时": "Reply duration",
+    "暂无回复记录": "No replies yet",
+    "当前页没有 Codex 回复": "No Codex replies on this page",
+    "模型变化提醒": "Model change alerts",
+    "查看提醒依据": "See alert evidence",
+    "暂无提醒": "No alerts yet",
+    "等待读取提醒": "Waiting for alerts",
+    "当 Codex 报告模型切换，或多次回复出现值得核查的变化，这里会说明原因。": "When Codex reports a model switch or a pattern of replies warrants a closer look, the reason appears here.",
+  },
   ...monitorCopy,
   灰测线索: "Rollout evidence",
   "检测 Codex 灰测线索": "Detect Codex rollout evidence",
   "Codex 灰测线索检测已暂停。": "Codex rollout detection is paused.",
   刷新线索: "Refresh evidence",
-  "实验分配只对应日志中命名的产品功能。压缩兼容标识、行为变化和响应速度都不能单独证明账号进入模型灰测或后端已切换。":
-    "An assignment applies only to the product feature named in the log. Compaction markers, behavior changes and response speed alone cannot establish model rollout enrollment or a backend switch.",
   "正在读取灰测线索…": "Loading rollout evidence…",
   "未能刷新灰测线索，已有快照可能过期。":
     "Could not refresh rollout evidence. The previous snapshot may be stale.",
   已记录显式分配变更: "Explicit assignment change recorded",
   已记录显式实验线索: "Explicit experiment evidence recorded",
   模型灰测证据不足: "Insufficient evidence of a model rollout",
-  "无法从这些记录判定账号是否参与底层模型灰测。":
-    "These records cannot determine whether this account participates in a rollout of the underlying model.",
   轮次中的产品实验: "Product experiments in observed turns",
   同配置跨周行为对照: "Behavior across weeks under the same configuration",
   观测到同配置行为分布变化:
@@ -35,30 +219,19 @@ const english = {
     "Records changed during collection. Refresh to see this week’s results.",
   "已检验周的样本发生变动。本周不再计算新的检验结论。":
     "Samples for a previously tested week changed. No new conclusion is computed for that week.",
-  "线程数包含各窗口的可用样本，每个线程至多贡献一次。组数只计满足样本量和检验预算的匹配组。差异值得进一步核对，未检出差异也不能排除灰测。":
-    "Thread counts include available samples, with each thread contributing at most once. Tested groups meet both sample size and testing budget requirements. A difference warrants further investigation. Finding no difference does not rule out a rollout.",
-  "窗口采用 UTC 周一零点作为边界，包含起点，不含终点。":
-    "Windows use Monday 00:00 UTC boundaries. Each start is inclusive and each end is exclusive.",
   前一窗口独立线程: "Distinct threads in the earlier window",
   后一窗口独立线程: "Distinct threads in the later window",
   满足可比条件的组: "Comparable groups tested",
   检出差异的组: "Groups with a detected difference",
   "Daybreak 线程通知": "Daybreak thread notifications",
-  "操作者提供的通知仅描述 Daybreak 功能登记，按主线程汇总。线程证据不增加显式轮次数，也不能用于判定模型灰测。":
-    "Operator-supplied notifications describe Daybreak feature enrollment only and are grouped by main thread. They do not add to turns with explicit evidence or establish enrollment in a model rollout.",
   有通知的线程: "Threads with notifications",
   出现已登记值: "Threads observed enrolled",
   出现未登记值: "Threads observed not enrolled",
   两种值均出现: "Threads with both values",
-  "同一线程可出现在两个登记计数中。缺少时间证据时无法判定状态转换。":
-    "A thread can occur in both enrollment counts. Without timing evidence, a transition cannot be inferred.",
   "没有符合范围的完整轮次。": "No eligible completed turns were found.",
   "现有轮次缺少可审核的字段记录。":
     "The available turns lack experiment-field coverage.",
-  "已检查范围内未发现显式线索，仍可能存在不可见的分配。":
-    "The parser found no explicit evidence in the inspected turns. Unreported assignments remain possible.",
-  "这里记录客户端可见的值和事件，无法判定服务端实验的影响范围。":
-    "These are client-visible values and events. They do not establish the scope or impact of a server-side experiment.",
+  "已检查范围内未发现显式线索。": "No explicit signals were found in the reviewed turns.",
   完整轮次: "Completed turns",
   "已检查 / 符合范围": "Parser-inspected / eligible",
   有显式线索的轮次: "Turns with explicit evidence",
@@ -66,16 +239,12 @@ const english = {
   可检查范围起点: "Earliest parser coverage",
   最早显式线索: "Earliest explicit evidence",
   按时间查看显式证据: "Explicit evidence timeline",
-  "按最近观测优先排列，最多展示 200 条。仅在同会话、版本、配置和强度可比且时间有严格先后时记录分配变更。":
-    "Up to 200 observations, newest first. A change requires strictly ordered timestamps in the same chat with comparable client version, configuration and effort.",
   分配值发生变化: "Assignment changed",
   观测到分配值: "Assignment observed",
   明确的发布事件: "Explicit rollout event",
   线索类型: "Evidence type",
   实验标识: "Experiment ID",
   上下文压缩兼容配置标识: "Context compaction compatibility marker",
-  "比较同一会话内相邻可比轮次的 model_info.comp_hash。仅展示本机可比的 12 位摘要。此标识反映上下文压缩配置的兼容性，无法据此推断实验分组或模型身份。":
-    "Compares model_info.comp_hash for comparable adjacent turns in the same chat. The 12-character digests are comparable only on this installation. The marker describes context compaction compatibility and cannot establish an experiment assignment or model identity.",
   已检查兼容标识的轮次: "Turns inspected for the marker",
   带兼容标识的轮次: "Turns with the marker",
   可比相邻轮次对: "Comparable adjacent pairs",
@@ -93,24 +262,13 @@ const english = {
   辅助观察: "Supporting observations",
   疑似行为变化轮次: "Turns with a suspected behavioral change",
   报告标识切换轮次: "Turns with a reported ID change",
-  "这些计数覆盖同一完整轮次范围，可与实验字段互不重叠，不计入显式分配变更。":
-    "These counts cover the same completed turns. They can occur independently of experiment fields and do not count as explicit assignment changes.",
   证据范围与限制: "Scope and limitations",
-  "仅观察客户端可见字段。": "Only client-visible fields are observed.",
-  "缺少分配记录无法证明属于对照组。":
-    "A missing assignment does not establish control-group membership.",
-  "行为异常无法确认实验分配。":
-    "A behavioral anomaly does not confirm an experiment assignment.",
   "部分轮次未由支持实验字段的解析器检查。":
     "Some turns were not inspected by a parser that supports experiment fields.",
   "部分记录缺少可比较的上下文。": "Some records lack comparable context.",
   "部分记录无法确定先后顺序。":
     "Some observations cannot be ordered unambiguously.",
   "当前列表仅显示部分证据。": "Only part of the evidence list is shown.",
-  "暂无完整的 Codex 任务记录。授权导入或开启只读采集后，按配置比较。":
-    "No completed Codex tasks yet. Import authorized sessions or enable read-only collection to compare configurations.",
-  "仅比较去重后的完整任务。日志中的测试计数来自日常工作，任务难度和工具权限可能不同。":
-    "Only distinct completed tasks are compared. Test counts come from everyday work. Task difficulty and tool permissions may vary.",
   按配置比较: "Compare configurations",
   客户端版本: "Client version",
   "任务 / 对话": "Tasks / chats",
@@ -120,25 +278,17 @@ const english = {
   缓存输入占比: "Cached input share",
   "调用 / 失败": "Tool calls / failures",
   "测试通过 / 失败": "Tests passed / failed",
-  "重路由按有记录的任务计数，旧日志参考请求和解析标识差异。缓存占比按有效输入量加权。破折号表示缺少数据。":
-    "Reroutes count tasks with recorded changes. Older logs use differences between requested and resolved IDs. Cache share is weighted by valid input volume. A dash indicates missing data.",
   "子代理 / 混合配置": "Subagent / mixed config",
   观测任务数: "Tasks observed",
   有子代理参与: "Subagent activity observed",
   同一任务包含多种配置: "Multiple configurations in one task",
   "命令、文件改动与测试明细": "Commands, file changes and tests",
-  "工具可能含嵌套调用。改动后测试仅表示同一任务内的先后顺序。重复运行可重复计数，不能据此推断任务成功率。":
-    "Tool records may include nested calls. Post-change tests reflect ordering within the task. Repeated runs can count more than once, so these counts cannot establish a task success rate.",
   "命令 / 失败": "Commands / failed",
   文件改动事件: "File change events",
   "改动后通过 / 失败": "After changes, passed / failed",
   重路由事件: "Reroute events",
   有结果的调用: "Calls with known outcomes",
-  "桌面测试的配置来自日志，手动诊断的目标由测试者填写。请在同一题库版本、维度、难度和分区内比较。成绩只描述受测请求，无法确认先前任务的后端。":
-    "Desktop tests use the configuration recorded in the log. Manual tests use the target entered by the tester. Compare scores within the same question bank version, skill, difficulty and split. Results describe the tested requests and cannot identify the backend for earlier tasks.",
   逐题用量与耗时: "Usage and timing by item",
-  "显示最近写入的至多 100 条桌面测试记录。耗时单位为毫秒。隐藏用例仅适用于编程题，破折号表示缺失或不适用。":
-    "Up to 100 recently recorded desktop tests. Times are in milliseconds. Hidden tests apply to coding items only. A dash means missing or not applicable.",
   隐藏用例: "Hidden tests",
   "通过 / 总数": "Passed / total",
   "首内容 / 总耗时": "First content / total",
@@ -153,11 +303,7 @@ const english = {
   平均得分: "Mean score",
   "重复 / 未评分": "Repeats / unscored",
   缺题目标识: "Missing item ID",
-  "暂无 Codex 诊断记录。打开诊断页不会发送模型请求。":
-    "No Codex diagnostics yet. Opening diagnostics sends no model requests.",
   "Codex 模型观测": "Codex model monitor",
-  "独立汇总 Codex 记录，排除回放，不受下方筛选影响。":
-    "Includes Codex records across the database, excluding replays. The filters below do not apply here.",
   "打开 Codex 诊断 →": "Open Codex diagnostics →",
   "无法更新 Codex 汇总，已有数据可能过期。":
     "Could not refresh the Codex summary. Previously loaded data may be stale.",
@@ -167,16 +313,12 @@ const english = {
   "仅有中间记录 {n} 项": "Partial records only · {n}",
   独立报告标识: "Separately reported ID",
   未观测到报告: "No report observed",
-  "配置仅表示客户端设置。报告取自单独的日志字段，两者都不能证明底层模型身份。":
-    "The configuration reflects client settings. The report comes from separate log fields. Neither proves the underlying model identity.",
   比较内容: "Comparison",
   日常任务: "Everyday tasks",
   "{n} 组": "Groups: {n}",
   诊断客户端: "Diagnostic client",
   网页采集核查: "Web capture check",
   核查最近24小时: "Check the last 24 hours",
-  "仅统计扩展声明的在线观测。排除导入和回放，仍需对照真实页面。":
-    "Only observations marked live by the collector. Imports and replays are excluded. Check against the actual page.",
   "没有在线样本，网页链路待验证。":
     "No live observations. Web capture remains unverified.",
   在线消息: "Live messages",
@@ -187,12 +329,8 @@ const english = {
   脱敏字段与缺口: "Redacted field coverage and gaps",
   核查失败: "Check failed",
   同一对话的连续证据: "Consecutive evidence in this chat",
-  "按时间列出最近至多 12 条同条件回复。百分比是文本分类器分配给报告标签的已知类概率。同一对话内的回复相互关联，仅供核查。":
-    "Up to 12 consecutive matched replies, in time order. Percentages are the text classifier’s closed-set probabilities for the reported label. Replies in one chat are dependent and shown for review only.",
   仅供描述性研究: "Descriptive research only",
   全库指纹覆盖: "Fingerprint inventory",
-  "只统计完整回复，排除回放。候选数按已审核且有报告标签的特征记录计算，训练前还需去重和分组。":
-    "Completed replies only, excluding replays. Candidates have reviewed features and a reported label. Deduplication and grouping still apply.",
   未收到完整样本: "No complete samples yet",
   仅客户端配置: "Client configuration only",
   仅页面标识: "DOM only",
@@ -208,8 +346,6 @@ const english = {
   持续路由变化: "Sustained routing change",
   "疑似变化，待核查": "Possible shift, review needed",
   已回到参考范围: "Back within reference range",
-  "行为变化不能证明后端切换。仅使用完整回复的独立文本评分，每组比较使用不同对话。":
-    "Behavioral changes cannot establish a backend switch. Each comparison uses independent text scores from completed replies in distinct chats.",
   "参照 / 近期支持": "Reference / recent support",
   "序贯证据 / 告警阈值": "Sequential evidence / alert threshold",
   候选方向: "Candidate direction",
@@ -264,11 +400,16 @@ const english = {
   "客户端 / 来源": "Client / source",
   报告标识: "Reported ID",
   行为归因: "Behavioral attribution",
+  本地分类器: "Local classifier",
+  目标型号: "Target model",
+  读取指纹失败: "Fingerprint unavailable",
+  仅一款参考模型: "Only one reference model",
+  "另有 {count} 个相近候选": "{count} other close matches",
+  按型号筛选: "Filter by model",
   首内容: "First content",
   总耗时: "Total time",
   状态: "Status",
-  "当前筛选范围内没有回复。可从终端导入会话，或在获得授权后连接采集器。":
-    "No replies match these filters. Import a conversation from the terminal or connect an authorized collector.",
+  当前筛选范围内没有回复: "No replies match these filters",
   回复证据: "Reply evidence",
   "关闭 ×": "Close ×",
   用户选择: "User selection",
@@ -299,8 +440,8 @@ const english = {
   鲁棒性: "Robustness",
   工具: "Tools",
   手动能力诊断: "Manual diagnostics",
-  "每题由你在目标客户端提交一次，可能消耗该客户端额度。成绩对应本次测试。编程题需要命令行隔离评分。":
-    "Submit each item once in the target client. This may use its quota. Scores describe this test only. Grade coding items in the isolated command-line runner.",
+  "提交题目可能消耗客户端额度。编程题需在命令行隔离评分。":
+    "Submitting questions may use client quota. Grade coding items in the isolated command-line runner.",
   能力维度: "Skill",
   数据分区: "Dataset split",
   训练: "Training",
@@ -320,8 +461,6 @@ const english = {
   建议下一题难度: "Suggested next difficulty",
   本地评分: "Score locally",
   验证题监控: "Validation monitoring",
-  "按客户端、配置、维度、难度和题库版本分组。同一种子的重复作答仅保留首次有效观测参与变化检测。冻结前请核对该组历史验证成绩处于稳定期。":
-    "Results are grouped by client, configuration, skill, difficulty and item bank version. Change detection uses the first valid result per seed. Check that historical validation scores were stable before freezing a baseline.",
   出现变化: "Change detected",
   监控中: "Monitoring",
   "确认该组历史验证样本适合作为稳定基线？":
@@ -348,6 +487,22 @@ const english = {
   模型观测台: "Model observatory",
   浅色模式: "Light mode",
   深色模式: "Dark mode",
+  自动模式: "Automatic mode",
+  外观模式: "Appearance",
+  浅色: "Light",
+  自动: "Auto",
+  深色: "Dark",
+  日夜切换: "Automatic appearance",
+  跟随系统: "Follow system",
+  定时切换: "Schedule",
+  浅色开始时间: "Light mode start time",
+  深色开始时间: "Dark mode start time",
+  "自动 · {theme}": "Auto · {theme}",
+  "手动 · {theme}": "Manual · {theme}",
+  "自动模式 · {rule}": "Auto · {rule}",
+  "本机时间 {time} 将切换为{theme}。": "Next switch to {theme} at {time} local time.",
+  "浅色和深色的开始时间不能相同。": "Light and dark modes must start at different times.",
+  "请填写两个完整的时间。": "Enter both start times.",
   关闭: "Close",
   客户端: "Client",
   全部客户端: "All clients",
@@ -376,19 +531,15 @@ const english = {
   近期回复: "Recent replies",
   回复记录: "Reply history",
   "查看公开历史实验 · AlpacaEval": "Public benchmark results · AlpacaEval",
-  "以下结果来自五组公开历史输出。四个来源参与登记，另一个来源用于未知类别测试。当前 ChatGPT 和 Codex 的归因能力仍需各自验证。":
-    "These results use five groups of historical public outputs. Four sources were registered and one was held out for unknown-source testing. Current ChatGPT and Codex attribution each require separate validation.",
   冻结基线: "Frozen baselines",
   恢复为新版本: "Restore as a new version",
   "可在完整回复的证据页审核样本并冻结基线。":
     "Open a completed reply to review its evidence and freeze a baseline.",
   观测事件: "Observed events",
-  "当前页关联的最近 500 条事件范围":
-    "Events linked to this page, drawn from the latest 500 events",
   没有匹配的事件: "No matching events",
   本地采集与隐私: "Local collection and privacy",
-  "后续问答将以过滤后的原文保存在本机。确认启用？":
-    "Store filtered text from future prompts and replies on this device?",
+  "后续问答将以过滤后的原文保存在本机。已有记录不受影响。确认启用？":
+    "Store filtered text from future prompts and replies on this device? Existing records will stay unchanged.",
   "详细记录保留天数，0 为长期保留":
     "Days to retain detailed records (0 keeps them indefinitely)",
   "立即按新的保留期清理过期记录？":
@@ -396,14 +547,14 @@ const english = {
   "原文开关只影响后续写入。删除独立备份及训练产物需在本机另行处理。":
     "The text setting applies to future writes. Remove separate backups and trained models locally.",
   导出观测记录: "Export observations",
-  "使用观测页筛选条件，覆盖全部分页。包含特征和证据，省略问答原文。":
-    "Export all pages matching the monitor filters. Files include features and evidence. Prompt and reply text is omitted.",
+  "全部筛选结果 · 特征和证据 · 不含原文":
+    "All filtered records · Features and evidence · No chat text",
   实例管理: "Instance management",
   "运行 amo doctor 查看安装状态，运行 amo pair 配对扩展。":
     "Run amo doctor to check the installation and amo pair to pair the extension.",
   退出本机面板: "Sign out of this dashboard",
-  "清空所有观测、诊断、基线和采集进度。输入 CLEAR 确认":
-    "Type CLEAR to delete all observations, diagnostics, baselines and collection progress.",
+  "清空所有观测、诊断、基线和采集进度。独立备份和训练产物将保留。输入 CLEAR 确认":
+    "Type CLEAR to delete all observations, diagnostics, baselines and collection progress. Separate backups and trained models will remain.",
   清空观测数据库: "Clear observation database",
   上一页: "Previous",
   下一页: "Next",
@@ -432,13 +583,9 @@ const english = {
   "逐题成绩 · 按测试时间": "Item scores over time",
   独立评估: "Independent evaluation",
   "读取评估报告失败。": "Could not load the evaluation reports.",
-  "当前实例尚无已启用的分类器报告。训练并校准后可查看独立测试混淆矩阵。":
-    "No active classifier reports are available. Train and calibrate a classifier to see its held-out confusion matrix.",
   方案: "Method",
   "融合方案含报告元数据。": "The combined method uses reported metadata.",
   "独立行为分类。": "Classification uses behavioral evidence.",
-  "以下闭集成绩按登记标签计算，包含拒识前预测。":
-    "Closed-set scores use registered labels and predictions before abstention.",
   已知测试样本: "Known test samples",
   准确率: "Accuracy",
   校准误差: "Calibration error",
@@ -477,8 +624,6 @@ const english = {
   "本页 {shown} 条 · 库内 {total} 条":
     "{shown} on this page · {total} in the database",
   "第 {page} 页": "Page {page}",
-  "最近 500 次诊断中，同分区同难度有 {count} 项有效评分。八项齐全后显示雷达图。":
-    "Among the last 500 tests, {count} scores match this split and difficulty. The radar chart appears once all eight skills have scores.",
   "{value}% 档": "{value}% band",
 } as const;
 export type Key = keyof typeof english;
@@ -552,6 +697,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   );
   useEffect(() => {
     document.documentElement.lang = locale;
+    document.title = locale === "en" ? "Startrace · Model observatory" : "星鉴 · 模型观测台";
     localStorage.setItem("amo.language", locale);
   }, [locale]);
   return (

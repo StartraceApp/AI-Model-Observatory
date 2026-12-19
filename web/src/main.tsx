@@ -6,11 +6,32 @@ import {
 } from "./i18n";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Evaluation } from "./evaluation";
 import { CodexStudy } from "./codex-study";
 import { CodexMonitor, type MonitorReport } from "./codex-monitor";
-import { Trends, Capability } from "./plots";
+import { DashboardBar, MonitorHome } from "./monitor-home";
+import { GrayLab, labMode } from "./gray-lab";
+import { ReleaseSettings, ReceiptHelp } from "./release-settings";
+import { Glyph, modelView, monitorHash, recordSummary, type ModelSummary } from "./reply-match";
+import { IdentityCheck } from "./identity-check";
+import { MatchReport } from "./match-report";
+import { ModelInventory } from "./model-inventory";
+import { useLinkedReply, type RecordLoader } from "./reply-record";
+import { OrbitArt, OrbitBrand } from "./orbit";
+import { ThemeProvider, ThemeRules } from "./theme";
 import "./style.css";
+import "./monitor-home.css";
+import "./workbench.css";
+import "./match-report.css";
+import "./theme.css";
+import "./gray-lab.css";
+import "./dubias-lab.css";
+import "./station.css";
+import "./model-inventory.css";
+
+// The local monitor, pairing and per-reply views don't use ECharts.
+const Trends = React.lazy(() => import("./plots").then(m => ({ default: m.Trends })));
+const Capability = React.lazy(() => import("./plots").then(m => ({ default: m.Capability })));
+const Evaluation = React.lazy(() => import("./evaluation").then(m => ({ default: m.Evaluation })));
 
 type Dict = Record<string, any>;
 export type Row = Dict & {
@@ -22,6 +43,8 @@ export type Row = Dict & {
   timing: Dict;
   features: Dict;
   inference: Dict;
+  catalog_shares?: Record<string, number> | null;
+  caption_models?: ModelSummary["models"];
 };
 type State = {
   records: Row[];
@@ -32,6 +55,14 @@ type State = {
   version: string;
   baselines: Dict[];
 };
+const reportedNames = (r: Row) =>
+  r.reported_models?.join(" · ") || r.reported_model || r.response_header_model;
+const requestNames = (r: Row) =>
+  r.requested_models?.join(" · ") || r.metadata.requested_model_slug;
+const matchesModel = (r: Row, search: string) =>
+  [reportedNames(r), r.response_header_model, r.response_model, requestNames(r),
+    r.metadata.requested_model_slug, r.metadata.selected_model, r.metadata.configured_model]
+    .some(name => name?.toLowerCase().includes(search.toLowerCase()));
 const duration = (v: number) =>
   v == null ? "—" : (v / 1000).toFixed(2) + " s";
 const icons = [
@@ -81,11 +112,6 @@ function Routing({
       <h3>
         {t("持续路由变化")} · {status}
       </h3>
-      <p>
-        {t(
-          "行为变化不能证明后端切换。仅使用完整回复的独立文本评分，每组比较使用不同对话。",
-        )}
-      </p>
       {q && (
         <dl>
           <dt>{t("候选方向")}</dt>
@@ -112,7 +138,6 @@ function WebAudit() {
   return (
     <section>
       <h2>{t("网页采集核查")}</h2>
-      <p>{t("仅统计扩展声明的在线观测。排除导入和回放，仍需对照真实页面。")}</p>
       <button
         disabled={result?.pending}
         onClick={() => {
@@ -181,11 +206,6 @@ function Catalog({ revision }: { revision: string }) {
   return (
     <section>
       <h2>{t("全库指纹覆盖")}</h2>
-      <p>
-        {t(
-          "只统计完整回复，排除回放。候选数按已审核且有报告标签的特征记录计算，训练前还需去重和分组。",
-        )}
-      </p>
       {value?.error && <p role="alert">{t("读取指纹库失败")}</p>}
       {value?.observations?.length === 0 && <p>{t("未收到完整样本")}</p>}
       {!!value?.observations?.length && (
@@ -227,15 +247,12 @@ function Catalog({ revision }: { revision: string }) {
           <summary>
             {t("独立公开参考库")} ·{" "}
             {v.sources.reduce((a: number, b: Dict) => a + b.n, 0)} · {v.version}
+            {v.descriptive_only && <> · {t("仅供描述性研究")}</>}
           </summary>
           {v.sources.map((s: Dict) => (
             <p key={s.label}>
-              {s.label} · {s.n}{" "}
-              {v.descriptive_only
-                ? t("仅供描述性研究")
-                : s.held_out
-                  ? t("整类留出")
-                  : ""}
+              {s.label} · {s.n}
+              {!v.descriptive_only && s.held_out && <> · {t("整类留出")}</>}
             </p>
           ))}
         </details>
@@ -244,18 +261,6 @@ function Catalog({ revision }: { revision: string }) {
   );
 }
 
-function Brand() {
-  return (
-    <div className="brand">
-      <span className="logo">
-        <Icon index={0} />
-      </span>
-      <div>
-        Observatory<small>AI MODEL OBSERVATORY</small>
-      </div>
-    </div>
-  );
-}
 let token = localStorage.getItem("amo") || "";
 async function request(
   path: string,
@@ -277,10 +282,10 @@ async function request(
       localStorage.removeItem("amo");
       location.reload();
     }
-    throw new Error(
+    throw Object.assign(new Error(
       (await response.json().catch(() => ({}))).detail ||
         "操作失败 · " + response.status,
-    );
+    ), { status: response.status });
   }
   return response;
 }
@@ -291,14 +296,14 @@ function Login() {
   const { t, message } = useI18n();
   const [error, setError] = useState("");
   return (
-    <main className="login">
-      <section>
-        <Brand />
-        <LanguagePicker />
+    <main className="login pair-stage">
+      <div className="pair-bar"><OrbitBrand/><LanguagePicker /></div>
+      <div className="pair-body">
+        <OrbitArt />
+        <section>
         <h1>{t("连接本地观测台")}</h1>
         <p>
-          {t("在项目终端运行")} <code>amo pair</code>{" "}
-          {t("获取五分钟内有效的一次性配对码。")}
+          {t("在 Windows 中双击项目目录里的 Pair.cmd，或在项目终端运行 amo pair。将五分钟内有效的配对码填在下方。")}
         </p>
         <form
           onSubmit={async (e) => {
@@ -327,6 +332,7 @@ function Login() {
         </form>
         <p role="alert">{message(error)}</p>
       </section>
+      </div>
     </main>
   );
 }
@@ -358,7 +364,7 @@ function Probabilities({ r }: { r: Row }) {
   return (
     <>
       <h3>
-        {t("独立行为归因")} <Badge value={r.inference.status} />
+        {r.client === "codex" ? t("本地分类器") : t("独立行为归因")} <Badge value={r.inference.status} />
       </h3>
       {pairs.length ? (
         <>
@@ -383,18 +389,196 @@ function Probabilities({ r }: { r: Row }) {
     </>
   );
 }
-function Table({ rows, open }: { rows: Row[]; open: (id: string) => void }) {
+type ReferenceMatch = {
+  pool: "controlled_reference" | "public_reference" | "local_history";
+  source_label?: string;
+  version?: string;
+  match_scope?: "same_task" | "same_language";
+  method?: string;
+  decision_kind?: "canberra_similarity" | "centroid_discriminant" | "logit" | "svm_margin" | "ensemble_logit";
+  decision_value?: number;
+  decision_gap?: number;
+  candidate_shares?: Record<string, number>;
+  runner_up_labels?: string[];
+  labels: string[];
+  score: number;
+  samples_by_config: Record<string, number>;
+  training_count?: number;
+};
+
+function ReplyReference({ match, onlyModel, separate }: { match: ReferenceMatch | null; onlyModel?: string; separate?: boolean }) {
+  const { t, locale } = useI18n();
+  if (!match) return <>
+    <h3>{t("回复结构对照")}</h3>
+    <p>{t("这条回复暂无可用的结构对照。")}</p>
+  </>;
+  const source = {
+    controlled_reference: t("Codex 受控采样"),
+    public_reference: t("公开模型回复集"),
+    local_history: t("本机历史回复"),
+  }[match.pool];
+  // Decision scores and the margin describe the winning prediction only.
+  const showDecision = !onlyModel || match.labels[0] === onlyModel;
+  const title = separate && match.candidate_shares
+    ? t("{count} 款模型的独立结构对照", { count: Object.keys(match.candidate_shares).length })
+    : onlyModel ? t("本条匹配依据") : match.method ? t("回复风格排名") : t("回复结构对照");
+  const sampleLabel = match.method === "style_ensemble" ? t("同语种结构样本") : t("参与比较的回复数");
+  const points = (value: number) => value.toLocaleString(locale, { maximumSignificantDigits: 3 });
+  const rankLabel = {
+    default: t("排名分"),
+    canberra_similarity: t("十维结构相似度"),
+    centroid_discriminant: t("收缩质心判别分"),
+    logit: t("逻辑回归原始分"),
+    ensemble_logit: t("综合判别分"),
+    svm_margin: t("线性 SVM 决策分"),
+  }[match.decision_kind ?? "default"];
+  return <section className="reply-reference" aria-label={title}>
+    <h3>{title}</h3>
+    {showDecision && (match.method ? <>
+      {!onlyModel && <p>{match.labels.length > 1 ? t("风格推测并列首选") : t("风格推测首选")}
+        {" · "}<strong>{match.labels.join("、")}</strong>
+        {match.labels.length === 1 && !!match.runner_up_labels?.length &&
+          <> · {t("次名")} {match.runner_up_labels.join("、")}</>}
+      </p>}
+      <p>{match.decision_value != null && <>{rankLabel} {points(match.decision_value)}{match.decision_kind === "canberra_similarity" ? "/1" : ""}</>}
+        {match.decision_gap != null && <> · {t("前两名分差")} {points(match.decision_gap)}</>}
+      </p>
+      {match.decision_kind !== "canberra_similarity" &&
+        <p>{t("首选候选与参考样本的十维结构相似度")} {points(match.score)}/1</p>}
+    </> : <p>
+      {!onlyModel && <>{match.labels.length > 1 ? t("并列最接近") : t("最接近")}
+        {" · "}<strong>{match.labels.join("、")}</strong>{" · "}</>}
+      {t("结构相似度 {score}/100", { score: (100 * match.score).toFixed(1) })}
+    </p>)}
+    <p>{t("参考来源")} · {source}
+      {match.source_label && match.source_label !== source && <> · {match.source_label}</>}
+      {match.version && <> · {match.version}</>}
+      {match.match_scope === "same_language" && <> · {t("同语种，跨题型")}</>}
+    </p>
+    {onlyModel ? (
+      <p>{sampleLabel} · {match.samples_by_config[onlyModel]?.toLocaleString(locale) ?? "—"}</p>
+    ) : <table>
+      <thead><tr>
+        <th scope="col">{match.pool === "public_reference" ? t("样本标注的模型") : t("样本请求的模型")}</th>
+        <th scope="col">{sampleLabel}</th>
+      </tr></thead>
+      <tbody>{Object.entries(match.samples_by_config).map(([name, count]) =>
+        <tr key={name}><td>{name}</td><td>{count}</td></tr>
+      )}</tbody>
+    </table>}
+  </section>;
+}
+
+// Receipts arrive with /state. Use the same independent scoring as the
+// reply page for visible rows only, without downloading the raw feature set.
+const scoreKey = (r: Row) => [r.id, r.phase, r.updated_at, r.review].join(":");
+
+function useTimelineScores(rows: Row[]) {
+  const body = React.useRef<HTMLTableSectionElement>(null);
+  const [scores, setScores] = useState<Record<string, ModelSummary | null>>({});
+  const revision = rows.map(scoreKey).join("|");
+  useEffect(() => {
+    if (!body.current) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let work = Promise.resolve();
+    const observer = new IntersectionObserver(entries => {
+      const visible = entries.filter(entry => entry.isIntersecting).map(entry => {
+        observer.unobserve(entry.target);
+        return (entry.target as HTMLElement).dataset.scoreKey!;
+      });
+      work = work.then(async () => {
+        while (visible.length && !signal.aborted) {
+          const keys = visible.splice(0, 16);
+          const ids = keys.map(key => key.split(":")[0]);
+          let batch: Record<string, ModelSummary> = {};
+          try {
+            const response = await request("timeline/behavior", "POST", { ids }, signal);
+            batch = await response.json();
+          } catch {
+            // Keep receipt and request fields visible even if scoring fails.
+          }
+          if (signal.aborted) return;
+          const added = Object.fromEntries(keys.map((key, i) => [key, batch[ids[i]] ?? null]));
+          setScores(current => ({ ...current, ...added }));
+        }
+      });
+    }, { rootMargin: "120px 0px" });
+    body.current.querySelectorAll("[data-score-key]").forEach(node => observer.observe(node));
+    return () => {
+      observer.disconnect();
+      controller.abort();
+    };
+  }, [revision]);
+  return { body, scores };
+}
+
+function TimelineRow({ row: r, score, open }: {
+  row: Row;
+  score?: ModelSummary | null;
+  open: (id: string) => void;
+}) {
   const { t, label, date } = useI18n();
+  const requested = requestNames(r);
+  const target = requested || r.metadata.selected_model || r.metadata.configured_model;
+  const report = reportedNames(r);
+  const response = r.response_model;
+  const conflict = r.routing_conflict || (response && report && response !== report);
+  const multiple = (r.reported_models?.length ?? 0) > 1;
+  const compare = r.client === "codex" && r.phase === "final";
+  const lead = score?.source === "inferred" ? score.models[0] : undefined;
+  const related = score?.models.slice(1) ?? [];
+  const absent = !compare ? r.inference.label || label(r.inference.status || "insufficient")
+    : score === undefined ? t("正在比对指纹…")
+    : score === null ? t("读取指纹失败")
+    : score.source === "reference" ? t("仅一款参考模型") : t("证据不足");
+  return (
+    <tr onClick={() => open(r.id)} data-score-key={compare && score === undefined ? scoreKey(r) : undefined}>
+      <td>
+        <button className="link">{date(r.observed_at)}</button>
+        <small>{label(r.client)} · {label(r.source)}</small>
+      </td>
+      <td>
+        {target || t("未记录")}
+        {target && <small>{requested ? t("本轮请求") :
+          r.metadata.selected_model ? t("用户选择") : t("客户端配置")}</small>}
+      </td>
+      <td>
+        {report || response || <span className="tl-missing">{r.phase === "partial" ? t("生成中") : t("未捕获")}</span>}
+        {multiple || conflict ? <small className="tl-conflict">
+          {multiple ? t("多个报告，无法确定") : t("响应标识存在冲突")}
+        </small> : report ? <small>{t("报告标识")}</small> : response ? <small>{t("响应体")}</small> : null}
+      </td>
+      <td>
+        {lead ? <>
+          {lead.name}{lead.gray && t("【灰测】")}
+          {lead.percent != null && <b>{lead.percent}%</b>}
+          {related.length > 0 && <small title={related.map(m =>
+            m.name + (m.percent == null ? "" : " " + m.percent + "%")).join(" · ")}>
+            {t("另有 {count} 个相近候选", { count: related.length })}
+          </small>}
+        </> : <span className="tl-missing">{absent}</span>}
+      </td>
+      <td>{r.timing.ttft_ms == null ? t("未记录") : duration(r.timing.ttft_ms)}</td>
+      <td>{r.timing.total_ms == null ? t("未记录") : duration(r.timing.total_ms)}</td>
+      <td><Badge value={r.phase} /></td>
+    </tr>
+  );
+}
+
+function Table({ rows, open }: { rows: Row[]; open: (id: string) => void }) {
+  const { t } = useI18n();
+  const { body, scores } = useTimelineScores(rows);
   return rows.length ? (
     <div className="scroll">
-      <table>
+      <table className="reply-timeline">
         <thead>
           <tr>
             {[
               t("观测时间"),
-              t("客户端 / 来源"),
-              t("报告标识"),
-              t("行为归因"),
+              t("目标型号"),
+              t("服务端报告"),
+              t("独立指纹推测"),
               t("首内容"),
               t("总耗时"),
               t("状态"),
@@ -403,81 +587,94 @@ function Table({ rows, open }: { rows: Row[]; open: (id: string) => void }) {
             ))}
           </tr>
         </thead>
-        <tbody>
+        <tbody ref={body}>
           {rows.map((r) => (
-            <tr key={r.id} onClick={() => open(r.id)}>
-              <td>
-                <button className="link">{date(r.observed_at)}</button>
-              </td>
-              <td>
-                {label(r.client)} · {label(r.source)}
-              </td>
-              <td>{r.reported_model || "—"}</td>
-              <td>{r.inference.label || label(r.inference.status)}</td>
-              <td>{duration(r.timing.ttft_ms)}</td>
-              <td>{duration(r.timing.total_ms)}</td>
-              <td>
-                <Badge value={r.phase} />
-              </td>
-            </tr>
+            <TimelineRow key={r.id} row={r} open={open} score={scores[scoreKey(r)]} />
           ))}
         </tbody>
       </table>
     </div>
   ) : (
-    <Empty>
-      {t(
-        "当前筛选范围内没有回复。可从终端导入会话，或在获得授权后连接采集器。",
-      )}
-    </Empty>
+    <Empty>{t("当前筛选范围内没有回复")}</Empty>
   );
 }
+function ReplyBreakdown({ standalone, children }: { standalone: boolean; children: React.ReactNode }) {
+  const { t } = useI18n();
+  if (!standalone) return <>{children}</>;
+  return <details>
+    <summary>{t("查看匹配依据和技术详情")}</summary>
+    {children}
+  </details>;
+}
+
 function Details({
   r,
   feedback,
   close,
   action,
+  standalone = false,
+  candidate = "",
+  finalScores = false,
 }: {
   r: Row;
   feedback: React.ReactNode;
   close: () => void;
-  action: (path: string, method: string, body?: unknown) => Promise<void>;
+  action?: (path: string, method: string, body?: unknown) => Promise<void>;
+  standalone?: boolean;
+  candidate?: string;
+  finalScores?: boolean;
 }) {
   const { t, label, date } = useI18n();
+  const summary = standalone ? modelView(r, candidate, finalScores) : null;
+  const origin = <p>{date(r.observed_at)} · {label(r.client)} · {label(r.source)}</p>;
   return (
-    <div className="shade" onClick={close}>
+    <div className={standalone ? "reply-page" : "shade"} onClick={standalone ? undefined : close}>
       <aside
-        className="drawer"
-        role="dialog"
+        className={standalone ? "reply-document" : "drawer"}
+        role={standalone ? "main" : "dialog"}
         aria-label={t("回复证据")}
         onClick={(e) => e.stopPropagation()}
       >
-        <button className="close" onClick={close}>
-          {t("关闭 ×")}
-        </button>
-        <h2>{t("回复证据")}</h2>
+        {standalone ? <div className="reply-tools">
+            <button className="mh-text-link" onClick={close}><Glyph name="back" size={17}/>{t("监控首页")}</button>
+            <h1>{t("回复分析")}</h1>
+            <time dateTime={r.observed_at}>{date(r.observed_at)}</time>
+            <LanguagePicker />
+        </div> : <>
+          <button className="close" onClick={close}>{t("关闭 ×")}</button>
+          <h2>{t("回复证据")}</h2>
+        </>}
         {feedback}
-        <p>
-          {date(r.observed_at)} · {label(r.client)} · {label(r.source)}
-        </p>
-        <Stats
+        {!standalone && origin}
+        {summary ? <MatchReport row={r} view={summary} /> : r.client === "codex" ?
+          <IdentityCheck row={r} summary={recordSummary(r)} compact /> : <Stats
           items={[
-            [t("用户选择"), r.metadata.selected_model || "—"],
-            [t("服务端报告"), r.reported_model || "—"],
-            [t("客户端配置"), r.metadata.configured_model || "—"],
+            [t("用户选择"), r.metadata.selected_model || t("未记录")],
+            [t("服务端报告"), reportedNames(r) || t("未捕获")],
+            [t("客户端配置"), r.metadata.configured_model || t("未记录")],
             [t("标识比较"), label(r.comparison)],
           ]}
-        />
-        <Probabilities r={r} />
-        <Routing value={r.drift?.routing} />
+        />}
+        {standalone && <dl className="reply-facts">
+          {[[t("客户端"),label(r.client)],
+            [t("推理强度"), r.metadata.reasoning_effort],[t("回复字符数"),r.features.length_chars?.toLocaleString()],
+            [t("工具调用次数"),r.tools.length]].map(([key,value])=>
+            <div key={key}><dt>{key}</dt><dd>{value ?? t("未提供")}</dd></div>)}
+        </dl>}
+        {!summary?.sent && <ModelInventory key={r.id} load={loadInventory} reply={r} />}
+        <ReplyBreakdown standalone={standalone}>
+        {standalone && origin}
+        {!summary?.sent && summary?.source === "inferred" && summary.display?.name && r.reference_match &&
+          (!summary.catalog || Object.hasOwn(r.reference_match.candidate_shares ?? {}, summary.display.name)) &&
+          <ReplyReference match={r.reference_match} onlyModel={summary.display.name} separate={summary.catalog} />}
+        {!standalone && <>
+          {r.reference_match !== undefined && <ReplyReference match={r.reference_match} separate={!!r.catalog_shares} />}
+          <Probabilities r={r} />
+          <Routing value={r.drift?.routing} />
+        </>}
         {r.thread_evidence?.length > 0 && (
           <details>
             <summary>{t("同一对话的连续证据")}</summary>
-            <p>
-              {t(
-                "按时间列出最近至多 12 条同条件回复。百分比是文本分类器分配给报告标签的已知类概率。同一对话内的回复相互关联，仅供核查。",
-              )}
-            </p>
             {r.thread_evidence.map((p: Dict) => (
               <p key={p.time}>
                 {new Date(p.time).toLocaleString()} ·{" "}
@@ -497,7 +694,7 @@ function Details({
             tools: r.tools.length,
           })}
         </p>
-        {r.phase === "final" && (
+        {action && r.phase === "final" && (
           <div className="actions">
             <button
               onClick={() =>
@@ -530,7 +727,7 @@ function Details({
           "milestones",
           "features",
         ].map((k, i) => (
-          <details key={k} open={i === 0}>
+          <details key={k} open={!standalone && i === 0}>
             <summary>
               {
                 [
@@ -550,7 +747,7 @@ function Details({
         <p>
           {t("画像编号")} {r.profile}
         </p>
-        <button
+        {action && <button
           className="danger"
           onClick={() => {
             if (confirm(t("删除这条回复并移除相关画像基线？")))
@@ -558,12 +755,19 @@ function Details({
           }}
         >
           {t("删除记录")}
-        </button>
+        </button>}
+        </ReplyBreakdown>
       </aside>
     </div>
   );
 }
+const loadRecord: RecordLoader = async (id, signal, candidate) => {
+  const explain = candidate === undefined ? "" : "?explain=" + encodeURIComponent(candidate);
+  return (await request("records/" + encodeURIComponent(id) + explain, "GET", undefined, signal)).json();
+};
 const loadCodexStudy = () => api("codex-study");
+const loadInventory = async (signal: AbortSignal) =>
+  (await request("model-inventory", "GET", undefined, signal)).json();
 const loadCodexRollouts = () => api("codex-rollouts");
 const loadCodexMonitor = async (signal: AbortSignal): Promise<MonitorReport> =>
   (await request("codex-monitor", "GET", undefined, signal)).json();
@@ -602,11 +806,7 @@ function Diagnostics({
     <>
       <section>
         <h2>{t("手动能力诊断")}</h2>
-        <p>
-          {t(
-            "每题由你在目标客户端提交一次，可能消耗该客户端额度。成绩对应本次测试。编程题需要命令行隔离评分。",
-          )}
-        </p>
+        <p>{t("提交题目可能消耗客户端额度。编程题需在命令行隔离评分。")}</p>
         <div className="actions">
           <select
             aria-label={t("能力维度")}
@@ -739,14 +939,9 @@ function Diagnostics({
           )}
         </p>
       </section>
-      <Capability rows={data.diagnostics} />
+      <React.Suspense><Capability rows={data.diagnostics} /></React.Suspense>
       <section>
         <h2>{t("验证题监控")}</h2>
-        <p>
-          {t(
-            "按客户端、配置、维度、难度和题库版本分组。同一种子的重复作答仅保留首次有效观测参与变化检测。冻结前请核对该组历史验证成绩处于稳定期。",
-          )}
-        </p>
         {[
           ...new Map(
             data.diagnostics
@@ -791,7 +986,13 @@ function Diagnostics({
     </>
   );
 }
-function App() {
+// The primary navigation and the analysis controls share a single hash router.
+const viewHashes = [
+  "#analysis", "#analysis-timeline", "#analysis-fingerprint", "#analysis-diagnostics",
+  "#analysis-performance", "#analysis-events", "#analysis-settings",
+];
+
+function App({ hash, query }: { hash: string; query: URLSearchParams }) {
   const { t, label, dimensions, message, date } = useI18n();
   const pages = [
     t("实时观测"),
@@ -815,39 +1016,25 @@ function App() {
     save_raw: t("保存过滤后的问答原文"),
   };
 
-  const [page, setPage] = useState(0),
-    [data, setData] = useState<State>(),
+  const page = hash === "#analysis-monitor" ? 0 : viewHashes.indexOf(hash);
+  const lab = labMode(hash);
+  const [data, setData] = useState<State>(),
     [connected, setConnected] = useState(false),
     [notice, setNotice] = useState(""),
-    [detail, setDetail] = useState<Row>(),
-    [offset, setOffset] = useState(0);
-  const [client, setClient] = useState(""),
-    [source, setSource] = useState(""),
-    [model, setModel] = useState("");
-  const [dark, setDark] = useState(localStorage.getItem("theme") === "dark");
-  const [diagnosticClient, setDiagnosticClient] = useState("chatgpt");
-  const [monitorOpenRequest, setMonitorOpenRequest] = useState(0);
-  useEffect(() => {
-    if (page !== 0 && location.hash === "#codex-monitor") {
-      history.replaceState(
-        history.state,
-        "",
-        location.pathname + location.search,
-      );
-      setMonitorOpenRequest(0);
-    }
-  }, [page]);
-  useEffect(() => {
-    function openMonitor() {
-      if (location.hash !== "#codex-monitor") return;
-      setPage(0);
-      setDetail(undefined);
-      setMonitorOpenRequest((n) => n + 1);
-    }
-    openMonitor();
-    window.addEventListener("hashchange", openMonitor);
-    return () => window.removeEventListener("hashchange", openMonitor);
-  }, []);
+    [detail, setDetail] = useState<Row>();
+  // Timeline filters belong to that tab. They must never hide records in analysis.
+  const [timeline, setTimeline] = useState({ client: "codex", source: "", model: "", offset: 0 });
+  const [analysis, setAnalysis] = useState({ client: "", source: "", model: "", offset: 0 });
+  const filters = page === 1 ? timeline : analysis;
+  const setFilters = page === 1 ? setTimeline : setAnalysis;
+  const { client, source, model } = filters;
+  const offset = page < 0 ? 0 : filters.offset;
+  const setOffset = (offset: number) => setFilters({ ...filters, offset });
+  React.useLayoutEffect(() => {
+    setDetail(undefined);
+    setNotice("");
+    window.scrollTo(0, 0);
+  }, [hash]);
   const reload = () =>
     api("state?offset=" + offset)
       .then(setData)
@@ -876,10 +1063,6 @@ function App() {
       ws.close();
     };
   }, [offset]);
-  useEffect(() => {
-    document.documentElement.dataset.theme = dark ? "dark" : "light";
-    localStorage.setItem("theme", dark ? "dark" : "light");
-  }, [dark]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape") setDetail(undefined);
@@ -914,10 +1097,7 @@ function App() {
     (r) =>
       (!client || r.client === client) &&
       (!source || r.source === source) &&
-      (!model ||
-        (r.reported_model || r.metadata.configured_model || "")
-          .toLowerCase()
-          .includes(model.toLowerCase())),
+      (!model || matchesModel(r, model)),
   );
   const latest = rows[0],
     ids = new Set(rows.map((r) => r.id)),
@@ -944,50 +1124,59 @@ function App() {
     </div>
   ) : null;
   const modelNames = [
-    ...new Set(rows.map((r) => r.reported_model).filter(Boolean)),
+    ...new Set(rows.flatMap(r => [
+      ...(r.reported_models ?? []), r.reported_model, r.response_model, r.response_header_model,
+    ]).filter(Boolean)),
   ];
   return (
+    <>
+      <DashboardBar
+        active={lab ? "lab" : page < 0 ? "overview" : page === 1 ? "timeline" : page === 6 ? "settings" : "analysis"}
+        inert={!!detail}
+      />
+      {lab ? <GrayLab api={api} mode={lab} /> : page < 0 ? (
+        <MonitorHome
+          query={query}
+          load={loadCodexMonitor}
+          loadRecord={loadRecord}
+          records={data.records}
+          total={data.total}
+          connected={connected}
+          refreshRecords={() => void reload()}
+          remindersEnabled={data.settings.reminders_enabled !== false}
+          onRemindersChange={async (enabled) => {
+            await api("settings", "POST", { reminders_enabled: enabled });
+            setData((current) => current && ({
+              ...current,
+              settings: { ...current.settings, reminders_enabled: enabled },
+            }));
+          }}
+        />
+      ) : (
     <div className="shell">
-      <aside className="nav">
-        <Brand />
-        <nav>
-          {pages.map((p, i) => (
-            <button
-              key={p}
-              className={page === i ? "active" : ""}
-              onClick={() => {
-                setPage(i);
-                if (i === 3) setDiagnosticClient("chatgpt");
-                setNotice("");
-              }}
-            >
-              <Icon index={i} />
-              {p}
-            </button>
-          ))}
+      {page !== 1 && page !== 6 && (
+        <nav className="analysis-nav" aria-label={t("详细分析")} inert={!!detail}>
+          {pages.map((name, index) => {
+            if (index === 1 || index === 6) return null;
+            const label = <><Icon index={index} />{name}</>;
+            return page === index ? (
+              <span key={index} aria-current="page">{label}</span>
+            ) : (
+              <button key={index} onClick={() => { location.hash = viewHashes[index]; }}>
+                {label}
+              </button>
+            );
+          })}
         </nav>
-        <footer>
-          <small>
-            {t("本地实例")} · v{data.version}
-          </small>
-          <span className={connected ? "online" : ""}>
-            ● {connected ? t("实时连接") : t("等待重连")}
-          </span>
-        </footer>
-      </aside>
-      <main className="content">
+      )}
+      <main className="content" data-page={page} inert={!!detail}>
         <header>
-          <div>
-            <small>
-              {t("模型观测台")} / {pages[page]}
-            </small>
-            <h1>{pages[page]}</h1>
-          </div>
-          <div className="actions">
-            <LanguagePicker />
-            <button onClick={() => setDark(!dark)}>
-              {dark ? t("浅色模式") : t("深色模式")}
-            </button>
+          <h1>{pages[page]}</h1>
+          <div className="instance-line">
+            <small>{t("本地实例")} · v{data.version}</small>
+            <span className={connected ? "online" : ""}>
+              {connected ? t("实时连接") : t("等待重连")}
+            </span>
           </div>
         </header>
         {!detail && feedback}
@@ -996,7 +1185,7 @@ function App() {
             monitor={
               <CodexMonitor
                 load={loadCodexMonitor}
-                openRequest={monitorOpenRequest}
+                openRequest={hash === "#analysis-monitor" ? 1 : 0}
                 key={JSON.stringify([
                   data.settings.monitor_enabled,
                   data.settings.capture_enabled,
@@ -1011,19 +1200,15 @@ function App() {
             loadRollouts={loadCodexRollouts}
             rolloutsEnabled={data.settings.rollouts_enabled !== false}
             revision={data}
-            diagnose={() => {
-              setDiagnosticClient("codex");
-              setNotice("");
-              setPage(3);
-            }}
           />
         )}
+        {page === 2 && <ModelInventory load={loadInventory} />}
         {page !== 3 && page !== 6 && (
           <div className="filters">
             <select
               aria-label={t("客户端")}
               value={client}
-              onChange={(e) => setClient(e.target.value)}
+              onChange={(e) => setFilters({ ...filters, client: e.target.value })}
             >
               <option value="">{t("全部客户端")}</option>
               {["chatgpt", "codex", "local"].map((k) => (
@@ -1035,7 +1220,7 @@ function App() {
             <select
               aria-label={t("来源")}
               value={source}
-              onChange={(e) => setSource(e.target.value)}
+              onChange={(e) => setFilters({ ...filters, source: e.target.value })}
             >
               <option value="">{t("全部来源")}</option>
               {["live", "import", "controlled", "replay"].map((k) => (
@@ -1045,9 +1230,10 @@ function App() {
               ))}
             </select>
             <input
-              placeholder={t("筛选报告或配置标识")}
+              placeholder={t("按型号筛选")}
+              aria-label={t("按型号筛选")}
               value={model}
-              onChange={(e) => setModel(e.target.value)}
+              onChange={(e) => setFilters({ ...filters, model: e.target.value })}
             />
             <small>
               {t("本页 {shown} 条 · 库内 {total} 条", {
@@ -1084,8 +1270,10 @@ function App() {
                     </p>
                     <dl>
                       {[
-                        [t("用户选择"), latest.metadata.selected_model],
-                        [t("服务端报告"), latest.reported_model],
+                        [t("用户选择"), latest.metadata.selected_model || t("未记录")],
+                        [t("本轮请求"), requestNames(latest) || t("未记录")],
+                        [t("服务端报告"), reportedNames(latest) || (latest.response_model ?
+                          latest.response_model + " · " + t("响应体") : t("未捕获"))],
                         [t("客户端配置"), latest.metadata.configured_model],
                         [t("推理强度"), latest.metadata.reasoning_effort],
                         [t("首内容延迟"), duration(latest.timing.ttft_ms)],
@@ -1131,9 +1319,9 @@ function App() {
                         </React.Fragment>
                       ))}
                     </dl>
-                    <button onClick={() => open(latest.id)}>
+                    {!detail && <button onClick={() => open(latest.id)}>
                       {t("查看完整证据 →")}
-                    </button>
+                    </button>}
                   </>
                 ) : (
                   <Empty>{t("等待第一条观测")}</Empty>
@@ -1156,25 +1344,15 @@ function App() {
                 ) : (
                   <p>{t("尚无可用成绩")}</p>
                 )}
-                <button
-                  onClick={() => {
-                    setDiagnosticClient(
-                      latest?.client === "codex" ? "codex" : "chatgpt",
-                    );
-                    setPage(3);
-                  }}
-                >
-                  {t("查看能力诊断 →")}
-                </button>
               </section>
             </div>
-            <Trends rows={rows} compact />
+            <React.Suspense><Trends rows={rows} compact /></React.Suspense>
           </>
         )}
-        {(page === 0 || page === 1) && (
+        {page === 1 && (
           <section>
-            <h2>{page === 0 ? t("近期回复") : t("回复记录")}</h2>
-            <Table rows={page === 0 ? rows.slice(0, 10) : rows} open={open} />
+            <h2>{t("回复记录")}</h2>
+            <Table rows={rows} open={open} key={JSON.stringify([offset, data.settings])} />
           </section>
         )}
         {page === 2 && (
@@ -1191,17 +1369,12 @@ function App() {
               ])}
             />
             <WebAudit />
-            <Evaluation load={() => api("evaluations")} />
+            <React.Suspense><Evaluation load={() => api("evaluations")} /></React.Suspense>
             <details>
               <summary>{t("查看公开历史实验 · AlpacaEval")}</summary>
-              <p>
-                {t(
-                  "以下结果来自五组公开历史输出。四个来源参与登记，另一个来源用于未知类别测试。当前 ChatGPT 和 Codex 的归因能力仍需各自验证。",
-                )}
-              </p>
-              <Evaluation load={() => api("evaluations?public=true")} />
+              <React.Suspense><Evaluation load={() => api("evaluations?public=true")} /></React.Suspense>
             </details>
-            <Trends rows={rows} fingerprint />
+            <React.Suspense><Trends rows={rows} fingerprint /></React.Suspense>
             <section>
               <h2>{t("冻结基线")}</h2>
               {data.baselines.length ? (
@@ -1221,7 +1394,7 @@ function App() {
                   </p>
                 ))
               ) : (
-                <Empty>{t("可在完整回复的证据页审核样本并冻结基线。")}</Empty>
+                <Empty>{t("暂无冻结基线")}</Empty>
               )}
             </section>
           </>
@@ -1230,14 +1403,13 @@ function App() {
           <Diagnostics
             data={data}
             reload={reload}
-            initialClient={diagnosticClient}
+            initialClient={client || latest?.client || "chatgpt"}
           />
         )}
-        {page === 4 && <Trends rows={rows} />}
-        {(page === 5 || page === 1) && (
+        {page === 4 && <React.Suspense><Trends rows={rows} /></React.Suspense>}
+        {page === 5 && (
           <section>
             <h2>{t("观测事件")}</h2>
-            <p>{t("当前页关联的最近 500 条事件范围")}</p>
             {events.length ? (
               events.map((c) => (
                 <button
@@ -1270,7 +1442,7 @@ function App() {
                         k === "save_raw" &&
                         e.target.checked &&
                         !confirm(
-                          t("后续问答将以过滤后的原文保存在本机。确认启用？"),
+                          t("后续问答将以过滤后的原文保存在本机。已有记录不受影响。确认启用？"),
                         )
                       )
                         return;
@@ -1298,19 +1470,14 @@ function App() {
                   }}
                 />
               </label>
-              <p>
-                {t(
-                  "原文开关只影响后续写入。删除独立备份及训练产物需在本机另行处理。",
-                )}
-              </p>
+              <ReceiptHelp />
             </section>
+            <div className="settings-side">
+            <ThemeRules />
+            <ReleaseSettings api={api} />
             <section>
               <h2>{t("导出观测记录")}</h2>
-              <p>
-                {t(
-                  "使用观测页筛选条件，覆盖全部分页。包含特征和证据，省略问答原文。",
-                )}
-              </p>
+              <p>{t("全部筛选结果 · 特征和证据 · 不含原文")}</p>
               <div className="actions">
                 {["json", "csv", "parquet"].map((k) => (
                   <button key={k} onClick={() => download(k)}>
@@ -1321,9 +1488,6 @@ function App() {
             </section>
             <section>
               <h2>{t("实例管理")}</h2>
-              <p>
-                {t("运行 amo doctor 查看安装状态，运行 amo pair 配对扩展。")}
-              </p>
               <div className="actions">
                 <button
                   onClick={() => {
@@ -1339,7 +1503,7 @@ function App() {
                     if (
                       prompt(
                         t(
-                          "清空所有观测、诊断、基线和采集进度。输入 CLEAR 确认",
+                          "清空所有观测、诊断、基线和采集进度。独立备份和训练产物将保留。输入 CLEAR 确认",
                         ),
                       ) === "CLEAR"
                     )
@@ -1350,6 +1514,7 @@ function App() {
                 </button>
               </div>
             </section>
+            </div>
           </>
         )}
         {data.total > 300 && page !== 3 && page !== 6 && (
@@ -1376,8 +1541,64 @@ function App() {
         />
       )}
     </div>
+      )}
+    </>
   );
 }
+function ReplyPage({ id, candidate, finalScores }: { id: string; candidate: string; finalScores: boolean }) {
+  const { t } = useI18n();
+  const [attempt, setAttempt] = useState(0);
+  const { record, message, paused, readyToRetry } = useLinkedReply(id, loadRecord, loadCodexMonitor, attempt, candidate);
+  if (record) return <Details
+    r={record}
+    feedback={null}
+    standalone
+    candidate={candidate}
+    finalScores={finalScores}
+    close={() => {
+      const view = modelView(record, candidate, finalScores);
+      const parent = monitorHash(record.id, view.picked, !!view.caption && !view.sent);
+      if (history.state?.amoParent === parent) history.back();
+      else location.replace(parent);
+    }}
+  />;
+  return <main className="reply-page"><section className="reply-document">
+    <h1>{t("这条回复的监控结果")}</h1>
+    <p role="status">{t(message)}</p>
+    <div className="actions">
+      {readyToRetry && <button onClick={() => setAttempt(n => n + 1)}>{t("刷新")}</button>}
+      {paused && <a href="#analysis-settings">{t("打开设置")}</a>}
+      <a href="#codex-monitor">{t("监控首页")}</a>
+    </div>
+  </section></main>;
+}
+
+function DashboardRoute() {
+  const [hash, setHash] = useState(location.hash);
+  React.useLayoutEffect(() => {
+    if (hash.startsWith("#reply/")) window.scrollTo(0, 0);
+  }, [hash]);
+  useEffect(() => {
+    const update = () => setHash(location.hash);
+    window.addEventListener("hashchange", update);
+    return () => window.removeEventListener("hashchange", update);
+  }, []);
+  if (!token) return <Login />;
+  const [path, params] = hash.split("?", 2);
+  const query = new URLSearchParams(params);
+  // Bare #reply links are embedded in old and new chat footers. Only an
+  // explicit drill-down (including existing model links) opens the report.
+  if (path.startsWith("#reply/")) {
+    const id = path.slice(7).toLowerCase();
+    if (!id || query.has("model") || query.get("view") === "detail") {
+      return <ReplyPage key={hash} id={id} candidate={query.get("model") ?? ""} finalScores={query.get("score") === "final"} />;
+    }
+    query.set("reply", id);
+    return <App hash="#codex-monitor" query={query} />;
+  }
+  return <App hash={path || "#codex-monitor"} query={query} />;
+}
+
 createRoot(document.getElementById("root")!).render(
-  <LanguageProvider>{token ? <App /> : <Login />}</LanguageProvider>,
+  <LanguageProvider><ThemeProvider><DashboardRoute /></ThemeProvider></LanguageProvider>,
 );

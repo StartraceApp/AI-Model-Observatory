@@ -15,6 +15,14 @@ TITLES = {
     "suspected_routing_change": "持续文本特征提示路由变化",
     "reported_reroute": "客户端报告重路由",
     "reported_switch": "客户端报告模型标识切换",
+    "reported_mismatch": "服务端报告与请求或配置不符",
+    "response_mismatch": "响应体标识与请求或配置不符",
+    "suspected_fingerprint_mismatch": "连续回复的指纹偏向其他型号（推测）",
+    "fingerprint_trend": "多轮指纹偏离，建议核对",
+    "reported_fingerprint_trend": "回报与多轮指纹有差异",
+    "gray_model_observed": "首次观察到灰测型号",
+    "gray_catalog_added": "本机模型目录新增灰测标记",
+    "gray_catalog_released": "本机模型目录显示灰测转正式",
 }
 TRUSTED = """r.client='codex' AND r.source='live' AND r.phase='final'
  AND json_type(r.record,'$.metadata.background_main')='true'
@@ -64,11 +72,22 @@ def _allowed(store, db, since):
     row = db.execute("SELECT value FROM settings WHERE name='monitor_since'").fetchone()
     if not row or _instant(json.loads(row[0])) != _utc(since):
         return ()
-    kinds = ["reported_reroute", "reported_switch"]
+    kinds = [
+        "reported_reroute",
+        "reported_switch",
+        "reported_mismatch",
+        "response_mismatch",
+        "gray_model_observed",
+        "gray_catalog_added",
+        "gray_catalog_released",
+    ]
     if flags["drift_enabled"]:
         kinds.append("difference_observed")
         if flags["inference_enabled"]:
             kinds.append("suspected_routing_change")
+            kinds.append("suspected_fingerprint_mismatch")
+            kinds.append("fingerprint_trend")
+            kinds.append("reported_fingerprint_trend")
     return kinds
 
 
@@ -93,13 +112,24 @@ def _save(
     store, db, kind, key, time, source, evidence, refs, anchor, epoch, profile=None
 ):
     uid = store.key("monitor-alert-v1", kind, key)
+    if anchor is not None:
+        inserted = db.execute(
+            "INSERT OR IGNORE INTO monitor_alert_receipts VALUES (?,?)", (uid, anchor)
+        ).rowcount
+        if not inserted:
+            return None
+    # Catalog events have no associated reply. Their transition ID and cursor
+    # are committed together, independently of reply-level receipt anchors.
+    resumed = db.execute(
+        "SELECT json_extract(value,'$') FROM settings WHERE name='reminders_since'"
+    ).fetchone()
+    audible = store.settings(db)["reminders_enabled"] and (
+        not resumed or _utc(time) >= _utc(resumed[0])
+    )
     inserted = db.execute(
-        "INSERT OR IGNORE INTO monitor_alert_receipts VALUES (?,?)", (uid, anchor)
-    ).rowcount
-    if not inserted:
-        return None
-    db.execute(
-        "INSERT INTO monitor_alerts(id,kind,time,source,title,evidence,profile,epoch) VALUES (?,?,?,?,?,?,?,?)",
+        """INSERT OR IGNORE INTO monitor_alerts
+        (id,kind,time,source,title,evidence,profile,epoch,delivery_status)
+        VALUES (?,?,?,?,?,?,?,?,?)""",
         (
             uid,
             kind,
@@ -109,8 +139,11 @@ def _save(
             dump(evidence),
             profile,
             epoch.isoformat(),
+            "pending" if audible else "muted",
         ),
-    )
+    ).rowcount
+    if not inserted:
+        return None
     db.executemany(
         "INSERT INTO monitor_alert_dependencies VALUES (?,?)",
         [(uid, rid) for rid in set(refs)],
@@ -174,14 +207,23 @@ def _classifier(fields, reported):
 
 
 def _events(store, db, since, current, allowed):
+    from .monitor_signals import explicit_mismatch
+
     rows = db.execute(
         f"""SELECT r.id,r.profile,r.conversation_id,r.observed_at,r.updated_at,r.reported,
                {START} AS started,{CANON} AS turn,
                json_extract(r.record,'$.metadata.configured_model','$.metadata.reasoning_effort',
                   '$.metadata.client_version','$.metadata.reroute_count',
-                  '$.metadata.requested_model_slug','$.metadata.resolved_model_slug') AS fields
+                  '$.metadata.requested_model_slug','$.metadata.resolved_model_slug') AS fields,
+               json_extract(r.record,'$.requested_models','$.reported_models','$.conflicts',
+                  '$.metadata.mixed_configuration','$.metadata.error_code','$.metadata.assisted',
+                  '$.routing_conflict','$.response_model','$.metadata.model_slug','$.response_header_model') AS checks
         FROM replies r WHERE {TRUSTED} AND r.updated_at>=? AND r.updated_at<=? AND (
              coalesce(json_extract(r.record,'$.metadata.reroute_count'),0)>0 OR
+             coalesce(r.reported,json_extract(r.record,'$.response_model')) !=
+                 coalesce(json_extract(r.record,'$.requested_models[0]'),
+                          json_extract(r.record,'$.metadata.requested_model_slug'),
+                          json_extract(r.record,'$.metadata.configured_model')) OR
              json_extract(r.record,'$.metadata.requested_model_slug')!=json_extract(r.record,'$.metadata.resolved_model_slug') OR
              EXISTS (SELECT 1 FROM changes c WHERE c.reply_id=r.id AND c.kind IN ('reported_switch','drift')))
         ORDER BY r.updated_at,r.id""",
@@ -206,6 +248,7 @@ def _events(store, db, since, current, allowed):
             "effort": _label(effort),
             "client_version": _label(version),
         }
+        raw_request = requested
         requested, resolved = _label(requested), _label(resolved)
         reported = _label(row["reported"])
         # A resolved target on the same explicit reroute is a single notification.
@@ -225,14 +268,22 @@ def _events(store, db, since, current, allowed):
                     [row["id"]],
                 )
             )
-        for kind, data in db.execute(
-            "SELECT kind,evidence FROM changes WHERE reply_id=? AND kind IN ('reported_switch','drift') ORDER BY (kind='reported_switch') DESC,id",
-            (row["id"],),
+        elif mismatch := explicit_mismatch(
+            row["checks"], raw_request, row["reported"], model
         ):
+            kind, details = mismatch
+            cases.append((kind, "codex_event", details, [row["id"]]))
+        changes = (
+            ()
+            if cases
+            else db.execute(
+                "SELECT kind,evidence FROM changes WHERE reply_id=? AND kind IN ('reported_switch','drift') ORDER BY (kind='reported_switch') DESC,id",
+                (row["id"],),
+            )
+        )
+        for kind, data in changes:
             evidence = json.loads(data)
-            if kind == "reported_switch" and not any(
-                c[0] == "reported_reroute" for c in cases
-            ):
+            if kind == "reported_switch" and not cases:
                 before, after = map(_label, (evidence.get("from"), evidence.get("to")))
                 if before and after and before != after and after == reported:
                     prior = _prior(db, row, begin, before)
@@ -382,11 +433,72 @@ def update_alerts(store, since):
     current = _utc(now())
     if since is None or since > current:
         return []
-    with store.db(True) as db:
+    from . import monitor_catalog
+    from .monitor_signals import (
+        prepare_alerts,
+        prime_reported_trend,
+        prime_trend,
+        reported_trend_since,
+        trend_since,
+    )
+
+    with store.db() as db:
         allowed = _allowed(store, db, since)
         if not allowed:
             return []
+        # Keep optional reference matching and catalog I/O outside the writer
+        # transaction. Never publish stale evidence after an edit or deletion.
+        revision = db.execute("PRAGMA data_version").fetchone()[0]
+        markers = monitor_catalog.snapshot()
+        catalog = monitor_catalog.active_since(store, db, since, markers)
+        observations = prepare_alerts(store, db, since, current, allowed, catalog)
+        db.execute("BEGIN IMMEDIATE")
+        allowed = _allowed(store, db, since)
+        if not allowed:
+            return []
+        # On upgrade, older observations may inform a new turn, but may never
+        # generate a backlog of desktop notifications of their own.
+        if "fingerprint_trend" in allowed and not trend_since(db):
+            prime_trend(db, current.isoformat())
+        if "reported_fingerprint_trend" in allowed and not reported_trend_since(db):
+            prime_reported_trend(db, current.isoformat())
         created = _events(store, db, since, current, allowed)
+        if revision == db.execute("PRAGMA data_version").fetchone()[0]:
+            observations.extend(
+                monitor_catalog.changes(store, db, since, current, markers)
+            )
+            for kind, key, at, source, detail, refs in observations:
+                if kind in allowed:
+                    # A stronger alert for the same final reply already conveys
+                    # the concern, even when it was recorded on an earlier pass.
+                    if (
+                        kind == "reported_fingerprint_trend"
+                        and db.execute(
+                            """SELECT 1 FROM monitor_alert_receipts c
+                           JOIN monitor_alerts a ON a.id=c.id
+                           WHERE c.anchor=? AND a.epoch=? AND a.kind IN (
+                               'reported_reroute','reported_switch','reported_mismatch',
+                               'response_mismatch','suspected_routing_change',
+                               'suspected_fingerprint_mismatch'
+                           ) LIMIT 1""",
+                            (refs[-1], since.isoformat()),
+                        ).fetchone()
+                    ):
+                        continue
+                    item = _save(
+                        store,
+                        db,
+                        kind,
+                        key,
+                        at,
+                        source,
+                        detail,
+                        refs,
+                        refs[-1] if refs else None,
+                        since,
+                    )
+                    if item:
+                        created.append(item)
         if "difference_observed" not in allowed:
             return created
         # Derive missed closed weeks from actual natural observations, including
@@ -436,12 +548,14 @@ def pending_notifications(store, since, limit=20):
     current = _utc(now())
     expiry = (current + timedelta(minutes=2)).isoformat()
     with store.db(True) as db:
+        if not store.settings(db)["reminders_enabled"]:
+            return []
         allowed = _allowed(store, db, since)
         if not allowed:
             return []
         rows = db.execute(
             f"""SELECT {INFO} FROM monitor_alerts WHERE epoch=? AND kind IN ({",".join("?" for _ in allowed)})
-                AND delivery_status!='delivered' AND next_delivery<=?
+                AND delivery_status IN ('pending','leased','retry') AND next_delivery<=?
                 ORDER BY time,id LIMIT ?""",
             (since, *allowed, current.isoformat(), min(100, max(0, int(limit)))),
         ).fetchall()

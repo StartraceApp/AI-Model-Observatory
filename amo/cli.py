@@ -10,6 +10,7 @@ import sys
 import time
 import webbrowser
 from pathlib import Path
+from uuid import UUID
 
 import httpx
 import psutil
@@ -169,6 +170,12 @@ def restore(store, path):
 
 def main():
     args = sys.argv[1:]
+    # Only the explicit diagnostic launcher supplies this variable to amo.exe.
+    bridge = os.environ.get("AMO_RECEIPT_CLI")
+    if bridge and Path(sys.argv[0]).name.lower() in ("amo", "amo.exe"):
+        from .receipt_bridge import run
+
+        raise SystemExit(run(bridge, args))
     if args and args[0] in (
         "train",
         "evaluate",
@@ -230,6 +237,18 @@ def main():
             p.add_argument("--confirm", action="store_true", required=True)
     p = sub.add_parser("codex-watch")
     p.add_argument("--root", type=Path)
+    p = sub.add_parser(
+        "codex-hook", help="检查、安装或撤销当前用户的 Codex 回复指标钩子"
+    )
+    p.add_argument(
+        "action",
+        choices=("status", "install", "uninstall", "menu"),
+        default="status",
+        nargs="?",
+    )
+    p = sub.add_parser("codex-reply-link", help="生成单条 Codex 实时回复的本机详情链接")
+    p.add_argument("thread_id", type=UUID)
+    p.add_argument("turn_id", type=UUID)
     p = sub.add_parser("monitor", help="持续观察本地 Codex 主会话")
     p.add_argument(
         "action", choices=("enable", "disable", "status"), default="status", nargs="?"
@@ -242,9 +261,17 @@ def main():
         if name == "training-data":
             p.add_argument("--client", required=True)
     a = parser.parse_args()
+    if a.cmd == "codex-hook":
+        from .codex_hook import run
+
+        raise SystemExit(run(a.action))
     store = Store()
     if a.cmd == "serve":
         serve(store)
+    elif a.cmd == "codex-reply-link":
+        from .reply_link import reply_url
+
+        print(reply_url(store, str(a.thread_id), str(a.turn_id)))
     elif a.cmd == "monitor":
         from .background import configure, status
 

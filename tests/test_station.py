@@ -1,0 +1,328 @@
+"""Isolated, synthetic station runs. The subscription process is never started."""
+
+import secrets
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+
+from amo import background, probes, station_tasks, traceone
+from amo import health_station as station
+from amo import probe_queue as q
+from amo import probe_transport as t
+from amo.api import create_app
+from amo.storage import Store, dump, now
+
+MODEL = "gpt-6.2-sol"
+
+
+@pytest.fixture
+def worker(tmp_path, monkeypatch):
+    monkeypatch.setenv("AMO_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
+    monkeypatch.setattr(t, "executable", lambda **kwargs: "fake.exe")
+    monkeypatch.setattr(t, "_run", lambda *a, **kw: pytest.fail("external CLI"))
+    monkeypatch.setattr(
+        station_tasks, "run_task", lambda *a: pytest.fail("external CLI")
+    )
+    store = Store(tmp_path / "db")
+    with store.db(True) as db:
+        background.configure(db, {"monitor_enabled": True})
+    obj = probes.Probes(store)
+    obj.sent = []
+
+    @contextmanager
+    def fake(model):
+        def send(prompt):
+            obj.sent.append(prompt)
+            return '{"Q1":"PRIVATE_OUTPUT"}', 40, 20
+
+        yield send
+
+    def tokenizer(count, model, max_calls):
+        for _ in range(max_calls):
+            assert count("PRIVATE_TOKENIZER") == 40
+        return {"status": "ok", "family": "known", "raw": "PRIVATE"}
+
+    sdk = SimpleNamespace(
+        info=lambda: {"revision": "test"},
+        challenges=lambda: [{"prompt": "PRIVATE_DIGIT"}] * 3,
+        analyze=lambda *a: {
+            "status": "ok",
+            "valid": 3,
+            "counts": [300] * 3,
+            "ranking": [{"model": MODEL, "raw": "PRIVATE"}],
+        },
+        probe_tokenizer=tokenizer,
+    )
+    monkeypatch.setattr(t, "subscription", fake)
+    monkeypatch.setattr(probes, "_detector", lambda: sdk)
+    monkeypatch.setattr(
+        traceone, "analyze", lambda answer: {"status": "ok", "label": MODEL}
+    )
+    return obj
+
+
+def request(*items, model=MODEL):
+    return {
+        "items": list(items),
+        "model": model,
+        "request_id": secrets.token_hex(16),
+        "confirmed": True,
+    }
+
+
+def anomaly(worker, model=MODEL):
+    with worker.store.db(True) as db:
+        return q.create_job(db, secrets.token_hex(16), model, "repeated_mismatch")["id"]
+
+
+def test_station_all_progress_and_redaction_without_permanent_consent(
+    worker, monkeypatch
+):
+    def advanced(kind, model, root, before, after, cancelled):
+        assert model == MODEL and root == worker.store.root and not cancelled()
+        for turn in range(station.COSTS[kind]):
+            before()
+            snap = station.snapshot(worker)
+            result = snap["jobs"][0]["results"][kind]
+            assert result["status"] == "running" and result["calls"] == turn + 1
+            assert snap["config"]["busy"]
+            after(40, 20)
+        return {"status": "ok", "leader": model}
+
+    monkeypatch.setattr(station_tasks, "run_task", advanced)
+    payload = request(*station.COSTS)
+    uid = station.request(worker, **payload)
+    assert station.snapshot(worker)["config"]["ready"]
+    worker.execute(worker._next())
+    state = station.snapshot(worker)
+    assert not state["config"]["enabled"] and not state["config"]["busy"]
+    assert state["config"]["remaining"] == 1 and state["gray_generic"]
+    job = state["jobs"][0]
+    assert job["maximum"] == job["calls"] == 28 and job["maximum_responses"] == 31
+    assert job["input_tokens"] == 28 * 40 and job["output_tokens"] == 28 * 20
+    assert len(worker.sent) == 17 and job["id"] == uid and job["status"] == "partial"
+    for kind, result in job["results"].items():
+        assert result["status"] == ("insufficient" if kind == "gray" else "ok")
+        assert result["calls"] == station.COSTS[kind]
+    assert job["results"]["gray"]["data"]["verdict"] == "incomplete"
+    assert job["results"]["traceone"]["data"]["label"] == MODEL
+    assert "PRIVATE" not in dump(job) and not worker.snapshot()["jobs"]
+    assert station.request(worker, **payload) == uid and worker._next() is None
+    # Retrying with a new request ID is explicit and has no daily ceiling.
+    for _ in range(4):
+        station.request(worker, **request("digital"))
+        worker.execute(worker._next())
+    assert len(station.snapshot(worker)["jobs"]) == 5
+
+
+@pytest.mark.parametrize("cause", ["stop", "monitor", "timeout"])
+def test_station_stops_after_current_prompt(worker, monkeypatch, cause):
+    uid = station.request(worker, **request("digital", "gray", "route"))
+
+    @contextmanager
+    def fake(model):
+        def send(prompt):
+            worker.sent.append(prompt)
+            if cause == "stop":
+                station.cancel(worker, uid)
+            elif cause == "monitor":
+                with worker.store.db(True) as db:
+                    background.configure(db, {"monitor_enabled": False})
+            else:
+                raise t.ProbeError("timeout")
+            return "PRIVATE", 30, 1
+
+        yield send
+
+    monkeypatch.setattr(t, "subscription", fake)
+    worker.execute(worker._next())
+    job = station.snapshot(worker)["jobs"][0]
+    assert job["calls"] == len(worker.sent) == 1
+    assert job["status"] == ("failed" if cause == "timeout" else "cancelled")
+    assert all(
+        job["results"][key]["status"] == "cancelled" for key in ("gray", "route")
+    )
+    assert not worker._next()
+
+
+def test_station_deduplicates_clicks_rejects_conflicts_and_restart(worker):
+    body = request("digital")
+    with ThreadPoolExecutor(4) as pool:
+        ids = set(pool.map(lambda _: station.request(worker, **body), range(6)))
+    assert len(ids) == 1
+    with pytest.raises(ValueError):
+        station.request(worker, **(body | {"items": ["tokenizer"]}))
+    with pytest.raises(PermissionError):
+        station.request(worker, **request("gray"))
+    worker.stop.set()
+    worker.open()
+    worker.close()
+    previous = station.snapshot(worker)["jobs"][0]
+    assert previous["error"] == "interrupted"
+    assert previous["results"]["digital"]["status"] == "cancelled"
+    assert station.request(worker, **body) in ids
+    assert not worker._next() and not worker.sent
+
+
+@pytest.mark.parametrize(
+    ("digital", "tokenizer", "trace", "calls"),
+    [
+        (True, False, False, 3),
+        (False, True, False, 12),
+        (False, False, True, 1),
+        (True, True, True, 15),
+        (False, True, True, 13),
+    ],
+)
+def test_automatic_selections_never_change_manual_defaults_or_share_quota(
+    worker, digital, tokenizer, trace, calls
+):
+    worker.configure(
+        enabled=True,
+        auto=True,
+        limit=1,
+        digital=digital,
+        tokenizer=tokenizer,
+        traceone=trace,
+    )
+    anomaly(worker)
+    first = worker._next()
+    worker.execute(first)
+    assert len(worker.sent) == calls and first["status"] == "complete"
+    assert worker.sent.count("PRIVATE_DIGIT") == 3 * int(digital)
+    assert worker.sent.count(traceone.prompt()) == int(trace)
+    second = anomaly(worker)
+    assert worker._next() is None
+    worker.sent.clear()
+    worker.request(job_id=second)
+    job = worker._next()
+    assert not job["automatic"]
+    worker.execute(job)
+    assert len(worker.sent) == 15 and traceone.prompt() not in worker.sent
+    assert worker.sent.count("PRIVATE_TOKENIZER") == 12
+    station.request(worker, **request("traceone"))
+    worker.execute(worker._next())
+    assert worker.sent[-1] == traceone.prompt()
+    with worker.store.db() as db:
+        assert q.options(db)["used"] == 1 and q.options(db)["remaining"] == 0
+
+
+def test_auto_trace_only_skips_unknown_without_debit_and_no_retroactive_expansion(
+    worker,
+):
+    worker.configure(
+        enabled=True, auto=True, limit=1, digital=False, tokenizer=False, traceone=True
+    )
+    anomaly(worker, "gpt-99-unknown")
+    assert worker._next() is None
+    with worker.store.db() as db:
+        assert q.options(db)["remaining"] == 1
+    worker.configure(enabled=True, auto=True, limit=1)
+    assert worker._next() is None
+    anomaly(worker)
+    assert worker._next()["automatic"]
+
+
+def test_switching_off_automatic_policy_does_not_revoke_one_shot_station(worker):
+    worker.configure(enabled=True, auto=True, limit=1)
+    station.request(worker, **request("digital"))
+    worker.configure(enabled=False, auto=False, limit=1)
+    worker.execute(worker._next())
+    state = station.snapshot(worker)
+    assert state["jobs"][0]["status"] == "complete"
+    assert len(worker.sent) == 3
+    assert not state["config"]["auto"] and state["config"]["used"] == 0
+
+
+def test_no_automatic_work_after_deselecting_a_running_check(worker, monkeypatch):
+    worker.configure(enabled=True, auto=True, limit=1)
+    anomaly(worker)
+
+    @contextmanager
+    def fake(model):
+        def send(prompt):
+            worker.sent.append(prompt)
+            worker.configure(enabled=True, auto=True, limit=1, digital=False)
+            return "PRIVATE", 40, 20
+
+        yield send
+
+    monkeypatch.setattr(t, "subscription", fake)
+    worker.execute(worker._next())
+    assert worker.sent == ["PRIVATE_DIGIT"]
+    assert worker.snapshot()["jobs"][0]["error"] == "policy"
+    assert worker._next() is None
+
+
+def test_old_counter_keeps_auto_and_ignores_known_manual(worker):
+    with worker.store.db(True) as db:
+        q.set_value(
+            db, q.MODE, {"enabled": True, "auto": True, "limit": 2, "since": now()}
+        )
+        q.set_value(db, q.USAGE, {"used": 2, "date": q.today()})
+        for auto in (False, True):
+            job = q.create_job(db, secrets.token_hex(16), MODEL, "repeated_mismatch")
+            job.update(day=q.today(), status="failed", automatic=auto)
+            q.save(db, job)
+        opts = q.options(db)
+        assert opts["used"] == opts["remaining"] == 1
+        assert opts["digital"] and opts["tokenizer"] and not opts["traceone"]
+    worker.request(model=MODEL)
+    worker.execute(worker._next())
+    with worker.store.db() as db:
+        assert q.options(db)["used"] == 1
+    anomaly(worker)
+    assert worker._next()["automatic"]
+    with worker.store.db() as db:
+        assert q.options(db)["used"] == 2
+
+
+def test_station_api_consent_validation_and_stop(worker, monkeypatch):
+    monkeypatch.setattr(probes.Probes, "_work", lambda obj: None)
+    path = "/api/probes/station"
+    body = request("digital", "pair", "traceone", model="gpt-99-other")
+    with TestClient(
+        create_app(worker.store, 18765), base_url="http://127.0.0.1:18765"
+    ) as c:
+        assert c.get(path).status_code == 401
+        assert c.post(path + "/run", json=body).status_code == 401
+        auth = c.post("/api/pair", json={"code": worker.store.pairing()}).json()
+        c.headers["authorization"] = "Bearer " + auth["token"]
+        for invalid in (
+            {"items": []},
+            {"items": ["bad"]},
+            {"items": ["pair"]},
+            {"items": ["digital", "digital"]},
+            {"prompt": "custom"},
+            {"confirmed": False},
+            {"confirmed": 1},
+            {"request_id": "repeat"},
+            {"model": "--bad"},
+        ):
+            assert c.post(path + "/run", json=body | invalid).status_code == 422
+        assert not c.get(path).json()["jobs"]
+        state = c.post(path + "/run", json=body).json()
+        job = state["jobs"][0]
+        assert job["maximum"] == 3 and job["status"] == "scheduled"
+        assert (
+            job["results"]["pair"]["status"]
+            == job["results"]["traceone"]["status"]
+            == "unsupported"
+        )
+        assert c.post(path + "/run", json=request("digital")).status_code == 409
+        cancelled = c.post(path + "/stop", json={"job_id": job["id"]}).json()
+        assert cancelled["jobs"][0]["status"] == "cancelled"
+        assert not cancelled["config"]["busy"]
+        assert not worker._next() and not worker.sent
+        bad = {
+            "enabled": True,
+            "auto": True,
+            "limit": 1,
+            "digital": False,
+            "tokenizer": False,
+        }
+        assert c.post("/api/probes/config", json=bad).status_code == 422

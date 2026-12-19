@@ -184,6 +184,28 @@ def setup(tmp_path, monkeypatch):
     return store, root, folder / "rollout-main.jsonl", now, sent
 
 
+def test_mute_between_lease_and_dispatch_preserves_capture(setup, monkeypatch):
+    from amo import monitor_alerts
+
+    store, root, path, moment, sent = setup
+    path.write_bytes(head(moment) + b"".join(turn(moment, reroute=True)))
+    lease = monitor_alerts.pending_notifications
+
+    def mute_after_lease(*args, **kwargs):
+        rows = lease(*args, **kwargs)
+        if rows:
+            with store.db(True) as db:
+                configure(db, {"reminders_enabled": False})
+        return rows
+
+    monkeypatch.setattr(monitor_alerts, "pending_notifications", mute_after_lease)
+    BackgroundMonitor(store, root).tick()
+    result = status(store)
+    assert result["running"] and result["coverage"]["turns"] == 1
+    assert not sent and result["alerts"][0]["delivery_status"] == "muted"
+    assert result["delivery"]["mode"] == "dashboard"
+
+
 def test_passive_final_resume_delivery_and_duplicates(setup):
     store, root, path, moment, sent = setup
     old = moment - timedelta(days=3)
@@ -221,6 +243,44 @@ def test_passive_final_resume_delivery_and_duplicates(setup):
         assert all(
             "Private" not in r[0] for r in db.execute("SELECT state FROM cursors")
         )
+
+
+@pytest.mark.parametrize("final_id", ["resp_answer", None])
+def test_persist_backend_fingerprint_only_for_final_request(setup, final_id):
+    from amo.receipt_cache import save_event
+
+    store, root, path, t, _ = setup
+    rows = turn(t)
+    terminal = rows.pop()
+    for rid in ("resp_older", final_id):
+        rows.append(
+            line(
+                "token_usage_record",
+                t,
+                thread_id="primary",
+                turn_id="main",
+                model="fixture",
+                response_id=rid,
+            )
+        )
+        if rid:
+            assert save_event(
+                {
+                    "id": rid,
+                    "model": "fixture",
+                    "system_fingerprint": "fp_" + rid,
+                    "terminal": True,
+                    "final": True,
+                },
+                root=store.root,
+                now=t,
+            )
+    path.write_bytes(head(t) + b"".join(rows) + terminal)
+    BackgroundMonitor(store, root).tick()
+    with store.db() as db:
+        record = json.loads(db.execute("SELECT record FROM replies").fetchone()[0])
+    assert record.get("system_fingerprint") == ("fp_resp_answer" if final_id else None)
+    assert "fp_resp_older" not in str(record)
 
 
 def test_main_scope_pause_and_epoch(setup):
@@ -352,3 +412,72 @@ def test_monitor_endpoint_permissions_and_wipe(setup, monkeypatch):
         assert data["alerts"] == [] and data["coverage"]["turns"] == 0
         client.post("/api/settings", json={"monitor_enabled": False})
         assert client.get("/api/codex-monitor").json()["state"] == "disabled"
+
+
+@pytest.mark.parametrize("automatic", [False, True], ids=["explicit", "automatic"])
+def test_authorized_paginated_branch_collects_only_its_own_new_turns(setup, automatic):
+    from uuid import uuid4
+
+    from amo.monitor_policy import branch_setting
+    from amo.reply_link import reply_id
+
+    store, root, path, t, _ = setup
+    parent, branch, sibling, current = (str(uuid4()) for _ in range(4))
+    meta = {
+        "source": "vscode",
+        "thread_source": "user",
+        "id": branch,
+        "session_id": branch,
+        "timestamp": t.isoformat(),
+        "forked_from_id": parent,
+        "history_mode": "paginated",
+        "forked_from_ordinal_exclusive": 42,
+        "history_base": {
+            "thread_id": parent,
+            "end_ordinal_exclusive": 42,
+            "end_byte_offset": 1234,
+        },
+    }
+    with store.db(True) as db:
+        if automatic:
+            db.execute(
+                "INSERT INTO settings VALUES ('monitor_user_branches_since',?)",
+                (dump(t.isoformat()),),
+            )
+        else:
+            grant = branch_setting(store, meta)
+            assert grant
+            db.execute("INSERT INTO settings VALUES (?,?)", (grant, dump(True)))
+
+    # A new turn on an older sibling must not opt that sibling in retroactively.
+    # Keep the sibling's exact parent and boundary in the explicit-grant case.
+    sibling_time = t - timedelta(seconds=1) if automatic else t
+    for name, created, override in [
+        ("sibling", sibling_time, {"id": sibling, "session_id": sibling}),
+        ("agent", t, {"agent_role": "worker"}),
+        ("unknown", t, {"source": "unknown"}),
+        ("legacy", t, {"history_mode": "legacy"}),
+    ]:
+        path.with_name(f"rollout-{name}.jsonl").write_bytes(
+            head(created, **(meta | override | {"timestamp": created.isoformat()}))
+            + b"".join(turn(t + timedelta(seconds=1), str(uuid4())))
+        )
+
+    # Both inherited turns fall inside the monitoring epoch. The second
+    # has a fresh context timestamp but no task_started in the branch.
+    old = turn(t - timedelta(seconds=1), str(uuid4()))
+    inherited = turn(t + timedelta(seconds=1), str(uuid4()))[1:]
+    fresh = turn(t + timedelta(seconds=2), current)
+    path.write_bytes(head(t, **meta) + b"".join(old + inherited + fresh[:-1]))
+    BackgroundMonitor(store, root).tick()
+    assert status(store)["coverage"]["turns"] == 0
+
+    with path.open("ab") as stream:
+        stream.write(fresh[-1])
+    for _ in range(2):
+        BackgroundMonitor(store, root).tick()
+        assert status(store)["coverage"]["background_turns"] == 1
+        with store.db() as db:
+            assert [r[0] for r in db.execute("SELECT id FROM replies")] == [
+                reply_id(store, branch, current)
+            ]

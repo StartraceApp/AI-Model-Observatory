@@ -5,4 +5,10 @@
 *.ps1 text eol=crlf
 *.png binary
 *.zip binary
+*.bin binary
+*.gz binary
+models/traceone/** text eol=lf
+tests/traceone-public-astra63-v1.jsonl text eol=lf
+third_party/dubias/** -text
+amo/dubias_vendor/** -text
 

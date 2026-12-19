@@ -1,0 +1,138 @@
+/* The same four facts appear in the overview and in a direct reply link. */
+dl.identity-check {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0;
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.identity-check > div {
+  min-width: 0;
+  padding-inline: clamp(12px, 2.3vw, 38px);
+}
+.identity-check > div:first-child {
+  padding-left: 0;
+}
+.identity-check > div:last-child {
+  padding-right: 0;
+}
+.identity-check > div + div {
+  border-left: 1px solid var(--line);
+}
+.identity-check dt {
+  font-size: 12px;
+}
+.identity-check dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 9px;
+  padding-top: 4px;
+  text-align: left;
+  font-weight: 550;
+  line-height: 1.45;
+}
+.identity-check dd > span {
+  min-width: 0;
+}
+.identity-check dd b {
+  color: var(--accent);
+  font-family: var(--nums);
+  font-weight: 500;
+}
+.identity-check dd[data-empty="true"],
+.identity-check .id-detail {
+  color: var(--muted);
+  font-weight: 400;
+}
+.identity-check dd[data-warn="true"] {
+  color: var(--warn);
+}
+.identity-check .id-detail {
+  font-size: 12px;
+  display: block;
+}
+.identity-check .id-fingerprint {
+  padding: 0;
+  margin: 0;
+  border: none;
+  overflow-wrap: anywhere;
+}
+.id-fingerprint summary:hover {
+  color: var(--accent);
+}
+.id-fingerprint code {
+  display: block;
+  font: 12px/1.55 var(--nums);
+  color: var(--ink);
+  margin: 5px 0;
+  user-select: all;
+  white-space: normal;
+}
+.mh-alerts strong {
+  overflow-wrap: anywhere;
+}
+.mh-monitor .delivery-notice,
+.codex-monitor .delivery-notice {
+  grid-column: 1 / -1;
+  color: var(--warn);
+  margin: 8px 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.match-report > .identity-check {
+  padding-block: 18px;
+  border-top: 0;
+  border-bottom: 1px solid var(--line);
+}
+@media (min-width: 941px) {
+  .identity-check[data-compact="true"] {
+    grid-column: auto;
+    display: block;
+    padding: 0;
+    border: 0;
+  }
+  .identity-check[data-compact="true"] > div {
+    display: grid;
+    grid-template-columns: minmax(78px, 31%) minmax(0, 1fr);
+    align-items: baseline;
+    gap: 2px 10px;
+    border: 0;
+    padding: 12px 0;
+  }
+  .identity-check[data-compact="true"] > div + div {
+    border-top: 1px solid var(--line);
+  }
+  .identity-check[data-compact="true"] dd {
+    grid-column: 2;
+    justify-content: flex-end;
+    padding: 0;
+    text-align: right;
+  }
+}
+@media (max-width: 940px) {
+  dl.identity-check {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 14px;
+  }
+  .identity-check > div:nth-child(odd) {
+    border: 0;
+    padding-left: 0;
+  }
+  .identity-check > div:nth-child(even) {
+    padding-right: 0;
+  }
+  .report-intro .identity-check {
+    margin-top: 16px;
+  }
+}
+@media (max-width: 570px) {
+  dl.identity-check {
+    font-size: 13px;
+    row-gap: 12px;
+  }
+}

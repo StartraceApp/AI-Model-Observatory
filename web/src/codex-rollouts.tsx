@@ -101,25 +101,19 @@ function BehaviorWindows({ data }: { data: WeeklyBehavior }) {
       {data.reason === "concurrent_updates" && (
         <p>{t("采集期间数据有更新，请刷新后再看本周结果。")}</p>
       )}
-      <p>
-        {t(
-          "线程数包含各窗口的可用样本，每个线程至多贡献一次。组数只计满足样本量和检验预算的匹配组。差异值得进一步核对，未检出差异也不能排除灰测。",
-        )}
-      </p>
-      <small>{t("窗口采用 UTC 周一零点作为边界，包含起点，不含终点。")}</small>
       <dl className="study-latest">
         <div>
           <dt>{t("前一窗口独立线程")}</dt>
           <dd>{n(data.prior_threads)}</dd>
           <small>
-            {day(data.prior_start)} – {day(data.recent_start)}
+            {day(data.prior_start)} – {day(data.recent_start)} UTC
           </small>
         </div>
         <div>
           <dt>{t("后一窗口独立线程")}</dt>
           <dd>{n(data.recent_threads)}</dd>
           <small>
-            {day(data.recent_start)} – {day(data.week_end)}
+            {day(data.recent_start)} – {day(data.week_end)} UTC
           </small>
         </div>
         <div>
@@ -135,6 +129,11 @@ function BehaviorWindows({ data }: { data: WeeklyBehavior }) {
   );
 }
 type RolloutResponse = Report | { enabled: false };
+const generalLimits = new Set([
+  "client_visible_only",
+  "absence_is_not_control",
+  "behavior_is_not_assignment",
+]);
 export function CodexRollouts({
   load,
 }: {
@@ -183,10 +182,11 @@ export function CodexRollouts({
     assignment_observed: t("观测到分配值"),
     explicit_rollout: t("明确的发布事件"),
   };
+  const activeLimits =
+    report && report.enabled !== false
+      ? report.limits?.filter((key) => !generalLimits.has(key)) ?? []
+      : [];
   const limits: Record<string, string> = {
-    client_visible_only: t("仅观察客户端可见字段。"),
-    absence_is_not_control: t("缺少分配记录无法证明属于对照组。"),
-    behavior_is_not_assignment: t("行为异常无法确认实验分配。"),
     incomplete_parser_coverage: t("部分轮次未由支持实验字段的解析器检查。"),
     incomplete_context: t("部分记录缺少可比较的上下文。"),
     ambiguous_order: t("部分记录无法确定先后顺序。"),
@@ -200,11 +200,6 @@ export function CodexRollouts({
           {t("刷新线索")}
         </button>
       </div>
-      <p>
-        {t(
-          "实验分配只对应日志中命名的产品功能。压缩兼容标识、行为变化和响应速度都不能单独证明账号进入模型灰测或后端已切换。",
-        )}
-      </p>
       {loading && <p role="status">{t("正在读取灰测线索…")}</p>}
       {failed && (
         <p role="alert">{t("未能刷新灰测线索，已有快照可能过期。")}</p>
@@ -216,30 +211,26 @@ export function CodexRollouts({
         <>
           <div className="rollout-verdict">
             <strong>{t("模型灰测证据不足")}</strong>
-            <span>{t("无法从这些记录判定账号是否参与底层模型灰测。")}</span>
           </div>
           {report.model_behavior && (
             <BehaviorWindows data={report.model_behavior} />
           )}
           <h4>{t("轮次中的产品实验")}</h4>
-          {(report.summary.explicit_turns ?? 0) > 0 && (
+          {(report.summary.explicit_turns ?? 0) > 0 ? (
             <strong>
               {(report.summary.changes ?? 0) > 0
                 ? t("已记录显式分配变更")
                 : t("已记录显式实验线索")}
             </strong>
+          ) : (
+            <p>
+              {report.coverage.eligible_turns === 0
+                ? t("没有符合范围的完整轮次。")
+                : report.coverage.audited_turns === 0
+                  ? t("现有轮次缺少可审核的字段记录。")
+                  : t("已检查范围内未发现显式线索。")}
+            </p>
           )}
-          <p>
-            {report.coverage.eligible_turns === 0
-              ? t("没有符合范围的完整轮次。")
-              : report.coverage.audited_turns === 0
-                ? t("现有轮次缺少可审核的字段记录。")
-                : (report.summary.explicit_turns ?? 0) === 0
-                  ? t("已检查范围内未发现显式线索，仍可能存在不可见的分配。")
-                  : t(
-                      "这里记录客户端可见的值和事件，无法判定服务端实验的影响范围。",
-                    )}
-          </p>
           <dl className="study-latest">
             <div>
               <dt>{t("完整轮次")}</dt>
@@ -272,11 +263,6 @@ export function CodexRollouts({
           {report.signals.length > 0 && (
             <>
               <h4>{t("按时间查看显式证据")}</h4>
-              <small>
-                {t(
-                  "按最近观测优先排列，最多展示 200 条。仅在同会话、版本、配置和强度可比且时间有严格先后时记录分配变更。",
-                )}
-              </small>
               <div
                 className="study-scroll"
                 role="region"
@@ -332,11 +318,6 @@ export function CodexRollouts({
           {report.thread_notifications && (
             <div className="rollout-notifications">
               <h4>{t("Daybreak 线程通知")}</h4>
-              <p>
-                {t(
-                  "操作者提供的通知仅描述 Daybreak 功能登记，按主线程汇总。线程证据不增加显式轮次数，也不能用于判定模型灰测。",
-                )}
-              </p>
               <dl className="study-latest">
                 <div>
                   <dt>{t("有通知的线程")}</dt>
@@ -359,11 +340,6 @@ export function CodexRollouts({
                   </dd>
                 </div>
               </dl>
-              <p>
-                {t(
-                  "同一线程可出现在两个登记计数中。缺少时间证据时无法判定状态转换。",
-                )}
-              </p>
               <div className="rollout-dates">
                 <small>
                   {t("实验标识")} ·{" "}
@@ -379,11 +355,6 @@ export function CodexRollouts({
           {report.markers && (
             <div className="rollout-markers">
               <h4>{t("上下文压缩兼容配置标识")}</h4>
-              <p>
-                {t(
-                  "比较同一会话内相邻可比轮次的 model_info.comp_hash。仅展示本机可比的 12 位摘要。此标识反映上下文压缩配置的兼容性，无法据此推断实验分组或模型身份。",
-                )}
-              </p>
               <dl className="study-latest">
                 <div>
                   <dt>{t("已检查兼容标识的轮次")}</dt>
@@ -456,17 +427,12 @@ export function CodexRollouts({
               {t("报告标识切换轮次")}{" "}
               <b>{count(report.behavior.reported_switches)}</b>
             </span>
-            <small>
-              {t(
-                "这些计数覆盖同一完整轮次范围，可与实验字段互不重叠，不计入显式分配变更。",
-              )}
-            </small>
           </div>
-          {report.limits?.length > 0 && (
+          {activeLimits.length > 0 && (
             <details>
               <summary>{t("证据范围与限制")}</summary>
               <ul>
-                {report.limits.map((v, i) => (
+                {activeLimits.map((v, i) => (
                   <li key={i}>{limits[v] ?? v}</li>
                 ))}
               </ul>

@@ -1,8 +1,9 @@
+import json
 from datetime import UTC, datetime, timedelta
 
 from amo.capability import append_score, reference
-from amo.engine import ingest
-from amo.schema import Event
+from amo.engine import ingest, without_monitor_footer
+from amo.schema import Event, scrub
 from amo.storage import Store
 
 
@@ -20,6 +21,47 @@ def observation(index, stamp, model, message, phase="final", historical=False):
         text="普通的测试文本。" * 24,
         timing={"ttft_ms": 123},
     )
+
+
+def test_codex_monitor_footer_excluded_only_from_own_features(tmp_path, monkeypatch):
+    monkeypatch.setenv("AMO_PORT", "19876")
+    store = Store(tmp_path)
+    with store.db(True) as db:
+        db.execute("INSERT OR REPLACE INTO settings VALUES ('save_raw','true')")
+
+    def event(message):
+        return Event(
+            event_id=message,
+            client="codex",
+            source="live",
+            conversation_id="chat",
+            message_id=message,
+            phase="final",
+            sequence=1,
+            observed_at=datetime.now(UTC),
+        )
+
+    reply = store.key(store.key("codex", "live", "chat"), "answer")
+    url = f"http://127.0.0.1:19876/#reply/{reply}"
+    footer = f"[实际模型未确认（配置 demo） · 发送前已用 1 分 3 秒]({url})"
+    body = "词 " * 53 + f"[正文中的链接]({url})"
+    text = body + "\r\n\r\n" + footer + "\r\n"
+    expected = ingest(store, event("plain").model_copy(update={"text": body}))["record"]
+    measured = ingest(store, event("answer").model_copy(update={"text": text}))[
+        "record"
+    ]
+    assert measured["features"] == expected["features"]
+    assert measured["prefix_features"] == expected["prefix_features"]
+    with store.db() as db:
+        raw = db.execute("SELECT raw FROM replies WHERE id=?", (reply,)).fetchone()[0]
+    assert json.loads(raw)["text"] == scrub(text)
+    for keep in (
+        body,
+        footer + "\n正文",
+        footer.replace(reply, "0" * 32),
+        "另见 " + footer,
+    ):
+        assert without_monitor_footer(keep, reply) == keep
 
 
 def test_ties_and_history_do_not_create_false_switches(tmp_path):

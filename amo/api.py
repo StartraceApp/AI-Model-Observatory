@@ -6,17 +6,19 @@ import os
 import re
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import Field
+from pydantic import ConfigDict, Field, StrictBool
 from starlette.middleware.cors import CORSMiddleware
 
 from . import __version__
 from .engine import drift_sample, ingest, purge, refresh_thread, summary
+from .reply_link import CAPTION_PATH, caption_target
 from .schema import Event, Strict, safe_name
 from .storage import DEFAULTS, Store, dump, now
 
@@ -26,6 +28,78 @@ WEB = Path(__file__).resolve().parents[1] / "web" / "dist"
 
 class Pair(Strict):
     code: str
+
+
+class TimelineBatch(Strict):
+    ids: list[str] = Field(min_length=1, max_length=16)
+
+
+class GrayRun(Strict):
+    pack_id: str = Field(min_length=1, max_length=96)
+    model: str = Field(min_length=1, max_length=64)
+
+
+class GrayAnswers(Strict):
+    model_config = ConfigDict(str_max_length=32768)
+    pack_id: str = Field(max_length=96)
+    answers: str | dict[str, str]
+    offline: StrictBool
+
+
+class UpdateMode(Strict):
+    automatic: StrictBool
+
+
+class UpdateTarget(Strict):
+    version: str = Field(max_length=32)
+
+
+class ProbeRequest(Strict):
+    model: str | None = Field(default=None, max_length=64)
+    job_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
+    traceone: StrictBool = False
+
+
+class StationRun(Strict):
+    model: str = Field(min_length=1, max_length=64)
+    request_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    items: list[
+        Literal[
+            "digital",
+            "tokenizer",
+            "traceone",
+            "gray",
+            "conversation",
+            "tools",
+            "pair",
+            "route",
+        ]
+    ] = Field(min_length=1, max_length=8)
+    confirmed: StrictBool
+
+
+class StationStop(Strict):
+    job_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+
+
+class ProbeAnswers(Strict):
+    model_config = ConfigDict(str_max_length=32000)
+    ticket: str = Field(pattern=r"^[a-f0-9]{32}$")
+    answers: list[str] = Field(min_length=3, max_length=3)
+
+
+class ProbePolicy(Strict):
+    enabled: StrictBool
+    auto: StrictBool
+    limit: int = Field(ge=1, le=3, strict=True)
+    traceone: StrictBool = False
+    digital: StrictBool = True
+    tokenizer: StrictBool = True
+
+
+class TraceAnswer(Strict):
+    model_config = ConfigDict(str_max_length=32000)
+    answer: str = Field(min_length=1, max_length=32000)
 
 
 class Question(Strict):
@@ -86,13 +160,20 @@ def export_data(rows, kind):
 
 
 def create_app(store=None, port=None):
+    from .github_update import Updates
+    from .probes import Probes
+
     store = store or Store()
+    updates = Updates(store.root)
+    probes = Probes(store)
     port = port or int(os.environ.get("AMO_PORT", "18765"))
     host = f"127.0.0.1:{port}"
     origin = "http://" + host
 
     async def maintain():
         while True:
+            with suppress(OSError, ValueError):
+                await asyncio.to_thread(updates.tick)
             await asyncio.sleep(3600)
             await asyncio.to_thread(purge, store)
 
@@ -103,12 +184,14 @@ def create_app(store=None, port=None):
         purge(store)
         task = asyncio.create_task(maintain())
         worker = BackgroundMonitor(store)
+        probes.open()
         finished = asyncio.Event()
         scanner = asyncio.create_task(worker.run(finished))
         try:
             yield
         finally:
             worker.stop.set()
+            probes.close()
             finished.set()
             task.cancel()
             with suppress(asyncio.CancelledError):
@@ -116,7 +199,11 @@ def create_app(store=None, port=None):
             await scanner
 
     app = FastAPI(
-        title="AMO", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan
+        title="星鉴 · Startrace",
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        lifespan=lifespan,
     )
     app.add_middleware(
         CORSMiddleware,
@@ -156,7 +243,10 @@ def create_app(store=None, port=None):
             return Response(status_code=403)
         if request.method in ("POST", "PUT", "PATCH"):
             length = headers.get("content-length", "")
-            if not length.isdigit() or int(length) > 4000000:
+            limit = 32768 if path == "/api/gray-lab/score" else 4000000
+            if path.startswith("/api/probes/") or path == "/api/gray-lab/run":
+                limit = 150000 if path.endswith("/score") else 2048
+            if not length.isdigit() or len(length) > 10 or int(length) > limit:
                 return Response(status_code=413)
         if (
             path.startswith("/api/")
@@ -164,7 +254,14 @@ def create_app(store=None, port=None):
             and request.method != "OPTIONS"
         ):
             auth = headers.get("authorization", "")
-            if not auth.startswith("Bearer ") or not store.authorized(auth[7:], src):
+            if path == CAPTION_PATH:
+                if "origin" in headers or request.method != "POST":
+                    return Response(status_code=403)
+                target = caption_target(store, auth)
+                if target is None:
+                    return Response(status_code=401)
+                request.state.caption_target = target
+            elif not auth.startswith("Bearer ") or not store.authorized(auth[7:], src):
                 return Response(status_code=401)
         response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"
@@ -184,6 +281,138 @@ def create_app(store=None, port=None):
             "version": __version__,
             "dashboard": (WEB / "index.html").exists(),
         }
+
+    @app.get("/api/gray-lab")
+    def gray_lab():
+        from .gray_lab import catalog
+
+        return catalog()
+
+    @app.post("/api/gray-lab/score")
+    def gray_score(body: GrayAnswers):
+        from .gray_lab import score
+
+        try:
+            return score(body.pack_id, body.answers, offline=body.offline)
+        except ValueError:
+            raise HTTPException(400, "请核对题包版本和作答格式。") from None
+
+    @app.get("/api/gray-lab/status")
+    def gray_status(job_id: str | None = None):
+        return probes.gray_status(job_id)
+
+    @app.post("/api/gray-lab/run")
+    def gray_run(body: GrayRun):
+        try:
+            job_id = probes.gray_request(**body.model_dump())
+        except PermissionError:
+            raise HTTPException(
+                409, "暂时不能灰测，请检查授权、监控和复测进度。"
+            ) from None
+        return probes.gray_status(job_id)
+
+    @app.get("/api/probes")
+    def probes_status():
+        return probes.snapshot()
+
+    @app.get("/api/probes/station")
+    def station_status():
+        from .health_station import snapshot
+
+        return snapshot(probes)
+
+    @app.post("/api/probes/station/run")
+    def station_start(body: StationRun):
+        from .health_station import request
+
+        try:
+            request(probes, **body.model_dump())
+        except PermissionError:
+            raise HTTPException(
+                409, "暂时无法开始体检，请检查监控、Codex 登录状态和正在运行的任务。"
+            ) from None
+        return station_status()
+
+    @app.post("/api/probes/station/stop")
+    def station_stop(body: StationStop):
+        from .health_station import cancel
+
+        cancel(probes, body.job_id)
+        return station_status()
+
+    @app.post("/api/probes/config")
+    def probes_config(body: ProbePolicy):
+        probes.configure(**body.model_dump())
+        return probes.snapshot()
+
+    @app.post("/api/probes/challenges")
+    def probes_challenges():
+        return probes.challenges()
+
+    @app.post("/api/probes/score")
+    def probes_score(body: ProbeAnswers):
+        return probes.score(body.ticket, body.answers)
+
+    @app.post("/api/probes/traceone/score")
+    def trace_score(body: TraceAnswer):
+        from .traceone import analyze
+
+        try:
+            return analyze(body.answer)
+        except OSError:
+            raise HTTPException(503, "TraceOne 参考库不可用") from None
+
+    @app.post("/api/probes/run")
+    def probes_run(body: ProbeRequest):
+        try:
+            probes.request(**body.model_dump())
+        except PermissionError:
+            raise HTTPException(
+                409, "无法启动复测，请检查授权、队列与监控状态。"
+            ) from None
+        return probes.snapshot()
+
+    @app.get("/api/updates")
+    def update_status():
+        return updates.status()
+
+    @app.post("/api/updates/check")
+    def update_check():
+        return updates.check()
+
+    @app.post("/api/updates/config")
+    def update_configuration(body: UpdateMode):
+        return updates.configure(body.automatic)
+
+    @app.post("/api/updates/install")
+    def update_install(body: UpdateTarget):
+        return updates.install(body.version)
+
+    @app.post(CAPTION_PATH)
+    async def reply_caption(request: Request):
+        """Score the pending reply in memory using the same read-only path as the CLI."""
+        from .reply_snapshot import format_snapshot, snapshot
+
+        if (
+            request.headers.get("content-type", "").split(";")[0].strip()
+            != "text/plain"
+        ):
+            return Response(status_code=415)
+        if int(request.headers["content-length"]) > 2_000_000:
+            return Response(status_code=413)
+        try:
+            draft = (await request.body()).decode("utf-8-sig").strip()
+        except UnicodeDecodeError:
+            return Response(status_code=400)
+        if len(draft) > 500_000:
+            return Response(status_code=413)
+        result = await asyncio.to_thread(
+            snapshot,
+            *request.state.caption_target,
+            draft=draft or None,
+            data_root=store.root,
+        )
+        return Response(format_snapshot(result), media_type="text/plain")
 
     @app.post("/api/pair")
     def pair(body: Pair, request: Request):
@@ -335,6 +564,16 @@ def create_app(store=None, port=None):
             limit=10,
         )
 
+    @app.get("/api/model-inventory")
+    def model_inventory():
+        from .daily_accuracy import daily_accuracy
+        from .model_inventory import inventory
+
+        result = inventory(store.root)
+        if result["models"] and (daily := daily_accuracy(store)) is not None:
+            result["daily"] = daily
+        return result
+
     @app.get("/api/evaluations")
     def evaluations(public: bool = False):
         result = []
@@ -374,8 +613,46 @@ def create_app(store=None, port=None):
                 continue
         return result
 
+    def reply_behavior(index, rid, inference):
+        """One independent decision for the timeline and the reply drawer."""
+        from .reply_compare import behavior_summary, prefer_prediction
+        from .reply_prediction import _text_decision
+        from .reply_similarity import match_stored
+
+        reference = match_stored(index, rid)
+        prediction = None
+        if index.settings["inference_enabled"] and index.settings["features_enabled"]:
+            prediction = _text_decision(inference)
+        ranked = prefer_prediction(reference, prediction)
+        comparison = None if ranked else reference
+        behavior = behavior_summary(
+            comparison, prediction, rollouts_enabled=index.settings["rollouts_enabled"]
+        )
+        return behavior, reference, prediction, ranked
+
+    @app.post("/api/timeline/behavior")
+    def timeline_behavior(body: TimelineBatch):
+        # Score just the visible replies. Never reclassify 300 rows on every
+        # monitoring heartbeat, or send full feature records to the timeline.
+        if any(not re.fullmatch(r"[a-f0-9]{32}", rid) for rid in body.ids):
+            raise HTTPException(422)
+        result = {}
+        with store.db() as db:
+            index = SimpleNamespace(db=db, settings=store.settings(db))
+            for rid in dict.fromkeys(body.ids):
+                row = db.execute(
+                    """SELECT json_extract(record,'$.inference') FROM replies
+                    WHERE id=? AND client='codex' AND phase='final'""",
+                    (rid,),
+                ).fetchone()
+                if row:
+                    result[rid] = reply_behavior(
+                        index, rid, json.loads(row[0] or "{}")
+                    )[0]
+        return result
+
     @app.get("/api/records/{rid}")
-    def detail(rid: str):
+    def detail(rid: str, explain: str | None = None):
         with store.db() as db:
             row = db.execute(
                 "SELECT record,review FROM replies WHERE id=?", (rid,)
@@ -383,9 +660,61 @@ def create_app(store=None, port=None):
             if not row:
                 raise HTTPException(404)
             from .engine import thread_evidence
+            from .model_inventory import catalog_shares
 
             record = summary(row)
-            return record | {"thread_evidence": thread_evidence(store, db, record)}
+            record.pop("catalog_shares", None)
+            features = record.get("features")
+            catalog_evidence = (
+                features.pop("catalog_evidence", None)
+                if isinstance(features, dict)
+                else None
+            )
+            record["thread_evidence"] = thread_evidence(store, db, record)
+            if record["client"] == "codex" and record["phase"] == "final":
+                from .reply_display import model_summary
+
+                index = SimpleNamespace(db=db, settings=store.settings(db))
+                behavior, reference, prediction, ranked = reply_behavior(
+                    index, rid, record.get("inference")
+                )
+                record["reference_match"] = reference
+                if reference and reference.get("catalog_shares"):
+                    record["catalog_shares"] = reference["catalog_shares"]
+                    record["reference_match"] = {
+                        k: v for k, v in reference.items() if k != "catalog_shares"
+                    }
+                record["behavior_summary"] = behavior
+                if record.get("catalog_shares"):
+                    from .review_panel import panel
+
+                    if check := panel(index, rid, record):
+                        record["multi_check"] = check
+                metadata = record.get("metadata") or {}
+                requested = metadata.get("requested_model_slug")
+                if requested and not record.get("requested_models"):
+                    record["requested_models"] = [requested]
+                record["model_summary"] = model_summary(
+                    {
+                        "reported_model": record.get("reported_model"),
+                        "reported_models": record.get("reported_models"),
+                        "configured_model": metadata.get("configured_model"),
+                        "requested_models": record.get("requested_models")
+                        or ([requested] if requested else []),
+                        "prediction": prediction,
+                        "historical_match": None if ranked else reference,
+                    },
+                    rollouts_enabled=index.settings["rollouts_enabled"],
+                )
+                if explain is not None and not ranked:
+                    from .reply_explanation import explain_match
+
+                    record["match_explanation"] = explain_match(index, record, explain)
+            if "catalog_shares" not in record and catalog_evidence:
+                shares = catalog_shares(store.root, catalog_evidence)
+                if shares is not None:
+                    record["catalog_shares"] = shares
+            return record
 
     @app.post("/api/records/{rid}/review")
     def review(rid: str, decision: Literal["approved", "quarantined", "pending"]):
@@ -486,6 +815,9 @@ def create_app(store=None, port=None):
                         "INSERT OR REPLACE INTO cursors VALUES (?,?)",
                         ("bg:deleted:" + row[2], dump({"updated": now()})),
                     )
+                from .probe_queue import forget_reply
+
+                forget_reply(db, rid)
                 db.execute("DELETE FROM replies WHERE id=?", (rid,))
                 from .rollout_monitor import remove_orphans
 
@@ -511,6 +843,7 @@ def create_app(store=None, port=None):
                 "rollout_notifications",
                 "rollout_behavior_weeks",
                 "monitor_week_checks",
+                "monitor_alerts",
             ):
                 db.execute("DELETE FROM " + table)
             if store.settings(db)["monitor_enabled"]:
@@ -533,7 +866,8 @@ def create_app(store=None, port=None):
                 ):
                     raise HTTPException(422, "设置无效")
             configure(db, body)
-        purge(store)
+        if body.keys() != {"reminders_enabled"}:
+            purge(store)
         return {"ok": True}
 
     @app.get("/api/export/{kind}")
@@ -556,11 +890,19 @@ def create_app(store=None, port=None):
                 rows = [
                     r
                     for r in rows
-                    if model.casefold()
-                    in (
-                        r.get("reported_model")
-                        or r["metadata"].get("configured_model", "")
-                    ).casefold()
+                    if any(
+                        name and model.casefold() in name.casefold()
+                        for name in (
+                            *(r.get("reported_models") or []),
+                            r.get("reported_model"),
+                            r.get("response_model"),
+                            r.get("response_header_model"),
+                            *(r.get("requested_models") or []),
+                            r["metadata"].get("requested_model_slug"),
+                            r["metadata"].get("selected_model"),
+                            r["metadata"].get("configured_model"),
+                        )
+                    )
                 ]
         data, mime = export_data(rows, kind)
         return Response(
