@@ -80,9 +80,9 @@ def local(tmp_path, monkeypatch):
     return gh.Updates(profile)
 
 
-def test_organization_transfer_preserves_installed_identity(local, monkeypatch):
+def test_repository_rename_preserves_installed_identity(local, monkeypatch):
     original = "a13718434469/AI-Model-Observatory"
-    repository = "StartraceApp/AI-Model-Observatory"
+    repository = "StartraceApp/Startrace"
     local.file.write_text(json.dumps({"repo": original, "automatic": True}))
     files = release()
     data = archive(files)

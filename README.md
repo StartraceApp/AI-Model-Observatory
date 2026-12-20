@@ -1,6 +1,6 @@
 # <img src="web/public/amo-orbit.svg" width="36" alt=""> 星鉴 · Startrace
 
-星鉴把你选择的模型、请求型号、服务端回执和行为指纹放在一起，方便逐条核对 Codex 回复。保留原项目名 AI Model Observatory 和 AMO 命令、数据目录、端口，以兼容已有安装。
+星鉴把你选择的模型、请求型号、服务端回执和行为指纹放在一起，方便逐条核对 Codex 回复。仓库更名为 [Startrace](https://github.com/StartraceApp/Startrace) 后，原有的 AMO 命令、数据目录和端口保持不变。
 
 - [模型体检站](docs/probes.md)支持一键全检和勾选单项，显示用量、进度及各项判断依据。手动检测不限次数，消耗 Codex 订阅用量，不占自动复测额度。自动复测可选项目和每天 1 至 3 组的上限。
 - [闭卷题库](docs/gray-lab.md)支持一键灰测，自动带入最近配置的型号，允许手动修改。每次调用一次 Codex 订阅，也可粘贴答案离线评分。

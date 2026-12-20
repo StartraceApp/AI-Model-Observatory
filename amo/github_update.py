@@ -29,7 +29,7 @@ from .update_package import REPO as PACKAGE_REPO
 
 # Only the release feed moved. Existing manifests and saved settings share
 # the original package identity, which older clients also check on upgrade.
-REPO = "StartraceApp/AI-Model-Observatory"
+REPO = "StartraceApp/Startrace"
 ROOT = Path(__file__).resolve().parents[1]
 INTERVAL = timedelta(hours=12)
 ACCESS = "无法读取 GitHub 发行版。请检查网络和 GitHub CLI 的仓库读取权限。"
