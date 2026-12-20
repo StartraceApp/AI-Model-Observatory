@@ -80,6 +80,39 @@ def local(tmp_path, monkeypatch):
     return gh.Updates(profile)
 
 
+def test_organization_transfer_preserves_installed_identity(local, monkeypatch):
+    original = "a13718434469/AI-Model-Observatory"
+    repository = "StartraceApp/AI-Model-Observatory"
+    local.file.write_text(json.dumps({"repo": original, "automatic": True}))
+    files = release()
+    data = archive(files)
+    calls = []
+
+    def github(args, **kwargs):
+        calls.append(args[4])
+        content = (
+            data if args[4].endswith("/42") else json.dumps([metadata(data)]).encode()
+        )
+        return SimpleNamespace(returncode=0, stdout=content)
+
+    monkeypatch.setattr(gh.shutil, "which", lambda _: "gh")
+    monkeypatch.setattr(gh.subprocess, "run", github)
+    status = local.check()
+    assert status["automatic"] and status["managed"] and status["state"] == "available"
+    assert status["repo"] == repository
+    assert (
+        status["release_url"] == f"https://github.com/{repository}/releases/tag/v{NEXT}"
+    )
+    assert json.loads(local.file.read_bytes())["repo"] == original
+    payload = gh._request("releases/assets/42", binary=True)
+    assert calls == [
+        f"repos/{repository}/releases?per_page=50",
+        f"repos/{repository}/releases/assets/42",
+    ]
+    assert json.loads(files[up.MANIFEST])["repository"] == original
+    assert up.unpack(payload, NEXT, up.digest(data)) == files
+
+
 def test_background_schedule_and_rollback(local, monkeypatch):
     data = archive(release())
     calls = []

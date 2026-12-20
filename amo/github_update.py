@@ -17,7 +17,6 @@ from . import __version__
 from .storage import home, now
 from .update_package import (
     MAX_ZIP,
-    REPO,
     VERSION,
     ManualUpdate,
     baseline,
@@ -26,7 +25,11 @@ from .update_package import (
     replace_release,
     unpack,
 )
+from .update_package import REPO as PACKAGE_REPO
 
+# Only the release feed moved. Existing manifests and saved settings share
+# the original package identity, which older clients also check on upgrade.
+REPO = "StartraceApp/AI-Model-Observatory"
 ROOT = Path(__file__).resolve().parents[1]
 INTERVAL = timedelta(hours=12)
 ACCESS = "无法读取 GitHub 发行版。请检查网络和 GitHub CLI 的仓库读取权限。"
@@ -159,14 +162,14 @@ class Updates:
     def _read(self):
         try:
             data = json.loads(self.file.read_bytes())
-            if isinstance(data, dict) and data.get("repo") == REPO:
+            if isinstance(data, dict) and data.get("repo") == PACKAGE_REPO:
                 return data
         except (ValueError, OSError):
             pass
         return {}
 
     def _write(self, state):
-        state["repo"] = REPO
+        state["repo"] = PACKAGE_REPO
         with tempfile.NamedTemporaryFile(dir=self.file.parent, delete=False) as fp:
             fp.write(json.dumps(state).encode())
         os.replace(fp.name, self.file)
