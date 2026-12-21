@@ -2,8 +2,8 @@
 
 星鉴把你选择的模型、请求型号、服务端回执和行为指纹放在一起，方便逐条核对 Codex 回复。仓库更名为 [Startrace](https://github.com/StartraceApp/Startrace) 后，原有的 AMO 命令、数据目录和端口保持不变。
 
-- [模型体检站](docs/probes.md)支持一键全检和勾选单项，显示用量、进度及各项判断依据。手动检测不限次数，消耗 Codex 订阅用量，不占自动复测额度。自动复测可选项目和每天 1 至 3 组的上限。
-- [闭卷题库](docs/gray-lab.md)支持一键灰测，自动带入最近配置的型号，允许手动修改。每次调用一次 Codex 订阅，也可粘贴答案离线评分。
+- [模型体检站](docs/probes.md)支持一键全检和逐项检测。「数字指纹」默认用本机 Codex，选择模型即可自动发题、收答和评分。选择「其他网站」可测试自建或已获授权的聊天页。发题会消耗所选渠道的额度。
+- [闭卷题库](docs/gray-lab.md)可每周从公开来源更新通用题，更新不调用模型。一键灰测可修改待测型号，每次使用一次 Codex 订阅。也可粘贴答案离线评分。
 - 监控概览上的铃铛默认开启，点击切换静音。静音保留监测和记录，恢复后只提醒新事件。
 - [数字指纹和分词器](docs/probes.md)使用内置的 [Dubias 参考库](docs/dubias.md)。手动粘贴数字可离线比对。另行授权后，新后端指纹或连续不符会触发 Codex 订阅复测，每组最多 15 次。
 - [GitHub 自动更新](docs/updates.md)在设置里开启。发行包可自动升级，源码目录只检查版本，不覆盖本地编辑。
@@ -37,7 +37,7 @@ Windows 发行包解压到固定目录后，双击 `Install-AMO.cmd`。使用 `S
 - Stop.cmd 停止本机 Web 服务。Status.cmd 查看状态。Doctor.cmd 检查数据库、构建产物和设置。
 - Watch-Codex.cmd 独立运行只读观察器。按 Ctrl+C 停止。默认跟踪启动后新建及先前由同版观察器跟踪的会话。
 - Windows 数据目录为当前用户 LocalAppData 下的 AMO。可用 AMO_HOME 指定独立目录。Windows 与 WSL 应分别使用本地数据库。
-- Windows 登录启动及本机提醒登记由 scripts/windows-autostart.ps1 管理，参数为 Status、Enable 或 Disable。登录后本地服务会按已保存的开关恢复后台监控。
+- Windows 登录启动及本机提醒登记由 scripts/windows-autostart.ps1 管理，参数为 Status、Enable 或 Disable。登录后本地服务会按已保存的开关恢复后台监控。已安装登录启动项时，维护后可用 [Start 恢复后台](docs/windows-monitor.md#维护后恢复后台)，让 Windows 从原快捷方式启动。
 - WSL Ubuntu 见 [安装和实测说明](docs/wsl.md)。使用 bash amo.sh install 和 bash amo.sh start。Windows 与 WSL 同时运行时应分配不同端口。
 
 ## 连接数据

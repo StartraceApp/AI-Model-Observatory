@@ -1,6 +1,68 @@
 import { test, expect } from "@playwright/test";
 import { startLocalService } from "./local-service";
 
+test("checkup navigation stays in place while loading and switching tabs", async ({
+  page,
+  request,
+}, info) => {
+  test.setTimeout(90000);
+  const { url, run, stop } = await startLocalService(request);
+  let resume!: () => void;
+  const gate = new Promise<void>((resolve) => (resume = resolve));
+  try {
+    await page.route("**/api/probes/station", async (route) => {
+      await gate;
+      await route.continue();
+    });
+    await page.goto(url);
+    await page.locator("input[name=code]").fill(run("pair"));
+    await page.getByRole("button", { name: "连接观测台" }).click();
+    await page.getByRole("link", { name: "模型体检站" }).click();
+    const layout = () =>
+      page.evaluate(() => {
+        const nodes = document.querySelectorAll(
+          ".mh-topbar, .gray-lab h1, .lab-modes button, .lab-content",
+        );
+        return Array.from(nodes, (node) => {
+          const { x, y, width } = node.getBoundingClientRect();
+          return [x, y, width];
+        });
+      });
+    await expect(page.locator(".lab-content .lab-retry")).toBeVisible();
+    const pending = await layout();
+    expect(pending).toHaveLength(7);
+    resume();
+    await expect(page.locator(".station")).toBeVisible();
+    expect(await layout()).toEqual(pending);
+    const tabs = page.locator(".lab-modes button");
+    const content = [".station", ".lab-version", ".web-probe", ".probe-access"];
+    for (const locale of ["zh-CN", "en"]) {
+      if (locale === "en") await page.getByLabel("语言").selectOption(locale);
+      for (const width of [1440, 820, 768, 320]) {
+        await page.setViewportSize({ width, height: 900 });
+        const initial = await layout();
+        for (const i of [1, 2, 3, 0]) {
+          await tabs.nth(i).click();
+          await expect(tabs.nth(i)).toHaveAttribute("aria-pressed", "true");
+          await expect(page.locator(content[i]).first()).toBeVisible();
+          expect(await layout(), locale + " " + width + " tab " + i).toEqual(initial);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth))
+            .toBeLessThanOrEqual(width);
+          if (width === 1440 || width === 320) {
+            await page.screenshot({
+              path: info.outputPath(locale + "-" + width + "-" + i + ".png"),
+              animations: "disabled",
+            });
+          }
+        }
+      }
+    }
+  } finally {
+    resume();
+    await stop();
+  }
+});
+
 test("Startrace closed-book assessment and update controls", async ({
   page,
   request,
@@ -74,7 +136,20 @@ test("Startrace closed-book assessment and update controls", async ({
     if (await pack.count()) {
       await pack.selectOption("knowledge-2026-12-v1");
     }
-    await expect(page.locator(".gray-lab header")).toContainText("2026.12.1");
+    await expect(page.locator(".lab-content .lab-version")).toContainText("2026.12.1");
+    const weekly = page.getByRole("switch", { name: "每周自动更新" });
+    await expect(weekly).toHaveAttribute("aria-checked", "false");
+    await page.route("**/api/gray-lab/weekly", async (route) => {
+      const { automatic } = route.request().postDataJSON();
+      await route.fulfill({ json: {
+        automatic, published: "2026-12-21", due: "2026-12-28", updating: false, failed: false,
+      } });
+    });
+    await weekly.click();
+    await expect(weekly).toHaveAttribute("aria-checked", "true");
+    await expect(page.locator(".lab-weekly")).toContainText("下次更新 2026-12-28");
+    await weekly.click();
+    await expect(weekly).toHaveAttribute("aria-checked", "false");
     await expect(page.locator(".lab-question")).toHaveCount(12);
     await page.getByText("手动答题与评分").click();
     const copy = page.getByRole("button", { name: "复制整套题" });
@@ -212,7 +287,7 @@ test("gray test starts once, restores its grade and ignores the automatic quota"
   };
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
-  const quick = button("一键灰测 · 调用 1 次");
+  const quick = button("一键灰测");
   const job = {
     id: "a".repeat(32),
     model,
@@ -301,7 +376,10 @@ test("gray test starts once, restores its grade and ignores the automatic quota"
     Object.assign(state, { reason: null, ready: true, remaining: 0 });
     await expect(page.locator(".lab-score")).toContainText("对照检查通过");
     await expect(page.locator(".lab-score")).toContainText("答对 11 / 12 题");
-    await expect(page.locator(".lab-call-state")).toContainText("手动不限次");
+    await expect(page.locator(".lab-call-state")).toBeEmpty();
+    await expect(page.locator("#lab-usage")).toHaveText(
+      "使用 Codex 订阅，发送 1 次请求。",
+    );
     await expect(quick).toBeEnabled();
     await expect(page.locator('[data-outcome="correct"]')).toHaveCount(11);
     await expect(page.locator('[data-outcome="wrong"]')).toHaveCount(1);
@@ -320,9 +398,10 @@ test("gray test starts once, restores its grade and ignores the automatic quota"
     await page.setViewportSize({ width: 390, height: 850 });
     await capture("result-mobile");
     await page.getByLabel("语言").selectOption("en");
-    await expect(button("Run test · 1 call")).toBeEnabled();
-    await expect(page.locator(".lab-call-state")).toContainText(
-      "Unlimited manual runs",
+    await expect(button("Run test")).toBeEnabled();
+    await expect(page.locator(".lab-call-state")).toBeEmpty();
+    await expect(page.locator("#lab-usage")).toHaveText(
+      "Uses one request on your Codex subscription.",
     );
     await widths();
     await page.getByLabel("Language").selectOption("zh-CN");

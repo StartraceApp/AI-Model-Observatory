@@ -213,7 +213,7 @@ class _Session:
         )
 
     async def start(self, model, tools):
-        # Pair and repeatability checks start a fresh thread per prompt, but
+        # Repeatability checks start a fresh thread per prompt, but
         # follow-up and recovery checks must carry over genuine context.
         args = {
             "modelProvider": "openai",

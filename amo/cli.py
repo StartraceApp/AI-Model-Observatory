@@ -9,6 +9,7 @@ import subprocess
 import sys
 import time
 import webbrowser
+from contextlib import nullcontext
 from pathlib import Path
 from uuid import UUID
 
@@ -88,45 +89,74 @@ def serve(store):
         stopfile.unlink(missing_ok=True)
 
 
-def start(store):
-    if running() and not managed():
-        raise SystemExit("该端口由其他实例使用")
-    if not running():
-        with (store.root / "service.log").open("ab") as log:
-            process = subprocess.Popen(
-                [sys.executable, "-m", "amo", "serve"],
-                cwd=ROOT,
-                stdin=subprocess.DEVNULL,
-                stdout=log,
-                stderr=log,
-                start_new_session=os.name != "nt",
-                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
-            )
-        for _ in range(100):
-            if running() and managed():
-                break
-            if process.poll() is not None:
-                raise SystemExit("启动失败，请检查 " + str(store.root / "service.log"))
-            time.sleep(0.2)
-        else:
+def _spawn(root, *command):
+    with (root / "service.log").open("ab") as log:
+        return subprocess.Popen(
+            [sys.executable, "-m", *command],
+            cwd=ROOT,
+            stdin=subprocess.DEVNULL,
+            stdout=log,
+            stderr=log,
+            start_new_session=os.name != "nt",
+            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+        )
+
+
+def _launch(root):
+    process = _spawn(root, "amo", "serve")
+    deadline = time.monotonic() + 25
+    while True:
+        worker = managed()
+        if worker and running():
+            return worker
+        if process.poll() is not None:
+            raise SystemExit("启动失败，请检查 " + str(root / "service.log"))
+        if time.monotonic() >= deadline:
             raise SystemExit("启动超时，请运行 amo doctor")
+        time.sleep(0.2)
+
+
+def _lifecycle(root):
+    if os.name == "nt":
+        from .recovery import lifecycle
+
+        return lifecycle(root)
+    return nullcontext()
+
+
+def start(store):
+    with _lifecycle(store.root):
+        worker = managed()
+        if running():
+            if not worker:
+                raise SystemExit("该端口由其他实例使用")
+        elif worker:
+            raise SystemExit("服务进程存在但尚未就绪，请运行 amo doctor")
+        else:
+            worker = _launch(store.root)
         if os.name == "nt":
-            # Release the launcher handle while the Windows runtime is intact.
-            # A retained startup frame can otherwise outlive handle finalization.
-            del process
+            from .recovery import attach
+
+            attach(store.root, worker)
     print(URL)
 
 
 def stop():
-    proc = managed()
-    if not proc:
-        print("当前实例已停止")
-        return
-    (home() / "stop").touch()
-    try:
-        proc.wait(15)
-    except psutil.TimeoutExpired:
-        raise SystemExit("仍在等待当前操作结束，请稍后检查状态")
+    root = home()
+    with _lifecycle(root):
+        if os.name == "nt":
+            from .recovery import disarm
+
+            disarm(root)
+        proc = managed()
+        if not proc:
+            print("当前实例已停止")
+            return
+        (root / "stop").touch()
+        try:
+            proc.wait(15)
+        except psutil.TimeoutExpired:
+            raise SystemExit("仍在等待当前操作结束，请稍后检查状态")
 
 
 def backup(store, target):
@@ -144,7 +174,7 @@ def backup(store, target):
 
 
 def restore(store, path):
-    if managed() or running():
+    if managed() or running() or _watching(store.root):
         raise SystemExit("恢复前请停止服务和采集器")
     src = sqlite3.connect(
         Path(path).resolve(strict=True).as_uri() + "?mode=ro", uri=True
@@ -166,6 +196,14 @@ def restore(store, path):
             db.execute("DELETE FROM pairing")
     finally:
         src.close()
+
+
+def _watching(root):
+    if os.name != "nt":
+        return False
+    from .recovery import registered
+
+    return bool(registered(root))
 
 
 def main():
@@ -312,6 +350,7 @@ def main():
             report = {
                 "running": running(),
                 "managed": bool(managed()),
+                "watching": _watching(store.root),
                 "url": URL,
                 "records": db.execute("SELECT count(*) FROM replies").fetchone()[0],
             }

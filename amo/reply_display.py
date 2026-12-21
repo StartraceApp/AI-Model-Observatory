@@ -113,6 +113,8 @@ def model_summary(result, *, rollouts_enabled=True):
     catalog = (result.get("historical_match") or {}).get("catalog_shares")
     if source == "inferred" and catalog:
         summary["candidate_count"] = len(catalog)
+        if result["historical_match"].get("weak"):
+            summary["weak"] = True
     if source == "reported" and len(models) > 1:
         summary["multiple_reports"] = True
     return summary
@@ -132,4 +134,6 @@ def model_caption(summary):
         suffix = f"{value:g}%" if value is not None else tags[summary["source"]]
         flag = "【灰测】" if model["gray"] else ""
         parts.append(f"{model['name']}（{suffix}）{flag}")
+    if parts and summary["source"] == "inferred" and summary.get("weak"):
+        parts.append("难以区分")
     return " · ".join(parts) or "模型未知"

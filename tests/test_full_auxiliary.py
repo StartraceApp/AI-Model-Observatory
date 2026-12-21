@@ -71,6 +71,10 @@ def test_legacy_blend_and_version_isolation(artifact):
     catalog["id"] = "e" * 64
     assert catalog_ranking(artifact, fresh, REFERENCE) is None
     old = capture(artifact)
+    assert catalog_ranking(artifact, old, REFERENCE) == pytest.approx(
+        distribution(PRIMARY)
+    )
+    old["catalog_evidence"].pop("ranking")  # unversioned archive
     assert set(old["catalog_evidence"]) == {"id", "values"}
     expected = distribution(PRIMARY)
     total = math.fsum(expected[k] for k in FIVE)
@@ -103,6 +107,7 @@ def test_optional_shape_and_replay_only_save_scores(artifact):
     assert evidence == alternate["catalog_evidence"]
     assert evidence == {
         "id": "c" * 64,
+        "ranking": "uniform-v1",
         "values": PRIMARY,
         "auxiliary": [3, 4] + [0] * 32,
     }
@@ -162,7 +167,11 @@ def test_invalid_auxiliary_cannot_reuse_an_existing_vector(artifact, change):
 def test_broken_auxiliary_vocabulary_retains_primary_and_alert_scores(artifact, bad):
     artifact["ensemble"]["catalog"]["auxiliary"]["terms"]["weights"] = bad
     f = capture(artifact)
-    assert f["catalog_evidence"] == {"id": "c" * 64, "values": PRIMARY}
+    assert f["catalog_evidence"] == {
+        "id": "c" * 64,
+        "values": PRIMARY,
+        "ranking": "uniform-v1",
+    }
     assert f["style_evidence"] == {"id": "a" * 64, "values": [0] * 5}
     assert catalog_ranking(artifact, f, REFERENCE) == pytest.approx(
         distribution(PRIMARY)
@@ -194,7 +203,7 @@ def test_boosters_add_per_label_or_discard_the_whole_auxiliary_on_corruption(art
 
 
 @pytest.mark.parametrize("missing", [False, True])
-def test_pair_splits_the_blended_or_fallback_mass_last(artifact, missing):
+def test_uniform_ignores_pair_and_only_pre_upgrade_records_replay_it(artifact, missing):
     catalog = artifact["ensemble"]["catalog"]
     catalog["pair"] = {
         "version": 1,
@@ -209,6 +218,11 @@ def test_pair_splits_the_blended_or_fallback_mass_last(artifact, missing):
     if missing:
         del f["catalog_evidence"]["auxiliary"]
     base = distribution(PRIMARY if missing else [0.7, 1.2] + [0] * 32)
+    assert "pair" not in f["catalog_evidence"]
+    assert catalog_ranking(artifact, f, REFERENCE) == pytest.approx(base)
+    f["catalog_evidence"]["pair"] = 2.0
+    assert catalog_ranking(artifact, f, REFERENCE) == pytest.approx(base)
+    f["catalog_evidence"].pop("ranking")
     out = catalog_ranking(artifact, f, REFERENCE)
     assert math.fsum(out.values()) == pytest.approx(1)
     assert math.log(out[SOL] / out[ASTRA]) == pytest.approx(

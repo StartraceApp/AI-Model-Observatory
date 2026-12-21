@@ -32,7 +32,7 @@ class Scorer:
         self.base_sha256 = detector["base_sha256"]
         calibration = detector.get("calibration")
         self.calibration = None if self.ranker.tau is None else {
-            "method": calibration["method"], "run": calibration["calibration_run"], "tau": calibration["tau"],
+            "method": calibration["method"], "run": calibration["calibration_run"], "tau": self.ranker.tau,
             "sha256": detector.get("calibration_sha256"),
         }
 
@@ -60,7 +60,7 @@ class Scorer:
         scored = [numbers[:o["expected_count"] or None] for numbers, o in zip(parsed, outputs)]
         accepted = [numbers for numbers, d in zip(scored, diagnostics) if d["accepted"]]
         used = len(accepted)
-        sequence = _sequence_shape(accepted) if used else None
+        sequence = _sequence_shape(accepted, self.ranker.shortlist is not None) if used else None
         analysis: dict[str, Any] = {
             "decision": "scored", "prediction": "", "prediction_name": "", "family_prediction": "",
             "family_prediction_name": "", "results": [], "ranking_score": None, "probability": None,
@@ -157,7 +157,7 @@ def _nearby_pair_share(reply: Sequence[int]) -> float:
     return float(close) / sum(len(n) - lag for lag in (1, 2, 3))
 
 
-def _sequence_shape(replies: Sequence[Sequence[int]]) -> dict[str, Any]:
+def _sequence_shape(replies: Sequence[Sequence[int]], rerank: bool) -> dict[str, Any]:
     autocorrelations, small_steps = [], []
     for reply in replies:
         n = np.asarray(reply, dtype=np.float64)
@@ -168,4 +168,4 @@ def _sequence_shape(replies: Sequence[Sequence[int]]) -> dict[str, Any]:
     autocorrelation, small_step_share = float(np.median(autocorrelations)), float(np.median(small_steps))
     return {"autocorrelation": autocorrelation, "small_step_share": small_step_share,
             "model_like": autocorrelation <= _AUTOCORRELATION_LIMIT or small_step_share <= _SMALL_STEP_LIMIT
-            or float(np.median([_nearby_pair_share(reply) for reply in replies])) <= _NEARBY_PAIR_LIMIT}
+            or float(np.median([_nearby_pair_share(reply) for reply in replies])) <= (0.08 if rerank else _NEARBY_PAIR_LIMIT)}

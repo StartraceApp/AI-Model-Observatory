@@ -4,20 +4,19 @@ import json
 import re
 from contextlib import suppress
 
-from . import gray_lab, probes, traceone
+from . import gray_lab, probes, same_history, same_name, station_verdict, traceone
 from . import probe_queue as q
 from . import probe_transport as transport
-from .reply_pair import LABELS as PAIR_MODELS
 
 # These are per-confirmation ceilings, independent of the daily automatic quota.
 COSTS = {
     "digital": 3,
     "tokenizer": 12,
     "traceone": 1,
+    "continuity": same_name.WINDOW,
     "gray": 1,
     "conversation": 3,
     "tools": 3,
-    "pair": 2,
     "route": 3,
 }
 EXTRA_RESPONSES = {"tools": 3}
@@ -32,6 +31,10 @@ def finish_pending(job):
 def _public(job):
     if job["status"] not in q.BUSY:
         finish_pending(job)
+        if job["status"] in ("complete", "partial") and any(
+            k in job["results"] for k in ("traceone", "digital")
+        ):
+            job["verdict"] = station_verdict.verdict(job["results"])
     return {
         k: v
         for k, v in job.items()
@@ -48,11 +51,13 @@ def _public(job):
 
 
 def snapshot(worker):
+    cli = transport.executable()
     with worker.store.db() as db:
         config = q.options(db)
         model, _ = q.gray_state(db)
         permitted = q.policy(db)
         config["busy"] = q.busy(db)
+        continuity = same_history.summaries(db, same_history.protocol(cli))
         rows = db.execute(
             """SELECT state FROM cursors WHERE id GLOB 'probe:job:*'
             AND json_extract(state,'$.reason')=?
@@ -63,36 +68,43 @@ def snapshot(worker):
     reason = None
     if not permitted:
         reason = "monitor_paused"
-    elif not transport.executable():
+    elif not cli:
         reason = "cli_unavailable"
     config.update(ready=reason is None, reason=reason)
     try:
-        targets = {pack["target_model"] for pack in gray_lab.catalog()["packs"]}
+        targets = {
+            pack["target_model"] for pack in gray_lab.catalog(worker.store)["packs"]
+        }
     except (ValueError, OSError):
         targets = set()
+    trace_models = (probes._trace_bank() or {}).get("models", [])
     return {
         "config": config,
         "model": model,
         "costs": COSTS,
+        "continuity": continuity,
         "extra_responses": EXTRA_RESPONSES,
-        "trace_models": (probes._trace_bank() or {}).get("models", []),
-        "pair_models": PAIR_MODELS,
+        "trace_models": trace_models,
+        "marked_models": sorted(m for m in gray_lab.marked_models() if q.model_id(m)),
+        "pair_models": [],  # Keep already open dashboards from offering the retired test.
         "gray_models": sorted(target for target in targets if target),
         "gray_generic": None in targets,
         "jobs": [_public(json.loads(row[0])) for row in rows],
     }
 
 
-def _plan(model, items):
+def _plan(model, items, store=None):
     results = {item: {"status": "pending", "calls": 0} for item in items}
-    if "pair" in results and model not in PAIR_MODELS:
-        results["pair"]["status"] = "unsupported"
-    if "traceone" in results and model not in (probes._trace_bank() or {}).get(
-        "models", ()
-    ):
-        results["traceone"]["status"] = "unsupported"
+    if "continuity" in results and not probes._trace_bank():
+        results["continuity"]["status"] = "unsupported"
+    if "traceone" in results:
+        known = (probes._trace_bank() or {}).get("models", ())
+        if not known or (model not in known and model not in gray_lab.marked_models()):
+            results["traceone"]["status"] = "unsupported"
+        elif model not in known:
+            results["traceone"]["unlisted"] = True
     if "gray" in results:
-        packs = gray_lab.catalog()["packs"]
+        packs = gray_lab.catalog(store)["packs"]
         pack = next((p for p in packs if p["target_model"] == model), None)
         pack = pack or next((p for p in packs if p["target_model"] is None), None)
         if pack:
@@ -113,7 +125,7 @@ def request(worker, *, model, items, request_id, confirmed):
     ):
         raise ValueError("invalid station request")
     uid = worker.store.key("station-v1", request_id)
-    results = _plan(model, items)
+    results = _plan(model, items, worker.store)
     selected = [k for k in items if results[k]["status"] == "pending"]
     if not selected:
         raise ValueError("unsupported selection")
@@ -131,6 +143,8 @@ def request(worker, *, model, items, request_id, confirmed):
                 raise ValueError("conflicting station request")
             return uid
         maximum = sum(COSTS[k] for k in selected)
+        if "traceone" in selected and "continuity" in selected:
+            maximum -= 1
         job = q.create_job(db, uid, model, q.STATION)
         job.update(
             items=items,
@@ -157,27 +171,30 @@ def cancel(worker, job_id):
             q.save(db, job)
 
 
-def _basic(kind, model, result, call):
+def _basic(kind, model, result, call, store=None):
     if kind == "digital":
-        data, _ = probes.digital_probe(probes._detector(), call)
+        sdk = probes._detector()
+        data, _ = probes.digital_probe(sdk, call)
+        data["revision"] = sdk.info()["revision"]
         return data
     if kind == "tokenizer":
         return probes.tokenizer_probe(probes._detector(), call, model)
     if kind == "traceone":
-        return traceone.analyze(call(traceone.prompt())[0])
+        return station_verdict.analyze_trace(call(traceone.prompt())[0])
     pack = result["pack_id"]
-    answer, _ = call(gray_lab.student_prompt(pack))
+    answer, _ = call(gray_lab.student_prompt(pack, store=store))
     try:
-        data = gray_lab.score(pack, answer, offline=True)
+        data = gray_lab.score(pack, answer, offline=True, store=store)
     except ValueError:
         raise transport.ProbeError("invalid_response") from None
-    # Keep group scores and a public summary, never a model's answer.
+    gray_lab.contrast(store, model, data)
+    # Keep scores and per-question correctness only, never a model's answer.
     data.pop("items")
     data["status"] = "ok" if data["verdict"] in ("strong", "mixed") else "insufficient"
     return data
 
 
-def _run_item(worker, job, kind):
+def _run_item(worker, job, kind, batch):
     model = job["model"]
     result = job["results"][kind]
     result["status"] = "running"
@@ -205,16 +222,25 @@ def _run_item(worker, job, kind):
         job["output_tokens"] += out
         worker._update(job)
 
-    if kind in ("digital", "tokenizer", "traceone", "gray"):
+    if kind in ("digital", "tokenizer", "traceone", "gray", "continuity"):
         with transport.subscription(model) as send:
 
             def call(prompt):
                 before()
                 answer, inp, out = send(prompt)
                 after(inp, out)
+                if kind in ("traceone", "continuity"):
+                    batch.append(
+                        (getattr(send, "protocol", None), same_name.feature(answer))
+                    )
                 return answer, inp
 
-            data = _basic(kind, model, result, call)
+            if kind == "continuity":
+                while len(batch) < same_name.WINDOW:
+                    call(traceone.prompt())
+                worker._update(job, observations=batch)
+                return
+            data = _basic(kind, model, result, call, worker.store)
     else:
         from .station_tasks import run_task
 
@@ -223,7 +249,8 @@ def _run_item(worker, job, kind):
     result.update(
         status=status if status in ("ok", "unsupported") else "insufficient", data=data
     )
-    worker._update(job)
+    standalone = kind == "traceone" and "continuity" not in job["items"]
+    worker._update(job, observations=batch if standalone else None)
 
 
 def execute(worker, job):
@@ -231,9 +258,18 @@ def execute(worker, job):
     try:
         if job["automatic"] or not q.model_id(job["model"]):
             raise transport.ProbeError("policy")
-        for kind in job["items"]:
+        batch = []
+        order = list(job["items"])
+        if "traceone" in order and "continuity" in order:
+            order.remove("continuity")
+            order.insert(order.index("traceone") + 1, "continuity")
+        for kind in order:
             if job["results"][kind]["status"] == "pending":
-                _run_item(worker, job, kind)
+                if kind not in COSTS:
+                    # An older queued report can still list a retired check.
+                    job["results"][kind]["status"] = "unsupported"
+                    continue
+                _run_item(worker, job, kind, batch)
     except transport.ProbeError as exc:
         # Stop on a transport error. Never retry or spend on the remaining items.
         error = str(exc)

@@ -14,6 +14,30 @@ amo.cmd monitor enable
 
 普通安装状态返回 `Startup`、`Notifications`、`AUMID`。各项可为 `installed`、`absent` 或 `conflict`。重复启用保留匹配的快捷方式和登记信息，遇到其他所有者时停止。可用 `-Component Startup` 或 `-Component Notifications` 单独管理。传入 `-StagingDirectory` 和已存在的普通临时目录，可以在该目录下构造并检查两个快捷方式，登记表操作仅用于普通安装。
 
+## 异常退出后自动恢复
+
+Windows 登录启动项、`amo.cmd start` 和 `Start.cmd` 会为本机服务启动一个独立的守护进程。它等待当前服务进程退出，平时无需定时访问网页。它沿用当前用户的服务设置，不新增系统服务、计划任务或登录启动项。直接用 `amo.cmd serve` 做前台调试时不会自动启动守护。
+
+运行 `amo.cmd status` 查看状态。`running` 表示本机服务有响应，`managed` 表示进程属于本机当前数据目录与端口，`watching` 表示守护进程在运行。实际采集开关和最近采集时间请用 `amo.cmd monitor status` 核对。
+
+监控已开启且采集未暂停时，后台异常退出后等待 2 秒尝试重启。若服务再次退出或未成功启动，后续两次分别等待 10 秒和 30 秒。连续运行满 5 分钟后重置次数。重试用尽后停止尝试，服务日志 `service.log` 会记录 `retry limit reached`。排查故障后可用下节命令恢复。
+
+- `amo.cmd stop` 会同时取消等待中的恢复。正常退出、关闭监控、暂停采集、安装更新和 [Windows 会话正在结束](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getsystemmetrics)时，守护进程不会发起重启。
+- `amo.cmd monitor disable` 会关闭采集并暂停异常恢复，仍可打开本机面板。用 `amo.cmd monitor enable` 再次开启。禁用登录启动项只影响下次登录。
+- 守护进程不会因响应变慢而结束仍在运行的服务。如果服务和守护进程同时被关闭，可从原登录启动项恢复，或等待下次登录。
+
+## 维护后恢复后台
+
+安装了登录启动项的电脑，在当前用户登录 Windows 后启动星鉴。开机停留在登录界面时，星鉴尚未启动。启动项只在登录时执行一次。若后台随宿主更新退出，或维护时已正常停止，可在项目目录运行下列命令，无需重新登录。
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows-autostart.ps1 -Action Start
+```
+
+`Start` 会检查当前用户登录快捷方式的目标、工作目录和参数，再请 [Windows Shell](https://learn.microsoft.com/en-us/windows/win32/shell/shell-shellexecute) 打开它。这样可以降低临时维护工具结束时一并关闭后台的风险。它沿用原来的监控开关，可给已运行的服务补上守护进程，无需停服，不创建快捷方式或修改注册表。缺少启动项、归属不符或指定了暂存目录时会拒绝执行。
+
+返回 `request=submitted` 表示已发出启动请求。等几秒后运行 `amo.cmd status`，确认 `running`、`managed` 和 `watching` 都为 `true`。若已开启监控，再用 `amo.cmd monitor status` 核对 `last_scan_at` 是否持续更新。
+
 ## 告警与点击
 
 实际告警使用固定类别标题及一至两项结构化证据，例如达到周比较阈值的组数、序贯证据值与阈值、模型重路由次数或客户端报告的前后标识。打开证据使用当前本机端口，默认地址为 `http://127.0.0.1:18765/#codex-monitor`。按钮地址由本机配置生成，Dashboard 保留原有配对要求。

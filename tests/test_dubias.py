@@ -14,9 +14,10 @@ QUESTIONS = [{"count": n} for n in (322, 303, 312)]
 
 def test_verified_bank_and_multilingual_challenges():
     info = dubias.info()
-    assert info["version"] == "0.2.2"
-    assert len(info["models"]) == 83
-    assert info["reference_count"] == 3565
+    assert info["version"] == "0.4.0"
+    assert info["revision"] == "a948d008d14359abe101cb0945b7f27c524a62ba"
+    assert len(info["models"]) == 84
+    assert info["reference_count"] == 4069
     assert (info["tokenizer_classes"], info["tokenizer_probes"]) == (62, 72)
     questions = dubias.challenges()
     assert (
@@ -26,7 +27,7 @@ def test_verified_bank_and_multilingual_challenges():
         292 <= x["count"] <= 332 and str(x["count"]) in x["prompt"] for x in questions
     )
     info["models"].clear()
-    assert len(dubias.info()["models"]) == 83
+    assert len(dubias.info()["models"]) == 84
 
 
 def test_public_holdout_ranking_and_probability():
@@ -34,16 +35,17 @@ def test_public_holdout_ranking_and_probability():
     result = dubias.analyze(QUESTIONS, SAMPLES)
     assert result["valid"] == 3 and result["counts"] == [322, 303, 312]
     assert result["scope"] == "reference-closed-set"
+    assert result["revision"] == dubias.info()["revision"]
     assert result["status"] == "ok"
     ranked = result["ranking"]
     assert [r["model"] for r in ranked[:3]] == [
         "gpt-6.3-astra",
         "gpt-6.2-astra",
-        "gpt-6.2-sol",
+        "gpt-6-astra",
     ]
-    assert ranked[0]["share"] == pytest.approx(0.9587103690455374, abs=1e-9)
+    assert ranked[0]["share"] == pytest.approx(0.9989179025257026, abs=1e-9)
     assert sum(r["share"] for r in ranked) == pytest.approx(1)
-    assert len(ranked) == 83
+    assert len(ranked) == 84
 
 
 def test_no_false_ranking_with_missing_or_abnormal_answers():

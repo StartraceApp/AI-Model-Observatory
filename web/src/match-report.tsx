@@ -10,15 +10,35 @@ import {
   type modelView,
 } from "./reply-match";
 
-type Score = {
+type Share = {
   classes: number;
   baseline: number;
+  share: number;
+};
+type LegacyScore = Share & {
   structure: number;
   wording: number | null;
-  share: number;
   structure_only?: number;
   wording_only?: number | null;
 };
+const partLabels = {
+  prior: "固定偏移",
+  structure: "句式与排版",
+  wording: "用词习惯",
+  auxiliary: "辅助评分",
+  reader: "本地 READER",
+  primary: "主评分",
+} as const satisfies Record<string, Key>;
+type CatalogScore = Share & {
+  rank: number;
+  without_bias?: { share: number; rank: number };
+  parts: {
+    key: keyof typeof partLabels;
+    delta: number;
+    alone: number;
+  }[];
+};
+type Score = LegacyScore | CatalogScore;
 type Trait = {
   key: string;
   value: number;
@@ -32,9 +52,11 @@ type Explanation = {
   model: string;
   samples: number;
   language: string;
-  score: Score;
   traits: Trait[];
-};
+} & (
+  | { scope: "catalog"; score: CatalogScore }
+  | { scope?: undefined; score: LegacyScore }
+);
 type View = ReturnType<typeof modelView>;
 
 const labels: Record<string, Key> = {
@@ -62,40 +84,145 @@ const lengthKeys = new Set([
 ]);
 const pct = (v: number) => Number((v * 100).toFixed(1)) + "%";
 
-function ScoreReason({
-  score,
-  result,
-  separate = false,
-}: {
-  score: Score;
-  result: string;
-  separate?: boolean;
-}) {
+// Never explain a chat preview with final-only scores, or a catalog
+// percentage with the legacy, smaller reference group.
+function matchingExplanation(row: Row, view: View): Explanation | null {
+  const info: Explanation | undefined = row.match_explanation;
+  const { display, ranked, position } = view;
+  if (
+    view.sent ||
+    view.source !== "inferred" ||
+    !info?.score ||
+    !Array.isArray(info.traits) ||
+    display?.percent == null ||
+    info.model !== display.name ||
+    position < 1 ||
+    info.score.classes !== ranked.length ||
+    !Number.isFinite(info.score.share) ||
+    Math.abs(100 * info.score.share - display.percent) > 0.050000001
+  )
+    return null;
+  if (info.scope === "catalog") {
+    const { score } = info;
+    const share = row.catalog_shares?.[display.name];
+    if (
+      !view.catalog ||
+      share == null ||
+      Math.abs(score.share - share) > 1e-8 ||
+      score.rank !== position ||
+      Math.abs(score.baseline - 1 / score.classes) > 1e-8 ||
+      !Array.isArray(score.parts) ||
+      !score.parts.length ||
+      !score.parts.every(
+        (p) =>
+          p &&
+          Object.hasOwn(partLabels, p.key) &&
+          Number.isFinite(p.delta) &&
+          Number.isFinite(p.alone),
+      )
+    )
+      return null;
+    const total = score.parts.reduce((sum, p) => sum + p.delta, score.baseline);
+    return Math.abs(total - score.share) < 1e-6 ? info : null;
+  }
+  if (view.catalog || row.catalog_shares) return null;
+  const { baseline, structure, wording, share } = info.score;
+  return Math.abs(baseline + structure + (wording ?? 0) - share) < 1e-6
+    ? info
+    : null;
+}
+
+function biasComparison(score: Score) {
+  if (!("parts" in score) || !score.parts.some(p => p.key === "prior")) return null;
+  const trial = score.without_bias;
+  if (
+    !trial || !Number.isFinite(trial.share) || trial.share < 0 || trial.share > 1 ||
+    !Number.isInteger(trial.rank) || trial.rank < 1 || trial.rank > score.classes
+  ) return null;
+  const value = pct(trial.share);
+  const sameRank = trial.rank === score.rank;
+  if (sameRank && value === pct(score.share)) return null;
+  return { value, rank: trial.rank, sameRank };
+}
+
+function ScoreMethod({ score, result, hasTrial }: { score: Score; result: string; hasTrial: boolean }) {
   const { t, locale } = useI18n();
-  const parts = [
-    [t("回复结构"), score.structure],
-    [t("用词习惯"), score.wording],
-  ] as const;
+  const parts = "parts" in score ? score.parts : null;
+  const change = "parts" in score
+    ? score.parts.reduce((sum, part) => sum + part.delta, 0)
+    : score.structure + (score.wording ?? 0);
+  const points = (100 * change).toLocaleString(locale, {
+    maximumFractionDigits: 2, signDisplay: "exceptZero",
+  });
+  return (
+    <details className="score-method">
+      <summary>{t("计算说明")}</summary>
+      <dl className="score-total">
+        <div>
+          <dt>{t("{count} 款平分的参考值", { count: score.classes })}</dt>
+          <dd>{(100 * score.baseline).toLocaleString(locale, { maximumFractionDigits: 2 })}%</dd>
+        </div>
+        <div>
+          <dt>{t("各项变化合计")}</dt>
+          <dd>{t("{points} 个百分点", { points })}</dd>
+        </div>
+        <div>
+          <dt>{t("相对匹配度")}</dt>
+          <dd>{result}</dd>
+        </div>
+      </dl>
+      <p>{t("参考值只用于解释分数，不影响排名。加上各项变化就得到匹配度，四舍五入后可能有尾差。")}</p>
+      {parts?.some(p => p.key === "prior") && (
+        <p>{t("固定偏移来自训练样本，与本条文字无关。图中显示它对本条得分的影响。")}</p>
+      )}
+      {hasTrial && (
+        <p>{t("试算同时去掉全部候选主评分中的固定偏移，其他项保持不变。图中各项贡献取不同加入顺序下的平均变化，因此两者可能不同。")}</p>
+      )}
+      {parts?.some(p => p.key === "auxiliary") && (
+        <p>{t("辅助评分同时参考用词和句式。")}</p>
+      )}
+      {parts ? (
+        <>
+          <p>{t("以下各项按原权重单独计算，百分比不能直接相加。")}</p>
+          <dl className="score-alone">
+            {parts.map(p => (
+              <div key={p.key}>
+                <dt>{t(partLabels[p.key])}</dt>
+                <dd>{pct(p.alone)}</dd>
+              </div>
+            ))}
+          </dl>
+        </>
+      ) : "structure_only" in score && score.structure_only != null && score.wording_only != null && (
+        <p>
+          {t("只计结构为 {structure}，只计用词为 {wording}。", {
+            structure: pct(score.structure_only),
+            wording: pct(score.wording_only),
+          })}
+        </p>
+      )}
+    </details>
+  );
+}
+
+function ScoreReason({ score, result }: { score: Score; result: string }) {
+  const { t, locale } = useI18n();
+  const trial = biasComparison(score);
+  const parts: [string, number | null][] = "parts" in score
+    ? score.parts.map(p => [t(partLabels[p.key]), p.delta])
+    : [
+        [t("回复结构"), score.structure],
+        [t("用词习惯"), score.wording],
+      ];
   const max = Math.max(0.01, ...parts.map(([, n]) => Math.abs(n ?? 0)));
   const delta = (x: number) =>
     (Math.abs(x) * 100).toLocaleString(locale, { maximumFractionDigits: 2 });
   return (
-    <div className="score-reason">
+    <div className="score-reason" data-catalog={"parts" in score}>
       <h3>
-        {t(separate ? "组内匹配度 {value}" : "为什么是 {value}？", {
-          value: result,
-        })}
+        {t("为什么是 {value}？", { value: result })}
         <span>{t("变化量（百分点）")}</span>
       </h3>
-      <div className="score-line start">
-        <span>{t("均分起点")}</span>
-        <div className="share-slots" aria-hidden="true">
-          {Array.from({ length: Math.min(score.classes, 24) }, (_, i) => (
-            <i key={i} />
-          ))}
-        </div>
-        <b>{pct(score.baseline)}</b>
-      </div>
       {parts.map(([name, n]) => {
         const w = n == null ? 0 : (Math.abs(n) / max) * 50;
         const dir =
@@ -119,17 +246,17 @@ function ScoreReason({
           </div>
         );
       })}
-      {score.structure_only != null && score.wording_only != null && (
-        <details className="score-method">
-          <summary>{t("分项得分")}</summary>
-          <p>
-            {t("只计结构为 {structure}，只计用词为 {wording}。", {
-              structure: pct(score.structure_only),
-              wording: pct(score.wording_only),
-            })}
-          </p>
-        </details>
+      {trial && (
+        <p className="score-without-bias">
+          {t(
+            trial.sameRank
+              ? "去掉主评分的固定偏移后，匹配度为 {value}，仍排第 {rank}。"
+              : "去掉主评分的固定偏移后，匹配度为 {value}，改排第 {rank}。",
+            { value: trial.value, rank: trial.rank },
+          )}
+        </p>
       )}
+      <ScoreMethod score={score} result={result} hasTrial={!!trial} />
     </div>
   );
 }
@@ -200,9 +327,17 @@ function TraitRow({ trait, score }: { trait: Trait; score: Score }) {
         </span>
         {at_median != null && (
           <p>
+            {"parts" in score &&
+              t("只替换主评分中的这项，辅助评分和其他信号保持不变。")}
+            {"parts" in score && " "}
             {pct(at_median) === pct(score.share)
               ? t("单项替换后，匹配度仍约为 {from}。", {
                   from: pct(score.share),
+                })
+              : "parts" in score
+              ? t("换成样本中位数后，匹配度从 {from} 变为 {to}。", {
+                  from: pct(score.share),
+                  to: pct(at_median),
                 })
               : t(
                   "只把这项换成样本中位数 {median}，匹配度会从 {from} 变为 {to}。",
@@ -328,7 +463,7 @@ function ExperimentalComparison({ check }: { check: MultiCheck }) {
     <section className="report-check" aria-label={t("实验对照")}>
       <div className="comparison-heading">
         <h2>{t("实验对照")}</h2>
-        <p>{t("独立计算，不影响上方排名。")}</p>
+        <p>{t("对照最近几轮回复，看看最像的型号是否一致。")}</p>
       </div>
       <dl>
         <div>
@@ -427,7 +562,44 @@ function ExperimentalComparison({ check }: { check: MultiCheck }) {
   );
 }
 
-export function MatchReport({ row, view }: { row: Row; view: View }) {
+// Compare only a unique final body ID with the original, unambiguous leader.
+// Do not treat a step report or an unlisted alias as an identified response.
+function differentReceipt(row: Row, view: View) {
+  const body =
+    typeof row.response_model === "string" ? row.response_model.trim() : "";
+  const reports = view.identity.source === "reported" ? view.identity.models : [];
+  if (
+    !body ||
+    row.client !== "codex" ||
+    row.phase !== "final" ||
+    row.routing_conflict ||
+    row.fingerprint_conflict ||
+    row.conflicts?.length ||
+    reports.length > 1 ||
+    (reports.length && reports[0].name !== body) ||
+    (row.response_header_model && row.response_header_model !== body) ||
+    !view.catalog ||
+    view.sent ||
+    view.picked ||
+    view.weak ||
+    view.position !== 1 ||
+    view.ranked[0]?.[1] === view.ranked[1]?.[1] ||
+    !view.display ||
+    body === view.display.name ||
+    !Object.hasOwn(row.catalog_shares ?? {}, body)
+  ) return;
+  return body;
+}
+
+export function MatchReport({
+  row,
+  view,
+  onSelectFinal,
+}: {
+  row: Row;
+  view: View;
+  onSelectFinal?: (final: boolean) => void;
+}) {
   const { t, locale } = useI18n();
   const { display, ranked, source, picked } = view;
   const rank = view.position;
@@ -450,27 +622,8 @@ export function MatchReport({ row, view }: { row: Row; view: View }) {
   const value = display?.percent?.toLocaleString(locale, {
     maximumFractionDigits: 1,
   });
-  const raw: Explanation | undefined = row.match_explanation;
-  const score = raw?.score;
-  const reference: Record<string, number> =
-    row.reference_match?.candidate_shares ?? {};
-  const classes = view.catalog ? Object.keys(reference).length : ranked.length;
-  const expected =
-    view.catalog && display ? reference[display.name] * 100 : display?.percent;
-  const info =
-    source === "inferred" &&
-    raw &&
-    score &&
-    expected != null &&
-    raw.model === display?.name &&
-    rank > 0 &&
-    score.classes === classes &&
-    Math.abs(score.share * 100 - expected) < (view.catalog ? 1e-6 : 0.051) &&
-    Math.abs(
-      score.baseline + score.structure + (score.wording ?? 0) - score.share,
-    ) < 1e-6
-      ? raw
-      : null;
+  const info = matchingExplanation(row, view);
+  const receipt = differentReceipt(row, view);
   const inside = orderedTraits(info, true);
   const outside = orderedTraits(info, false);
   const language =
@@ -485,7 +638,7 @@ export function MatchReport({ row, view }: { row: Row; view: View }) {
     <div className="match-report">
       <div className="report-intro">
         <div className="report-result">
-          <ScoreSwitch id={row.id} view={view} detail />
+          <ScoreSwitch id={row.id} view={view} detail onSelectFinal={onSelectFinal} />
           <div className="report-source">
             <Glyph
               name={source === "inferred" ? "fingerprint" : "monitor"}
@@ -517,23 +670,32 @@ export function MatchReport({ row, view }: { row: Row; view: View }) {
             )}
           </h2>
           {view.sent && <CaptionNearby models={view.models} />}
-          {!view.catalog && !view.sent && (
-            <Takeaway inside={inside} outside={outside} />
+          {receipt && (
+            <p className="report-disagreement">
+              {t("终稿回报为 {model}，与指纹首位不同。仅凭这项差异无法判定换模。", { model: receipt })}
+            </p>
           )}
-          {view.sent ? null : view.multiple_reports ? (
+          {source === "inferred" && view.weak && (
+            <p>{t("难以区分，仅凭排名无法判断模型是否切换。")}</p>
+          )}
+          <Takeaway inside={inside} outside={outside} />
+          {view.sent ? (
+            <p>{t("即时结果只保留了分数。切换到「完整分析」可查看各项特征对分数的影响。")}</p>
+          ) : view.multiple_reports ? (
             <p>{t("无法确定哪个型号生成了最终回复。")}</p>
           ) : view.catalog && rank > 0 ? (
             <p>
               {t(
-                "在 {count} 款模型中比较用词和写作结构。百分比表示相对匹配度。",
+                "在 {count} 款模型中比较用词和句式。相对匹配度不代表认对的概率。",
                 { count: ranked.length },
               )}
+              {!info && " " + t("暂无分项得分")}
             </p>
           ) : !info && source !== "reported" ? (
             <p>{value != null ? t("暂无分项得分") : t("暂无指纹评分")}</p>
           ) : null}
         </div>
-        {info && !view.catalog ? (
+        {info ? (
           <ScoreReason score={info.score} result={value + "%"} />
         ) : (
           <IdentityCheck
@@ -544,25 +706,17 @@ export function MatchReport({ row, view }: { row: Row; view: View }) {
           />
         )}
       </div>
-      {info && !view.catalog && (
+      {info && (
         <IdentityCheck row={row} summary={view.identity} />
       )}
-      {info && (
+      {info?.scope === "catalog" && inside.length + outside.length === 0 ? (
+        <p className="no-traits">
+          {info.samples < 4
+            ? t("同语种样本不足，暂不展示逐项对比。")
+            : t("暂无可单独比较的特征。")}
+        </p>
+      ) : info && (
         <section className="trait-comparison">
-          {view.catalog && (
-            <div className="report-intro">
-              <div className="report-result">
-                <h3>{t("{count} 款模型的独立结构对照", { count: classes })}</h3>
-                <p>{t("组内分数仅比较这几款模型，和全型号排名分开计算。")}</p>
-                <Takeaway inside={inside} outside={outside} />
-              </div>
-              <ScoreReason
-                score={info.score}
-                result={pct(info.score.share)}
-                separate
-              />
-            </div>
-          )}
           <div className="comparison-heading">
             <h2>{t("本条回复与样本对比")}</h2>
             {!!info.traits.length && (
@@ -574,7 +728,7 @@ export function MatchReport({ row, view }: { row: Row; view: View }) {
               </p>
             )}
           </div>
-          {info.traits.length ? (
+          {inside.length + outside.length > 0 ? (
             <div className="trait-columns">
               <Traits items={inside} score={info.score} similar={true} />
               <Traits items={outside} score={info.score} similar={false} />

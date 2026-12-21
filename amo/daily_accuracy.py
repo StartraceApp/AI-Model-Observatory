@@ -30,6 +30,7 @@ def daily_accuracy(store):
                     AND json_type(record,'$.response_model')='text'
                     AND length(json_extract(record,'$.response_model'))>0
                     AND json_extract(record,'$.features.{field}.id')=?
+                    AND json_type(record,'$.features.catalog_evidence.ranking') IS NULL
                     AND coalesce(json_extract(record,'$.routing_conflict'),0)=0
                     AND coalesce(json_extract(record,'$.metadata.mixed_configuration'),0)=0
                     AND coalesce(json_extract(record,'$.metadata.reroute_count'),0)=0

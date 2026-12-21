@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { LocalApi } from "./gray-lab";
 import { useI18n } from "./i18n";
 import { Glyph } from "./reply-match";
+import { WebProbe } from "./web-probe";
 
 const reasons = {
   new_fingerprint: "新后端指纹",
@@ -39,7 +40,7 @@ const issues = {
   cli_failed: "CLI 请求失败，请检查型号、登录状态和订阅额度。",
   invalid_response: "未收到可解析的回答。",
   timeout: "复测超时。",
-  budget: "今日复测额度已用完。",
+  budget: "今日自动复测已达上限。",
   policy: "当前授权或采集设置不允许发送请求。",
   unavailable: "暂时无法发起请求。",
   insufficient: "有效样本不足。",
@@ -72,7 +73,7 @@ type Challenge = {
   ticket: string;
   questions: { prompt: string; count: number }[];
 };
-type Digital = {
+export type Digital = {
   status: "ok" | "insufficient" | "atypical";
   ranking: { model: string; score: number; share: number | null }[];
   valid: number;
@@ -670,7 +671,7 @@ function Access({
       </div>
       <p>
         {t(
-          "通过本机官方 Codex CLI 发送合成题，不附带聊天记录。每组最多 15 次请求，会消耗 Codex 订阅额度。",
+          "星鉴通过本机 Codex CLI 发送测试题，不附带聊天记录。每组最多发送 15 次请求，使用 Codex 订阅额度。",
         )}
       </p>
       <label className="setting">
@@ -690,7 +691,7 @@ function Access({
         />
       </label>
       <label className="setting">
-        {t("触发时自动发送复测请求")}
+        {t("发现异常时自动复测")}
         <input
           type="checkbox"
           checked={draft.auto}
@@ -700,7 +701,7 @@ function Access({
       </label>
       <p>
         {t(
-          "开启后，发现新后端指纹、型号连续不符或行为指纹连续偏离时自动复测。已有待测项需手动发起。",
+          "出现新后端指纹、型号连续不符或回复特征持续偏离时，星鉴会自动复测。已有待测项需自行启动。",
         )}
       </p>
       <label className="setting">
@@ -732,9 +733,7 @@ function Access({
       </label>
       <p>
         {traceAvailable
-          ? t(
-              "仅适用于自动复测。无对应参考库时跳过 TraceOne。手动项目在综合体检中选择。",
-            )
+          ? t("如果参考库中没有该型号，会跳过 TraceOne。")
           : t("TraceOne 暂不可用，可检查安装目录中的参考库。")}
       </p>
       <label className="setting">
@@ -751,15 +750,13 @@ function Access({
           ))}
         </select>
       </label>
-      {dirty && draft.enabled && (
+      {dirty && draft.enabled && draft.auto && (
         <p className="probe-warning">
           {invalid
             ? t("请至少选择一项自动检测。")
-            : draft.auto
-              ? t("每天自动发送最多 {n} 次请求，手动不限次。", {
-                  n: calls * draft.limit,
-                })
-              : t("手动不限次，不占自动复测额度。")}
+            : t("自动复测每天最多发送 {n} 次请求。", {
+                n: calls * draft.limit,
+              })}
         </p>
       )}
       {dirty && (
@@ -999,9 +996,7 @@ function Queue({
         <div>
           <h2>{t("数字指纹与分词器复测")}</h2>
           <p>
-            {t(
-              "复测会发起独立请求，只能反映当前 CLI 渠道，无法确认旧回复由哪个模型生成。",
-            )}
+            {t("复测会向 Codex 发送新题，无法确认过去的回复由哪个模型生成。")}
           </p>
           {config.receipt && receipts[config.receipt] && (
             <small
@@ -1014,11 +1009,15 @@ function Queue({
           )}
         </div>
         <div>
-          <small>{t("今日自动复测剩余")}</small>
-          <b>
-            {config.remaining}
-            <span> / {t("{sets} 组", { sets: config.limit })}</span>
-          </b>
+          {config.auto && (
+            <>
+              <small>{t("今日自动复测")}</small>
+              <b>
+                {config.used}
+                <span> / {t("{sets} 组", { sets: config.limit })}</span>
+              </b>
+            </>
+          )}
         </div>
       </div>
       {data.backend_history && <BackendLog history={data.backend_history} />}
@@ -1064,7 +1063,7 @@ function Queue({
               }}
             >
               <label htmlFor="probe-model">{t("指定型号复测")}</label>
-              <p>{t("手动不限次，不占自动复测额度。")}</p>
+              <p>{t("使用 Codex 订阅，最多发送 15 次请求。")}</p>
               <div>
                 <input
                   id="probe-model"
@@ -1094,7 +1093,6 @@ function Queue({
         <div className="probe-jobs">
           <div className="lab-row">
             <h2>{t("复测记录")}</h2>
-            <small>{t("自动复测今日已用 {n} 组", { n: config.used })}</small>
           </div>
           {!jobs.length ? (
             <div className="probe-empty">
@@ -1127,6 +1125,8 @@ export function DubiasLab({ api, mode }: { api: LocalApi; mode: Mode }) {
   const [offline, setOffline] = useState(false);
   const [error, setError] = useState<"config" | "run" | null>(null);
   const [started, visit] = useState(false);
+  const [manual, setManual] = useState(false);
+  const [loaded, load] = useState(false);
   const generation = useRef(0);
   useEffect(() => {
     if (mode === "digits") visit(true);
@@ -1210,6 +1210,32 @@ export function DubiasLab({ api, mode }: { api: LocalApi; mode: Mode }) {
       {!data && !offline && <p role="status">{t("正在读取参考库…")}</p>}
       {started && (
         <div hidden={mode !== "digits"}>
+          {bank ? (
+            <>
+              <WebProbe
+                api={api}
+                visible={mode === "digits"}
+                Ranking={Ranking}
+              />
+              <button
+                className="probe-manual-toggle"
+                aria-expanded={manual}
+                aria-controls="manual-digits"
+                onClick={() => {
+                  load(true);
+                  setManual(!manual);
+                }}
+              >
+                {t("手动比对")}
+                <Glyph name="next" size={15} />
+              </button>
+              <div id="manual-digits" hidden={!manual}>
+                {loaded && <NumberChallenge api={api} />}
+              </div>
+            </>
+          ) : (
+            data && <p role="alert">{t(issues.bank_unavailable)}</p>
+          )}
           {data?.traceone ? (
             <TracePanel api={api} bank={data.traceone} />
           ) : (
@@ -1218,11 +1244,6 @@ export function DubiasLab({ api, mode }: { api: LocalApi; mode: Mode }) {
                 {t("TraceOne 暂不可用，可检查安装目录中的参考库。")}
               </p>
             )
-          )}
-          {bank ? (
-            <NumberChallenge api={api} />
-          ) : (
-            data && <p role="alert">{t(issues.bank_unavailable)}</p>
           )}
         </div>
       )}

@@ -3,11 +3,18 @@
 from __future__ import annotations
 
 import math
-from typing import Any, Sequence
+from collections.abc import Sequence
+from typing import Any
 
 import numpy as np
 
-from ._features import POSITIONAL_WEIGHTS, hellinger_feature, ordered_block_feature, positional_features
+from ._features import (
+    POSITIONAL_WEIGHTS,
+    frequency_features,
+    positional_features,
+)
+from ._rerank import Shortlist
+from ._sequence import padded
 
 Vector = np.ndarray
 
@@ -45,7 +52,8 @@ def _calibration_tau(detector: dict[str, Any]) -> float | None:
     binding = head.get("binding") if isinstance(head, dict) else None
     if not isinstance(binding, dict):
         return None
-    tau = head.get("tau")
+    shortlist_tau = "transition_tau" if detector.get("rerank_version") == 2 else "rerank_tau"
+    tau = head.get(shortlist_tau if "rerank" in detector else "tau")
     model_ids = detector.get("model_ids")
     bound_ids = binding.get("model_ids")
     if (head.get("schema") != "shared-confidence-v2" or head.get("method") != "ranking-temperature"
@@ -93,12 +101,17 @@ class Ranker:
         self.positional_weights = _matrix(positional["weights"])
         self.positional_bias = np.asarray(positional["bias"])
         self.tau = _calibration_tau(detector)
+        refs = detector.get("rerank")
+        self.shortlist = Shortlist(refs, detector.get("rerank_version") == 2) if refs is not None else None
 
     @staticmethod
-    def _transform(numbers: np.ndarray, params) -> Vector:
-        blocks = (hellinger_feature(numbers), ordered_block_feature(numbers))
-        return np.concatenate([_norm((block - mean) / scale) * weight
-                               for block, (mean, scale), weight in zip(blocks, params, _BLOCK_SCALES)])
+    def _project(parts: list[np.ndarray], params, weights) -> np.ndarray:
+        projected = []
+        for block, (mean, scale), weight in zip(parts, params, weights):
+            z = (block - mean) / scale
+            length = np.maximum(np.linalg.norm(z, axis=1, keepdims=True), 1e-12)
+            projected.append(z / length * weight)
+        return np.hstack(projected)
 
     def _nearest(self, x: np.ndarray) -> np.ndarray:
         """For each row of `x` and each model, the mean of the 7 smallest squared distances to its references."""
@@ -109,40 +122,41 @@ class Ranker:
             padded = np.partition(padded, _NEAREST - 1, axis=-1)[..., :_NEAREST]
         return np.where(np.isfinite(padded), padded, 0).sum(axis=-1) / self.nearest_counts
 
-    def _baseline(self, numbers: np.ndarray) -> Vector:
+    def _baseline(self, h: np.ndarray, o: np.ndarray) -> Vector:
         h_mean, h_scale, h_basis, h_centroids = self.h
         o_mean, o_scale, o_basis, o_centroids = self.o
-        h_unit = _norm(_subtract((hellinger_feature(numbers) - h_mean) / h_scale, h_basis))
+        h_unit = _norm(_subtract((h - h_mean) / h_scale, h_basis))
         marginal = h_centroids @ h_unit
-        o_centered = (ordered_block_feature(numbers) - o_mean) / o_scale
+        o_centered = (o - o_mean) / o_scale
         templates = (self.environment_centroids @ _norm(o_centered)).max(axis=0)
         nuisance = o_centroids @ _norm(_subtract(o_centered, o_basis))
         ordered = _z(0.5 * _z(templates) + 0.5 * _z(nuisance))
         return 0.5 * _z(marginal) + 0.5 * ordered
 
-    def _positional(self, numbers: np.ndarray) -> Vector:
-        x = np.concatenate([_norm((block - mean) / scale) * weight for block, (mean, scale), weight in zip(
-            positional_features(numbers), self.positional_params, self.positional_scales)])
-        return self.positional_weights @ x + self.positional_bias
-
     def rank(self, replies: Sequence[Sequence[int]]) -> Vector:
         # The result is checked for non-finite values below. Some NumPy builds on macOS Accelerate also raise
         # spurious floating-point warnings in matmul.
         with np.errstate(all="ignore"):
-            ranking = self._rank([np.asarray(reply, dtype=np.int64) for reply in replies])
+            x, n = padded(replies)
+            positional = positional_features(x, n)
+            heads = frequency_features(x[:, :128], np.minimum(n, 128))
+            ranking = self._rank(heads, positional)
+            if self.shortlist is not None and len(n) == 3 and n.min() >= 80:
+                self.shortlist.adjust(ranking, x, n, positional)
         if not np.isfinite(ranking).all():
             raise ValueError("The ranking produced a non-finite value.")
         return ranking
 
-    def _rank(self, numbers: Sequence[np.ndarray]) -> Vector:
-        heads = np.stack([self._transform(n[:128], self.head_params) for n in numbers])
+    def _rank(self, prefixes: list[np.ndarray], parts: list[np.ndarray]) -> Vector:
+        heads = self._project(prefixes, self.head_params, _BLOCK_SCALES)
         lda = _z(heads @ self.lda_weights.T + self.lda_bias)
         l = _z(lda.mean(axis=0))
-        full = np.stack([self._transform(n, self.full_params) for n in numbers])
+        full = self._project(parts[:2], self.full_params, _BLOCK_SCALES)
         near = _z(np.median(-self._nearest(full), axis=0))
-        base = _z(np.mean([self._baseline(n) for n in numbers], axis=0))
+        base = _z(np.mean([self._baseline(h, o) for h, o in zip(*parts[:2])], axis=0))
         frequency = _z(0.5 * l + 0.25 * near + 0.25 * base)
-        positional = _z(_z(np.stack([self._positional(n) for n in numbers])).mean(axis=0))
+        features = self._project(parts, self.positional_params, self.positional_scales)
+        positional = _z(_z(features @ self.positional_weights.T + self.positional_bias).mean(axis=0))
         return self.blend[0] * frequency + self.blend[1] * positional
 
     def calibrate(self, ranking: Vector) -> Vector | None:

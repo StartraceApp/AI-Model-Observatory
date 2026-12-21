@@ -1,9 +1,11 @@
 // Per-reply comparisons use the same language catalogue as the monitor.
 export const reportCopy = {
+  "难以区分": "Inconclusive",
+  "难以区分，仅凭排名无法判断模型是否切换。": "Inconclusive. The closest text match cannot establish a model switch.",
   实验对照: "Experimental comparison",
   "连续三轮与声明型号有差异，建议核对回执。仅供参考。":
     "Three turns differ from the declared model. Check the receipt. This is an experimental finding.",
-  "独立计算，不影响上方排名。": "Calculated separately. The ranking above stays unchanged.",
+  "对照最近几轮回复，看看最像的型号是否一致。": "See whether the same model ranks first across recent replies.",
   本条实验首位: "Experimental leader for this reply",
   "主、辅评分都选中此型号。": "Both scoring methods selected this model.",
   "主、辅评分未同时选中此型号。": "At least one scoring method chose a different model.",
@@ -24,11 +26,11 @@ export const reportCopy = {
   终稿指纹: "Final fingerprint",
   发送时预览: "Preview at send time",
   指纹来源: "Fingerprint source",
-  回复旁: "In chat",
-  终稿排名: "Final ranking",
-  回复旁指纹: "In-chat fingerprint",
-  "这里显示回复旁的原始分数。终稿按收到的正文重新计算。":
-    "These are the scores shown in chat. The final ranking uses the received reply.",
+  即时结果: "Instant result",
+  完整分析: "Full analysis",
+  即时指纹: "Instant fingerprint",
+  "即时结果与聊天中显示的分数一致。完整分析会按最终收到的正文重新计算，分数可能变化。":
+    "The instant result matches the scores shown in chat. Full analysis recalculates them from the final reply, so scores may change.",
   模型目录: "Model catalog",
   "本版实测（最多 60 条）": "This version · up to 60 replies",
   "本机最近 {n} 条有回报的回复，指纹首位命中 {hits} 条":
@@ -37,12 +39,11 @@ export const reportCopy = {
   新版本还没有可核对的本机回复: "No local replies to check yet for this version.",
   全型号对照: "Compare models",
   "{count} 款参与排名": "{count} models ranked",
-  "在 {count} 款模型中比较用词和写作结构。百分比表示相对匹配度。":
-    "This compares wording and writing structure across {count} models. Percentages show relative match.",
+  "在 {count} 款模型中比较用词和句式。相对匹配度不代表认对的概率。":
+    "Wording and phrasing were compared across {count} models. The relative match does not measure the probability of a correct identification.",
+  "即时结果只保留了分数。切换到「完整分析」可查看各项特征对分数的影响。":
+    "Only the instant scores were saved. Select “Full analysis” to see how each feature affects the score.",
   "{count} 款模型的独立结构对照": "Separate structural comparison · {count} models",
-  "组内匹配度 {value}": "Within-group match · {value}",
-  "组内分数仅比较这几款模型，和全型号排名分开计算。":
-    "Group scores compare only these models and are calculated separately from the full ranking.",
   "正在读取模型目录…": "Loading model catalog…",
   "无法读取模型目录。": "Could not load the model catalog.",
   重新读取: "Try again",
@@ -100,18 +101,43 @@ export const reportCopy = {
     "It is unclear which model generated the final reply.",
   回复分析: "Reply analysis",
   "为什么是 {value}？": "Why {value}?",
-  均分起点: "Equal share",
+  计算说明: "How this is calculated",
+  "{count} 款平分的参考值": "Equal share across {count} models",
+  各项变化合计: "Net change",
+  "{points} 个百分点": "{points} pp",
+  固定偏移: "Fixed bias",
+  句式与排版: "Phrasing and layout",
+  辅助评分: "Auxiliary score",
+  主评分: "Primary score",
+  "本地 READER": "Local READER",
+  "参考值只用于解释分数，不影响排名。加上各项变化就得到匹配度，四舍五入后可能有尾差。":
+    "The reference helps explain the score and leaves the ranking unchanged. Adding the net change gives the match score. Rounding may cause a small difference.",
+  "固定偏移来自训练样本，与本条文字无关。图中显示它对本条得分的影响。":
+    "Training data determines the fixed bias independently of this reply. The chart shows its effect on this score.",
+  "去掉主评分的固定偏移后，匹配度为 {value}，仍排第 {rank}。":
+    "Without the fixed bias in the primary score, this model would match at {value} and stay at #{rank}.",
+  "去掉主评分的固定偏移后，匹配度为 {value}，改排第 {rank}。":
+    "Without the fixed bias in the primary score, this model would match at {value} and move to #{rank}.",
+  "试算同时去掉全部候选主评分中的固定偏移，其他项保持不变。图中各项贡献取不同加入顺序下的平均变化，因此两者可能不同。":
+    "This comparison removes the fixed bias from every candidate’s primary score and keeps everything else unchanged. The chart averages each factor’s contribution across different orders of adding the factors, so the changes may differ.",
+  "辅助评分同时参考用词和句式。":
+    "The auxiliary score combines word choice and phrasing.",
+  "以下各项按原权重单独计算，百分比不能直接相加。":
+    "Each factor below is scored alone at its original weight. These percentages cannot be added together.",
   回复结构: "Writing structure",
   用词习惯: "Word choice",
   未参与: "Not used",
-  分项得分: "Individual scores",
-  "句长、分段和标点等影响结构评分。用词评分来自常用字词及其组合，系统只保留汇总分，无法反查原词。":
-    "Structure uses sentence lengths, paragraphs and punctuation. Word choice uses recurring words and character sequences. Only aggregate word-choice scores are retained.",
+  "星鉴比较回复的用词、句式和排版，把所有候选的得分换算成合计 100% 的份额。回执和配置不参与评分。":
+    "Startrace compares wording, phrasing and formatting. The candidates’ shares add up to 100%. Receipts and configuration do not affect the ranking.",
+  "在回复详情展开「计算说明」，可查看参考值和各项变化合计。参考值只用于解释分数，不影响排名。":
+    "Expand “How this is calculated” in reply details to see the reference and net change. The reference helps explain the score and leaves the ranking unchanged.",
   "变化量（百分点）": "Change (pp)",
   "只计结构为 {structure}，只计用词为 {wording}。":
     "Structure alone gives {structure}, and word choice alone gives {wording}.",
-  "分别按结构优先、用词优先两种顺序加入信号，取每项引起的分数变化的平均值。":
-    "We add structure first and then word choice, then reverse the order. Each contribution is the average change caused by adding that signal.",
+  "各项按不同顺序加入评分，取每项带来的平均变化。增减按百分点显示，四舍五入后可能有尾差。":
+    "Each change is averaged across the different orders in which factors can be added. Changes are in percentage points. Small rounding differences may occur.",
+  "展开特征可查看样本中位数。全型号对照只替换主评分中的这一项，其他信号保持不变。各项变化不能相加。":
+    "Expand a trait to view the sample median. In the full ranking only that trait in the primary score changes, with the other signals held fixed. These changes cannot be added together.",
   "第 {rank} / {count} 名": "Rank {rank} of {count}",
   "{names}在常见范围内。": "Within the usual range for {names}.",
   "{name}低于常见范围。": "{name} falls below the usual range.",
@@ -139,12 +165,20 @@ export const reportCopy = {
     "Replacing just this value with the median of {median} changes the match from {from} to {to}.",
   "单项替换后，匹配度仍约为 {from}。":
     "Replacing this value leaves the match at about {from}.",
+  "只替换主评分中的这项，辅助评分和其他信号保持不变。":
+    "Only this trait in the primary score changes. The auxiliary score and other signals stay fixed.",
+  "换成样本中位数后，匹配度从 {from} 变为 {to}。":
+    "Replacing this value with the sample median changes the match from {from} to {to}.",
   "这里按字词统计。汉字逐字计，连续的英文字母或数字各算一个单位，忽略标点。":
     "Each Chinese character, string of English letters or run of digits counts as one unit. Punctuation is ignored.",
   "暂无可单独比较的特征。":
     "There are no individual traits to compare for this reply.",
   "这条记录没有足够的同语种样本可供逐项比较。":
     "There are not enough comparable samples in this language to show individual traits.",
+  "同语种样本不足，暂不展示逐项对比。":
+    "Too few samples in this language to compare individual traits.",
+  "终稿回报为 {model}，与指纹首位不同。仅凭这项差异无法判定换模。":
+    "The final response reported {model}, which differs from the top fingerprint match. This alone cannot establish a model switch.",
   暂无分项得分: "No score breakdown",
   平均句长: "Mean sentence length",
   平均段长: "Mean paragraph length",

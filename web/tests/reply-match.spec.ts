@@ -64,7 +64,7 @@ test("response body identifies its source without replacing the independent fing
     await backend.locator("summary").click();
     await expect(backend.locator("code")).toHaveText(record.system_fingerprint);
     await expect(backend).toContainText("单独变化不能证明换模");
-    await expect(service).not.toContainText("未观察到可用后端指纹");
+    await expect(service).not.toContainText("未获取到后端指纹");
     await expect(compare).toContainText("与本轮请求一致");
     await expect(compare.locator('[data-warn="true"]')).toHaveText([
       "与用户选择不符", "与配置不符",
@@ -100,11 +100,11 @@ test("response body identifies its source without replacing the independent fing
     record.fingerprint_conflict = false;
     record.system_fingerprint = "";
     await page.reload();
-    await expect(service).toContainText("未观察到可用后端指纹");
+    await expect(service).toContainText("未获取到后端指纹");
     await checkBody();
     await page.getByLabel("语言").selectOption("en");
     await expect(identity).toContainText("Source · Response body");
-    await expect(identity).toContainText("No usable backend ID observed");
+    await expect(identity).toContainText("No backend fingerprint available");
     await expect(identity).toContainText("Matches request");
     await expect(identity).toContainText("Differs from selection");
     await page.getByLabel("Language").selectOption("zh-CN");
@@ -137,7 +137,7 @@ test("response body identifies its source without replacing the independent fing
       models: [{ name: "body-id", percent: 0, gray: false }],
     };
     await page.reload();
-    await expect(service).toContainText("未观察到可用后端指纹");
+    await expect(service).toContainText("未获取到后端指纹");
     await expect(service.locator("dd").first()).toHaveText("body-id");
   } finally {
     await stop();
@@ -271,7 +271,7 @@ test("fingerprint ranking, close candidates and service report precedence", asyn
     await expect(title).toContainText("gpt-6.3-astra");
     await expect(identity.getByText("客户端配置").locator("+dd")).toHaveText("gpt-6.2-sol");
     await expect(identity.getByText("服务端报告").locator("+dd")).toHaveText("未捕获");
-    await expect(identity).not.toContainText("未观察到可用后端指纹");
+    await expect(identity).not.toContainText("未获取到后端指纹");
     await expect(identity).toContainText("无法核对");
     await expect(independent).toContainText("22.8%");
     await expect(title).toContainText("灰测");
@@ -415,6 +415,14 @@ test("fingerprint ranking, close candidates and service report precedence", asyn
       await expect(reply).not.toContainText(/不能确认真实型号|点开一行|色带是|百分比表示/);
       await expect(reason).toContainText("回复结构");
       await expect(reason).toContainText("用词习惯");
+      await expect(reason.locator(".score-line.start")).toHaveCount(0);
+      const total = reason.locator(".score-total");
+      await expect(total).toBeHidden();
+      await reason.locator(".score-method summary").click();
+      await expect(total).toContainText("5 款平分的参考值");
+      await expect(total.locator("dd").first()).toHaveText("20%");
+      await expect(total.locator("dd").last()).toHaveText(percent);
+      await reason.locator(".score-method summary").click();
       if (hasWording) await expect(reason).not.toContainText("未参与");
       else await expect(reason).toContainText("未参与");
     };

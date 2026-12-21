@@ -17,7 +17,7 @@ _MODEL_PART = (
 _ID_PART = r"[\w.:/-]{1,128}(?:【灰测】)?"
 _COMPARISON_PART = re.compile(
     rf"(?:(?:选择|配置|请求|回报|本轮回报|步骤回报|响应体) {_ID_PART}(?:、{_ID_PART})*|"
-    rf"(?:指纹 )?{_MODEL_PART}|回报未捕获|重启 Codex 接收回执|回执未接入|回执入口异常|待终稿回执|后台离线|"
+    rf"(?:指纹 )?{_MODEL_PART}|难以区分|回报未捕获|重启 Codex 接收回执|回执未接入|回执入口异常|待终稿回执|后台离线|"
     r"⚠ (?:回报冲突|多个回报|回报不符|响应标识不符|配置不符|请求不符|指纹连续偏离)|"
     r"⚠ 上条(?:回报不符|发生改道|响应标识不符|回报切换|疑似改道|指纹连续偏离)|"
     r"提示 (?:上轮检测到)?多轮指纹偏离，建议核对|"
@@ -30,6 +30,10 @@ def _comparison_footer(line):
     if not line.startswith("[") or not line.endswith("]") or len(line) > 4096:
         return False
     parts = line[1:-1].split(" · ")
+    # Unprefixed model percentages may follow the fingerprint lead, but
+    # must not turn arbitrary link text into an apparent comparison line.
+    if any("（" in p for p in parts) and not any(p.startswith("指纹 ") for p in parts):
+        return False
     return any(
         p.startswith(
             (
@@ -47,7 +51,7 @@ def _comparison_footer(line):
 
 
 _MONITOR_CAPTION = re.compile(
-    rf"\[(?:模型未知|{_MODEL_PART}(?: · {_MODEL_PART})*|"
+    rf"\[(?:模型未知|{_MODEL_PART}(?: · {_MODEL_PART})*(?: · 难以区分)?|"
     r"本条回复的监测结果(?: · 配置模型 [\w.-]+)?|"
     r"(?:模型未知|(?:本轮模型|模型|推测|配置|请求|参考) |配置模型 |实际模型未确认|"
     r"本轮服务端报告(?:过的)?模型 |(?:草稿)?行为推测[ ：（]|风格推测(?:并列)?首选 )"
@@ -75,15 +79,27 @@ def monitor_footer_candidate(text):
     return text
 
 
+# Windows consoles may pad the last column before wrapping a wide glyph.
+# Fix only component boundaries inside a verified, reply-bound local link.
+# Do not normalize the reply, URL, arbitrary model IDs or whitespace in prose.
+_CONSOLE_PADDING = re.compile(
+    r"(?<=[\u3400-\u9fff【 ])[ \t\u00a0\u3000]+(?=[\u3400-\u9fff】])"
+    r"|[ \t\u00a0\u3000]+(?=[（【）])"
+)
+
+
 def _split_monitor_footer(text, reply):
     body, _, last = monitor_footer_candidate(text).rpartition("\n")
     port = os.environ.get("AMO_PORT", "18765")
     target = f"(http://127.0.0.1:{port}/#reply/{reply})"
-    if last.endswith(target) and (
-        _MONITOR_CAPTION.fullmatch(last[: -len(target)])
-        or _comparison_footer(last[: -len(target)])
-    ):
-        return body.rstrip("\r\n"), last[1 : -len(target) - 1]
+    if last.endswith(target) and len(last) <= 4096 + len(target):
+        original = last[: -len(target)]
+        line = _CONSOLE_PADDING.sub("", original)
+        # "提示 " intentionally separates a Chinese prefix from Chinese text.
+        # Preserve it even if the terminal also split an adjacent marker.
+        line = re.sub(r"(?<= · 提示)(?=多轮指纹|上轮)", " ", line)
+        if _MONITOR_CAPTION.fullmatch(line) or _comparison_footer(line):
+            return body.rstrip("\r\n"), line[1:-1]
     return text, None
 
 
@@ -649,8 +665,35 @@ def ingest(
         if background_epoch is not None:
             if caption_models:
                 r["caption_models"] = caption_models
+                r["caption_weak"] = "难以区分" in caption.split(" · ")
             elif "text" not in event.model_fields_set and old.get("caption_models"):
                 r["caption_models"] = old["caption_models"]
+                if "caption_weak" in old:
+                    r["caption_weak"] = old["caption_weak"]
+            # Score once, before attaching the terminal response. Late receipts
+            # can supply the comparison label, never a different prediction.
+            if old.get("phase") == "final":
+                if old.get("text_check"):
+                    r["text_check"] = old["text_check"]
+            elif event.phase == "final" and settings["inference_enabled"]:
+                from .live_audit import freeze
+
+                check = freeze(
+                    store.root,
+                    db,
+                    features,
+                    thread,
+                    message,
+                    timing.get("started_at"),
+                    meta,
+                    family,
+                    background_epoch,
+                    text=text
+                    if settings["features_enabled"] and "text" in event.model_fields_set
+                    else None,
+                )
+                if check:
+                    r["text_check"] = check
             if len(background_reports) > 1:
                 r["reported_models"] = background_reports
             if background_requests:

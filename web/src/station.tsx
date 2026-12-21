@@ -12,7 +12,7 @@ function checks(s: Say) {
     digital: [
       s("数字指纹", "Number patterns"),
       s(
-        "用三组数字的分布，找出最像的参考模型。",
+        "比较三组数字的分布，看看最像哪款模型。",
         "Compare three number sequences with reference models.",
       ),
       "M4 18v-4m5 4V6m5 12V9m5 9V3M3 21h18",
@@ -20,15 +20,23 @@ function checks(s: Say) {
     traceone: [
       "TraceOne",
       s(
-        "比对数字和品牌选择，交叉核对型号。",
+        "比较模型对数字和品牌的偏好。",
         "Cross-check number and brand preferences.",
       ),
       "M15 5a7 7 0 1 0 0 14M9 5a7 7 0 1 1 0 14M12 7v10m-3-7 6 4m-6 0 6-4",
     ],
+    continuity: [
+      s("同名灰测", "Silent rollout"),
+      s(
+        "首次用 5 份答卷建立参照。以后测同一型号，看偏好有没有变化。",
+        "Build a reference from five answers, then compare later runs on the same model.",
+      ),
+      "M3 12h4l3-8 4 16 3-8h4M3 5h2m14 14h2",
+    ],
     tokenizer: [
       s("分词器", "Tokenizer"),
       s(
-        "根据输入计数判断分词方式，排查家族差异。",
+        "看模型如何拆分文字，判断它可能属于哪个系列。",
         "Check tokenizer families using input token counts.",
       ),
       "M8 5H4v14h4M16 5h4v14h-4M10 8v8m4-8v8",
@@ -36,7 +44,7 @@ function checks(s: Say) {
     gray: [
       s("灰测知识", "Knowledge"),
       s(
-        "闭卷回答新近事件，用基础题和错误前提做对照。",
+        "不联网回答近期事件，再用常识题和陷阱题核对。",
         "Test recent knowledge with controls and false premises.",
       ),
       "M12 6Q8 3 3 5v14q5-2 9 1 4-3 9-1V5q-5-2-9 1v14",
@@ -44,7 +52,7 @@ function checks(s: Say) {
     conversation: [
       s("多轮对话", "Conversation"),
       s(
-        "连续追问三轮，观察上下文理解与修正。",
+        "连续对话三轮，看模型能否记住要求、纠正错误。",
         "Track context and corrections over three turns.",
       ),
       "M4 4h13v10H9l-5 4zM9 18h6l5 3V9",
@@ -52,7 +60,7 @@ function checks(s: Say) {
     tools: [
       s("工具与恢复", "Tool recovery"),
       s(
-        "模拟读取失败，检查能否在后续轮次恢复。",
+        "模拟读取失败，看模型能否继续完成任务。",
         "Simulate a failed read and check later recovery.",
       ),
       "M7 6 3 12l4 6m10-12 4 6-4 6M14 4l-4 16",
@@ -60,27 +68,35 @@ function checks(s: Say) {
     route: [
       s("路由稳定性", "Route stability"),
       s(
-        "同题独立测三次，对照回执和行为变化。",
+        "同一道题测三次，比较服务端回报的型号和回答差异。",
         "Repeat a task in three sessions and compare receipts.",
       ),
       "M3 6h3c6 0 6 12 12 12h3m-3-3 3 3-3 3M3 18h3c2 0 3-1 4-3m4-6c1-2 2-3 4-3h3m-3-3 3 3-3 3",
     ],
-    pair: [
-      s("6.2 双模型辨别", "6.2 head-to-head"),
-      s(
-        "只在 Astra 和 Sol 之间比较所选模型的回答。",
-        "Compare the answer against Astra and Sol only.",
-      ),
-      "M10 4H5v16h5m4-16h5v16h-5M8 12h8m-6-2-2 2 2 2m4-4 2 2-2 2",
-    ],
   };
 }
 type Key = keyof ReturnType<typeof checks>;
+type ReportKey = Key | "pair"; // Retained only for reading earlier reports.
+type FixedReport = {
+  status?: "baseline" | "collecting" | "stable" | "changed" | "insufficient";
+  risk?: "repeated" | "distribution" | "isolated" | null;
+  baseline_at?: string | null;
+  baseline?: number;
+  recent?: number;
+  shifted?: number;
+  collected?: number;
+};
 type Evidence = {
+  contrast?: { model: string; only_here: string[]; only_there: string[] };
   ranking?: { model: string; share: number | null }[];
   leader?: string;
   share?: number | null;
   label?: string;
+  partial?: boolean;
+  evidence?: "typical" | "ambiguous" | "atypical" | "incomplete";
+  weak?: boolean;
+  weak_turns?: number;
+  support?: number;
   groups?: Record<string, { correct: number; total: number }>;
   verdict?: string;
   family?: string;
@@ -94,8 +110,9 @@ type Evidence = {
   responses?: number;
   scored?: number;
   turns?: number;
-};
+} & Omit<FixedReport, "status"> & { status?: string };
 type Result = {
+  unlisted?: boolean;
   status:
     | "ok"
     | "pending"
@@ -112,13 +129,21 @@ type Job = {
   id: string;
   created_at: string;
   model: string;
-  items: Key[];
+  items: ReportKey[];
   status:
     "complete" | "partial" | "failed" | "cancelled" | "scheduled" | "running";
   calls: number;
   maximum: number;
   maximum_responses: number;
-  results: Record<Key, Result>;
+  results: Record<ReportKey, Result>;
+  verdict?: {
+    status: "supported" | "single" | "conflict" | "insufficient";
+    model: string | null;
+    summary: string;
+    summary_en: string;
+    candidate?: string | null;
+    candidate_source?: string;
+  };
   input_tokens: number;
   output_tokens: number;
   error?: string;
@@ -134,19 +159,20 @@ type Snapshot = {
   };
   model: string | null;
   costs: Record<Key, number>;
+  continuity?: Record<string, FixedReport>;
   extra_responses: Partial<Record<Key, number>>;
   trace_models: string[];
-  pair_models: string[];
+  marked_models?: string[];
   gray_models: string[];
   gray_generic: boolean;
   jobs: Job[];
 };
-function signal(key: Key, d: Evidence) {
-  if (key === "digital") return d.ranking?.[0]?.model;
-  if (key === "traceone") return d.label;
-  if (key === "conversation" || key === "tools" || key === "pair")
-    return d.leader;
-}
+const textChecks = new Set<ReportKey>([
+  "conversation",
+  "tools",
+  "route",
+  "pair",
+]);
 function Meter({
   value,
   total,
@@ -176,17 +202,26 @@ function Meter({
             <circle r="4" cx="146" fill="currentColor" />
           </g>
           <circle r="74" fill="#1c1d24" stroke="#383743" strokeWidth="5" />
-          {Array.from({ length: total }, (_, i) => (
+          <g transform="rotate(-90)" strokeWidth="5">
             <circle
-              key={i}
+              className="st-progress"
               r="74"
               pathLength="100"
-              transform={"rotate(" + (-89 + (i * 360) / total) + ")"}
-              stroke={i < value ? "currentColor" : "none"}
-              strokeWidth="5"
-              strokeDasharray={100 / total - 1 + " 100"}
+              stroke="currentColor"
+              strokeDasharray="100"
+              strokeDashoffset={total ? 100 * (1 - value / total) : 100}
             />
-          ))}
+            {/* Fixed gaps let a single arc sweep smoothly across multiple items. */}
+            {total > 0 && (
+              <circle
+                r="74"
+                pathLength="100"
+                stroke="#383743"
+                strokeDasharray={"1 " + (100 / total - 1)}
+                strokeDashoffset="0.5"
+              />
+            )}
+          </g>
           <g className="st-satellite">
             <circle cy="-83" r="8" fill="currentColor" opacity=".15" />
             <circle cy="-83" r="3.8" fill="currentColor" />
@@ -206,7 +241,24 @@ function Meter({
 function fmt(v?: number | null) {
   return v == null ? "" : " · " + (v * 100).toFixed(1) + "%";
 }
-function describe(s: Say, k: Key, r: Result) {
+function localDate(s: Say, at: string, clock = false) {
+  return new Date(at).toLocaleString(s("zh-CN", "en-US"), {
+    dateStyle: "medium",
+    timeStyle: clock ? "short" : undefined,
+  });
+}
+function recentStatus(s: Say, j: Job) {
+  const d = j.results.continuity?.data;
+  if (j.status !== "complete" || !d) return status(s, j);
+  if (d.status === "baseline") return s("参照已建立", "Reference saved");
+  if (d.status === "stable") return s("未见变化", "No clear change");
+  if (d.status === "changed")
+    return d.risk === "isolated"
+      ? s("单次异常", "Single outlier")
+      : s("疑似变化", "Possible change");
+  return status(s, j);
+}
+function describe(s: Say, k: ReportKey, r: Result) {
   if (r.status === "failed")
     return r.error === "timeout"
       ? s("请求超时，未自动重试。", "Timed out. No retry was sent.")
@@ -217,9 +269,93 @@ function describe(s: Say, k: Key, r: Result) {
   const d = r.data;
   if (!d) return "";
   const bits: string[] = [];
-  const closest = signal(k, d);
-  if (closest && r.status === "ok")
-    bits.push(closest + fmt(k === "digital" ? d.ranking?.[0]?.share : d.share));
+  if (k === "continuity") {
+    if (d.status === "baseline")
+      return s(
+        "参照已建立，" + d.baseline + " 份有效。下次检测将与本次比较。",
+        "Reference saved with " +
+          d.baseline +
+          " valid samples. Run again to compare.",
+      );
+    if (d.status === "insufficient")
+      return s(
+        "可比答卷不足。每组至少需要 4 份有效答卷。",
+        "At least four comparable answers are required per group.",
+      );
+    if (d.status === "stable")
+      bits.push(s("未发现明显变化", "No clear change detected"));
+    if (d.risk === "repeated")
+      bits.push(
+        s(
+          d.shifted + " 份答卷同时偏向另一种指纹，建议复测",
+          d.shifted +
+            " answers shifted to the same alternative. Retest to check.",
+        ),
+      );
+    if (d.risk === "isolated")
+      bits.push(
+        s(
+          "有一份答卷明显偏离，可能是随机波动",
+          "One outlier may reflect random variation.",
+        ),
+      );
+    if (d.risk === "distribution")
+      bits.push(
+        s(
+          "整组数字和品牌偏好有变化，建议复测",
+          "Number and brand preferences shifted. Retest to check.",
+        ),
+      );
+    if (d.baseline_at)
+      bits.push(
+        s("参照 ", "Reference ") +
+          localDate(s, d.baseline_at, true) +
+          " · " +
+          s("有效答卷 ", "Valid answers ") +
+          d.baseline +
+          " → " +
+          d.recent,
+      );
+    return bits.join(" · ");
+  }
+  const text = textChecks.has(k);
+  const closest =
+    k === "digital"
+      ? d.ranking?.[0]?.model
+      : k === "traceone"
+        ? d.label
+        : text
+          ? d.leader
+          : null;
+  if (closest && r.status === "ok") {
+    bits.push(
+      s("最像 ", "Top match ") +
+        closest +
+        fmt(k === "digital" ? d.ranking?.[0]?.share : d.share),
+    );
+    if (text && d.support != null && d.scored)
+      bits.push(
+        d.support + "/" + d.scored + s(" 轮排第一", " turns ranked it first"),
+      );
+  }
+  if (k === "traceone" && d.partial)
+    bits.push(
+      s("答卷不完整，参考范围有限", "Partial answer, limited reference set"),
+    );
+  if (k === "traceone" && d.evidence === "atypical")
+    bits.push(s("偏好与该型号的样本差异较大", "Atypical for this model"));
+  if (k === "traceone" && d.evidence === "ambiguous")
+    bits.push(
+      s("多款模型有相似偏好", "Several models share these preferences"),
+    );
+  if (text && d.weak_turns)
+    bits.push(
+      d.weak_turns +
+        s(
+          " 轮难以区分",
+          d.weak_turns === 1 ? " ambiguous turn" : " ambiguous turns",
+        ),
+    );
   if (k === "gray" && d.groups) {
     for (const [key, name] of [
       ["recent", s("近期", "Recent")],
@@ -230,6 +366,19 @@ function describe(s: Say, k: Key, r: Result) {
       if (g) bits.push(name + " " + g.correct + "/" + g.total);
     }
     if (d.verdict === "limited") bits.push(s("对照未通过", "Failed controls"));
+    const pair = d.contrast;
+    if (pair) {
+      bits.push(
+        s("同题对照（按所选型号）", "Same set, selected ID ") + pair.model,
+      );
+      bits.push(
+        s("仅本次答对 ", "This run only ") + (pair.only_here.join(", ") || "0"),
+      );
+      bits.push(
+        s("仅对方答对 ", "Other run only ") +
+          (pair.only_there.join(", ") || "0"),
+      );
+    }
   }
   if (k === "tokenizer" && d.family)
     bits.push(
@@ -248,7 +397,11 @@ function describe(s: Say, k: Key, r: Result) {
           : s("回执一致", "Consistent receipts"),
       );
     if (d.divergence != null)
-      bits.push(s("行为差异 ", "Divergence ") + d.divergence.toFixed(3));
+      bits.push(
+        s("三次回答的指纹差异 ", "Fingerprint variation across runs ") +
+          d.divergence.toFixed(3) +
+          s("（越接近 0 越相似）", " (closer to 0 means more similar)"),
+      );
   }
   if (k === "tools" && d.recovered != null)
     bits.push(
@@ -257,6 +410,14 @@ function describe(s: Say, k: Key, r: Result) {
   if (d.reported?.length)
     bits.push(s("回执 ", "Reported ") + d.reported.join(", "));
   if (d.receipts === 0) bits.push(s("未捕获回执", "No receipt"));
+  else if (d.receipts && d.turns && d.receipts < d.turns)
+    bits.push(
+      s("只收到 ", "Captured ") +
+        d.receipts +
+        "/" +
+        d.turns +
+        s(" 份回执", " receipts"),
+    );
   if (d.mismatches)
     bits.push(
       s(
@@ -267,7 +428,7 @@ function describe(s: Say, k: Key, r: Result) {
   if (d.responses && d.responses > r.calls)
     bits.push(
       s(
-        "含工具共 " + d.responses + " 次响应",
+        "共 " + d.responses + " 次响应（含工具调用）",
         d.responses + " responses including tools",
       ),
     );
@@ -285,8 +446,59 @@ function status(s: Say, j: Job) {
     complete: s("已完成", "Complete"),
   }[j.status];
 }
+function ReceiptSummary({ job }: { job: Job }) {
+  const s = useText();
+  // Only a captured final response can be compared. Tool calls, missed
+  // receipts and classifier predictions must never change this denominator.
+  let turns = 0,
+    receipts = 0,
+    mismatches = 0;
+  for (const key of job.items) {
+    if (!textChecks.has(key)) continue;
+    const { data, calls } = job.results[key];
+    turns += data?.turns ?? calls;
+    if (data?.receipts && data.mismatches != null) {
+      receipts += data.receipts;
+      mismatches += data.mismatches;
+    }
+  }
+  const missing = turns - receipts;
+  const count = (mismatches || receipts) + "/" + receipts;
+  return (
+    <div className="st-verdict" data-warn={mismatches > 0}>
+      <b>{s("终稿回执", "Final receipts")}</b>
+      <div>
+        <strong>
+          {!receipts
+            ? turns
+              ? s("未捕获可核对的回执", "No comparable receipts captured")
+              : s("本次没有可核对的轮次", "No eligible turns in this run")
+            : count +
+              (mismatches
+                ? s(" 份与所选型号不符", " differ from the selected model")
+                : s(" 份与所选型号一致", " match the selected model"))}
+        </strong>
+        <p>
+          {s("所选型号 ", "Selected ")}
+          {job.model}
+          {missing > 0 &&
+            s(
+              " · 另有 " + missing + " 轮未核对",
+              " · " + missing + " unchecked turns",
+            )}
+          {mismatches > 0 &&
+            s(
+              " · 建议单独复测回执不符的项目",
+              " · Repeat the affected tests separately",
+            )}
+        </p>
+      </div>
+    </div>
+  );
+}
 function Report({ job }: { job: Job }) {
   const s = useText();
+  const v = job.verdict;
   const names = checks(s);
   const labels = {
     pending: s("待测", "Queued"),
@@ -297,27 +509,42 @@ function Report({ job }: { job: Job }) {
     cancelled: s("已停止", "Stopped"),
     ok: s("已测", "Done"),
   };
-  const leads = job.items.flatMap((k) => {
-    const r = job.results[k];
-    const id = r.status === "ok" && r.data && signal(k, r.data);
-    return id ? [id] : [];
-  });
-  const counts = Array.from(new Set(leads))
-    .map((id) => ({ id, n: leads.filter((l) => l === id).length }))
-    .sort((a, b) => b.n - a.n);
-  const best = counts.filter((c) => c.n === counts[0].n);
-  const conflicts = job.items.filter((k) => {
-    const d = job.results[k]?.data;
-    return d?.match === false || d?.changed || (d?.mismatches ?? 0) > 0;
-  });
-  const conflict = conflicts.length > 0;
-  const varies = counts.length > 1;
-  const repeat =
-    conflict ||
-    varies ||
-    job.status !== "complete" ||
-    leads.some((id) => id !== job.model) ||
-    job.items.some((k) => job.results[k].status === "insufficient");
+  const groups = active(job)
+    ? [{ title: "", note: "", items: job.items }]
+    : [
+        {
+          title: s("同名变化", "Changes over time"),
+          note: s(
+            "版本、路由和随机波动都可能影响结果。",
+            "Version, routing and random variation can all affect the result.",
+          ),
+          items: job.items.filter((k) => k === "continuity"),
+        },
+        {
+          title: s("专用指纹", "Fingerprint probes"),
+          note: s(
+            "百分比表示库内相似程度，不代表准确率。",
+            "Scores show relative similarity, not accuracy.",
+          ),
+          items: job.items.filter((k) => k === "digital" || k === "traceone"),
+        },
+        {
+          title: s("文本特征", "Text patterns"),
+          note: s(
+            "只比较回答风格，不参与型号判断。",
+            "Style comparisons are excluded from the verdict.",
+          ),
+          items: job.items.filter((k) => textChecks.has(k)),
+        },
+        {
+          title: s("辅助检查", "Additional checks"),
+          note: s(
+            "仅凭分词或知识无法确认型号。",
+            "Tokenizer and knowledge cannot identify a model alone.",
+          ),
+          items: job.items.filter((k) => k === "gray" || k === "tokenizer"),
+        },
+      ];
   return (
     <>
       <div className="st-row">
@@ -326,69 +553,91 @@ function Report({ job }: { job: Job }) {
           {status(s, job)} · {job.calls}/{job.maximum} {s("轮", "turns")}
         </small>
       </div>
-      {!active(job) && (
-        <div className="st-verdict" data-warn={repeat}>
-          <b>
-            {best.length
-              ? (best.length > 1
-                  ? s("多项结论并列", "Tied leaders")
-                  : s("最常匹配", "Most frequent match")) +
-                " · " +
-                best.map((c) => c.id).join(" / ") +
-                " (" +
-                best[0].n +
-                "/" +
-                leads.length +
-                ")"
-              : s("没有足够的型号判断依据", "No model-level conclusion")}
-          </b>
-          <p>
-            {conflict
-              ? conflicts.map((k) => names[k][0]).join(s("、", ", ")) +
-                s(
-                  "的回执或分词有差异。",
-                  " showed a receipt or tokenizer discrepancy. ",
-                )
-              : varies
-                ? s(
-                    "不同检查指向了不同型号。",
-                    "Tests point to different models. ",
-                  )
-                : ""}
-            {repeat
-              ? s(
-                  "建议单独复测存疑项。",
-                  "Repeat uncertain checks separately. ",
-                )
-              : s("暂不需要复测。", "No repeat suggested. ")}
-            {s(
-              "按给出型号的项目计票。百分比是各项内部占比，无法证明旧回复换过模型。",
-              "Counts model-level votes. Shares are test-specific and cannot verify prior replies.",
-            )}
-          </p>
-        </div>
+      {!active(job) && job.items.some((k) => textChecks.has(k)) && (
+        <ReceiptSummary job={job} />
       )}
-      {job.items.map((k) => {
-        const r = job.results[k];
-        const description = describe(s, k, r);
-        const warn = conflicts.includes(k);
-        return (
-          <div
-            className="st-result"
-            key={k}
-            data-state={warn ? "insufficient" : r.status}
-          >
-            <div className="st-row">
-              <strong>{names[k][0]}</strong>
-              <small>
-                {r.calls} {s("轮", r.calls === 1 ? "turn" : "turns")} ·{" "}
-                {warn ? s("有差异", "Discrepancy") : labels[r.status]}
-              </small>
+      {!active(job) &&
+        v &&
+        job.items.some((k) => k === "digital" || k === "traceone") && (
+          <div className="st-assessment" data-state={v.status}>
+            <b>{s("指纹判断", "Fingerprint verdict")}</b>
+            <div>
+              <strong>
+                {v.status === "conflict"
+                  ? s("结果有冲突", "Conflicting results")
+                  : v.status === "insufficient"
+                    ? s("暂时无法判断", "Inconclusive")
+                    : (v.status === "single"
+                        ? s("单项线索 · ", "One clue · ")
+                        : s("最像 ", "Best match ")) + v.model}
+              </strong>
+              <p>{s(v.summary, v.summary_en)}</p>
+              {!v.model && v.candidate && (
+                <p>
+                  {(v.candidate_source === "digital"
+                    ? s("数字指纹库首选 ", "Number reference leader ")
+                    : s("单项首选 ", "Single-test leader ")) +
+                    v.candidate +
+                    s("，仅供参考", " (unconfirmed)")}
+                </p>
+              )}
             </div>
-            {description && <p>{description}</p>}
           </div>
-        );
-      })}
+        )}
+      {groups
+        .filter((group) => group.items.length)
+        .map(({ title, note, items }) => (
+          <div className="st-group" key={title}>
+            {title && (
+              <div className="st-group-heading">
+                <h3>{title}</h3>
+                <small>{note}</small>
+              </div>
+            )}
+            {items.map((k) => {
+              const r = job.results[k];
+              const description = describe(s, k, r);
+              const mismatch = !!r.data?.mismatches || r.data?.changed;
+              const family = r.data?.match === false;
+              const weak = textChecks.has(k) && r.data?.weak;
+              const drift = k === "continuity" && r.data?.status === "changed";
+              const warn = mismatch || family || drift;
+              return (
+                <div
+                  className="st-result"
+                  key={k}
+                  data-state={warn ? "discrepancy" : weak ? "weak" : r.status}
+                >
+                  <div className="st-row">
+                    <strong>
+                      {k === "pair"
+                        ? s(
+                            "6.2 双模型辨别（历史）",
+                            "6.2 head-to-head (legacy)",
+                          )
+                        : names[k][0]}
+                    </strong>
+                    <small>
+                      {r.calls} {s("轮", r.calls === 1 ? "turn" : "turns")} ·{" "}
+                      {drift
+                        ? r.data?.risk === "isolated"
+                          ? s("单次异常", "Single outlier")
+                          : s("疑似变化", "Possible change")
+                        : mismatch
+                          ? s("回执有差异", "Receipt discrepancy")
+                          : family
+                            ? s("分词不符", "Tokenizer mismatch")
+                            : weak && r.status === "ok"
+                              ? s("难以区分", "Ambiguous")
+                              : labels[r.status]}
+                    </small>
+                  </div>
+                  {description && <p>{description}</p>}
+                </div>
+              );
+            })}
+          </div>
+        ))}
       <small className="st-totals">
         Tokens · {s("输入", "In")} {job.input_tokens?.toLocaleString() ?? "—"} ·{" "}
         {s("输出", "Out")} {job.output_tokens?.toLocaleString() ?? "—"}
@@ -400,7 +649,6 @@ function Report({ job }: { job: Job }) {
 export function Station({ api }: { api: LocalApi }) {
   const s = useText();
   const names = checks(s);
-  const keys = Object.keys(names) as Key[];
   const [data, setData] = useState<Snapshot>();
   const [draft, setDraft] = useState<string>();
   const [selection, choose] = useState<Key[] | null>(null);
@@ -453,6 +701,9 @@ export function Station({ api }: { api: LocalApi }) {
       </div>
     );
   const { config, jobs } = data;
+  const keys = (Object.keys(names) as Key[]).filter(
+    (k) => k !== "continuity" || k in data.costs,
+  );
   const running = jobs.find(active);
   const current = running ?? jobs.find((j) => j.id === focus);
   const model = (draft ?? data.model ?? "").trim();
@@ -461,19 +712,23 @@ export function Station({ api }: { api: LocalApi }) {
     new Set(
       [
         data.model,
-        ...data.pair_models,
+        ...(data.marked_models ?? []),
         ...data.gray_models,
         ...data.trace_models,
+        ...Object.keys(data.continuity ?? {}),
       ].filter((m): m is string => !!m),
     ),
   );
+  const unlisted =
+    data.marked_models?.includes(model) && !data.trace_models.includes(model);
   const reason = (k: Key) => {
-    if (k === "pair" && !data.pair_models.includes(model))
-      return s(
-        "仅适用于 GPT-6.2 Astra 和 Sol。",
-        "Only available for GPT-6.2 Astra and Sol.",
-      );
-    if (k === "traceone" && !data.trace_models.includes(model))
+    if (k === "continuity" && !data.trace_models.length)
+      return s("固定题库暂不可用。", "Fixed test unavailable.");
+    if (
+      k === "traceone" &&
+      !data.trace_models.includes(model) &&
+      !(unlisted && data.trace_models.length)
+    )
       return s("参考库未收录此型号。", "No matching reference for this model.");
     if (k === "gray" && !data.gray_generic && !data.gray_models.includes(model))
       return s("没有适用的闭卷题库。", "No compatible question set.");
@@ -484,7 +739,11 @@ export function Station({ api }: { api: LocalApi }) {
   const available = keys.filter((k) => !reason(k));
   const selected = available.filter((k) => !selection || selection.includes(k));
   const all = selected.length === available.length;
-  const maximum = selected.reduce((n, k) => n + data.costs[k], 0);
+  const shared =
+    selected.includes("traceone") && selected.includes("continuity");
+  const fixed = data.continuity?.[model];
+  const maximum =
+    selected.reduce((n, k) => n + data.costs[k], 0) - Number(shared);
   const responses =
     maximum + selected.reduce((n, k) => n + (data.extra_responses[k] ?? 0), 0);
   const completed =
@@ -596,6 +855,9 @@ export function Station({ api }: { api: LocalApi }) {
                 {models.map((id) => (
                   <option value={id} key={id}>
                     {id}
+                    {data.marked_models?.includes(id)
+                      ? s("（灰测）", " (rollout)")
+                      : ""}
                   </option>
                 ))}
               </select>
@@ -606,12 +868,12 @@ export function Station({ api }: { api: LocalApi }) {
               label={
                 current ? s("已检测", "Checked") : s("已选项目", "Selected")
               }
-              busy={!!running}
+              busy={running?.status === "running"}
             />
             {current ? (
               <p>
                 {current.calls} / {current.maximum} {s("轮", "turns")} ·{" "}
-                {new Date(current.created_at).toLocaleString()}
+                {localDate(s, current.created_at, true)}
               </p>
             ) : (
               <p className="st-estimate">
@@ -620,7 +882,7 @@ export function Station({ api }: { api: LocalApi }) {
                 {s(" 轮", maximum === 1 ? " turn" : " turns")}
                 {responses !== maximum &&
                   s(
-                    " · 含工具最多 " + responses + " 次响应",
+                    " · 最多 " + responses + " 次响应（含工具调用）",
                     " · " + responses + " responses incl. tools",
                   )}
               </p>
@@ -660,14 +922,17 @@ export function Station({ api }: { api: LocalApi }) {
             <p className="st-note">
               {running
                 ? s(
-                    "停止后不再发新题，已发请求仍会计量。",
-                    "Stopping prevents new prompts. Sent requests still count.",
+                    "停止后，已发送的请求仍计入订阅用量。",
+                    "Requests already sent still count toward your subscription.",
                   )
                 : current
-                  ? s("仅反映这次独立测试。", "Results apply to this run only.")
+                  ? s(
+                      "体检结果无法确认之前的回复由哪款模型生成。",
+                      "This check cannot identify which model wrote an earlier reply.",
+                    )
                   : s(
-                      "消耗 Codex 订阅用量。只发合成题，不带聊天记录，不自动重试。",
-                      "Uses your Codex subscription. Synthetic tasks only, no chat history or automatic retries.",
+                      "体检会使用 Codex 订阅额度。只发送测试题，不发送聊天记录。",
+                      "Uses your Codex subscription. Only test prompts are sent. Your chats stay private.",
                     )}
             </p>
           </div>
@@ -683,15 +948,15 @@ export function Station({ api }: { api: LocalApi }) {
           )}
           <div className="st-row st-auto">
             <div>
-              <b>{s("手动不限次", "Unlimited manual runs")}</b>
+              <b>{s("自动复测", "Automatic retests")}</b>
               <small>
                 {config.auto
-                  ? s("自动复测今日已用 ", "Auto retests today ") +
+                  ? s("今日已用 ", "Today ") +
                     config.used +
                     " / " +
                     config.limit +
                     s(" 组", "")
-                  : s("自动复测已关闭", "Auto retest off")}
+                  : s("已关闭", "Off")}
               </small>
             </div>
             <a href="#checkup-queue">{s("设置", "Settings")} ↗</a>
@@ -717,6 +982,16 @@ export function Station({ api }: { api: LocalApi }) {
                 const disabled = reason(k);
                 const checked = selected.includes(k);
                 const [title, description, path] = names[k];
+                const cost =
+                  data.costs[k] - Number(k === "continuity" && shared);
+                const fixedHint = fixed?.baseline_at
+                  ? s(
+                      "与 " + localDate(s, fixed.baseline_at) + " 的参照比较。",
+                      "Compare against " +
+                        localDate(s, fixed.baseline_at) +
+                        ".",
+                    )
+                  : description;
                 return (
                   <div
                     className="st-check"
@@ -753,13 +1028,28 @@ export function Station({ api }: { api: LocalApi }) {
                       </svg>
                       <span>
                         <b>{title}</b>
-                        <small>{disabled || description}</small>
+                        <small>
+                          {disabled ||
+                            (k === "continuity"
+                              ? fixedHint +
+                                (shared
+                                  ? s(
+                                      "与 TraceOne 共用 1 轮。",
+                                      " Shares one turn with TraceOne.",
+                                    )
+                                  : "")
+                              : k === "traceone" && unlisted
+                                ? s(
+                                    "灰测型号尚未入库，仅与已知型号比较。",
+                                    "Unlisted rollout. Compare to known models only.",
+                                  )
+                                : description)}
+                        </small>
                       </span>
                       <em>
                         {disabled
                           ? "—"
-                          : data.costs[k] +
-                            s(" 轮", data.costs[k] === 1 ? " turn" : " turns")}
+                          : cost + s(" 轮", cost === 1 ? " turn" : " turns")}
                       </em>
                     </label>
                     {!disabled && (
@@ -791,12 +1081,12 @@ export function Station({ api }: { api: LocalApi }) {
                 scroll();
               }}
             >
-              <time>{new Date(j.created_at).toLocaleString()}</time>
+              <time>{localDate(s, j.created_at, true)}</time>
               <strong>{j.model}</strong>
               <span>
                 {j.items.length}
                 {s(" 项", j.items.length === 1 ? " test" : " tests")} ·{" "}
-                {status(s, j)}
+                {recentStatus(s, j)}
               </span>
               <span aria-hidden="true">↗</span>
             </button>

@@ -9,7 +9,7 @@ import sqlite3
 from functools import lru_cache
 from pathlib import Path
 
-from .model_inventory import _shares, catalog_ranking
+from .model_inventory import UNIFORM_RANKING, _shares, catalog_ranking
 from .reply_similarity import _load_snapshot, _reference_path
 from .trajectory_evidence import trajectory_evidence, trajectory_stability
 
@@ -65,7 +65,9 @@ def signal(artifact, ev):
             )
         ):
             return None
-    if type(ev.get("pair")) not in (int, float) or not math.isfinite(ev["pair"]):
+    if ev.get("ranking") != UNIFORM_RANKING and (
+        type(ev.get("pair")) not in (int, float) or not math.isfinite(ev["pair"])
+    ):
         return None
     full = catalog_ranking(artifact, {"catalog_evidence": ev}, None)
     if not full:
@@ -166,7 +168,7 @@ def _history(db, rid, since):
         '$.metadata.tests_after_change_failed','$.metadata.configured_model',
         '$.metadata.requested_model_slug','$.features.usable_tokens',
         '$.metadata.tool_environment','$.metadata.rollout_tool_context',
-        '$.metadata.rollout_tool_context_mixed'),
+        '$.metadata.rollout_tool_context_mixed','$.text_check.text_revision'),
         (SELECT json_group_array(json_object('name',json_extract(t.value,'$.name'),
            'status',json_extract(t.value,'$.status'))) FROM json_each(record,'$.tools') t
            WHERE t.type='object')
@@ -202,6 +204,7 @@ def _history(db, rid, since):
             env,
             context,
             mixed_tools,
+            revision,
         ) = json.loads(meta)
         time = _instant(start)
         finish = _instant(end)
@@ -226,7 +229,10 @@ def _history(db, rid, since):
             or fp
         ):
             break
-        if previous and previous != (conf, req, env, context):
+        if not isinstance(ev, dict):
+            break
+        boundary = (conf, req, env, context, ev.get("ranking"), revision)
+        if previous and previous != boundary:
             break
         if i and (assisted or branched or mixed_tools):
             break
@@ -245,7 +251,7 @@ def _history(db, rid, since):
         yield ev, tools_row
         if assisted or branched or mixed_tools:
             break
-        before, previous = time, (conf, req, env, context)
+        before, previous = time, boundary
         seen.update((family, turn))
 
 

@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import re
 from functools import lru_cache
-from typing import Sequence
 
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
+
+from ._sequence import avg, hist, mask
 
 VALUE_MIN = 1
 VALUE_MAX = 355
@@ -69,26 +70,21 @@ def raw_out_of_range_count(text: str) -> int:
 Vector = np.ndarray
 
 
-def hellinger_feature(numbers: np.ndarray) -> Vector:
-    """Smoothed Hellinger embedding of the value counts of `numbers` (an int array of values 1 to 355)."""
-    counts = np.bincount(numbers - VALUE_MIN, minlength=DIMENSION)
-    return np.sqrt((counts + ALPHA) / (len(numbers) + ALPHA * DIMENSION))
-
-
-def ordered_block_feature(numbers: np.ndarray) -> Vector:
-    """Value histograms of the four consecutive quarters, then the last-digit histogram, each Hellinger-scaled."""
-    base, remainder = divmod(len(numbers), 4)
-    bins = np.minimum(15, np.floor((numbers - 1) / 355 * 16).astype(np.intp))
-    pieces = []
-    start = 0
-    for index in range(4):
-        size = base + (1 if index < remainder else 0)
-        counts = np.bincount(bins[start:start + size], minlength=16) + 0.5
-        pieces.append(np.sqrt(counts / counts.sum()))
-        start += size
-    digits = np.bincount(numbers % 10, minlength=10) + 0.5
-    pieces.append(np.sqrt(digits / digits.sum()))
-    return np.concatenate(pieces)
+def frequency_features(x: np.ndarray, n: np.ndarray) -> list[Vector]:
+    """Smoothed Hellinger histograms for each full reply, its quarters and last digits."""
+    h = hist(x, DIMENSION + 1)[:, 1:] + ALPHA
+    base, extra = np.divmod(n, 4)
+    sizes = base[:, None] + (np.arange(4) < extra[:, None])
+    cuts = sizes.cumsum(1)
+    pos = np.arange(x.shape[1])
+    quarter = sum(pos >= stop[:, None] for stop in cuts[:, :3].T)
+    bins = 16 * quarter + np.maximum(x - 1, 0) * 16 // DIMENSION
+    blocks = hist(bins, 64, x > 0).reshape(len(n), 4, 16) + ALPHA
+    digits = hist(x % 10, 10, x > 0) + ALPHA
+    blocks /= blocks.sum(2, keepdims=True)
+    digits /= digits.sum(1, keepdims=True)
+    ordered = np.column_stack([blocks.reshape(len(n), -1), digits])
+    return [np.sqrt(h / h.sum(1, keepdims=True)), np.sqrt(ordered)]
 
 
 # Positional features. Block order is part of the detector format.
@@ -97,46 +93,66 @@ _CENTRES = 1 + np.arange(24) * 354 / 23
 _LAGS = (1, 2, 3, 5, 8, 13, 21, 34)
 
 
-def _position_kernel(x: np.ndarray) -> Vector:
-    """Per feature (24 value kernels, 10 last-digit indicators), its mean product with the first three Legendre
-    polynomials of the position."""
-    n = len(x)
-    t = (np.arange(n) + 0.5) * 2 / n - 1
-    basis = np.stack([t, 0.5 * (3 * t * t - 1), 0.5 * (5 * t ** 3 - 3 * t)], axis=1)
-    kernels = np.exp(-0.5 * ((x[:, None] - _CENTRES) / 20) ** 2)
-    digits = (x[:, None] % 10 == np.arange(10)).astype(np.float64)
-    return (np.concatenate([kernels, digits], axis=1).T @ basis / n).reshape(-1)
+# Cache the basis values for all 355 integers. Row zero is padding.
+_VALUES = np.arange(1, 356)
+_POSITION_BASIS = np.vstack(
+    [
+        np.zeros(34),
+        np.column_stack(
+            [
+                np.exp(-0.5 * ((_VALUES[:, None] - _CENTRES) / 20) ** 2),
+                _VALUES[:, None] % 10 == np.arange(10),
+            ]
+        ),
+    ]
+)
 
 
-def _centred_transitions(symbols: np.ndarray, bins: int) -> Vector:
-    joint = np.bincount(symbols[:-1] * bins + symbols[1:], minlength=bins * bins) + 0.5
-    joint = (joint / (len(symbols) - 1 + 0.5 * bins * bins)).reshape(bins, bins)
-    return (joint - np.outer(joint.sum(axis=1), joint.sum(axis=0))).reshape(-1)
+def _position_kernel(x: np.ndarray, n: np.ndarray) -> np.ndarray:
+    t = (np.arange(x.shape[1]) + 0.5) * 2 / n[:, None] - 1
+    basis = np.stack([t, 0.5 * (3 * t * t - 1), 0.5 * (5 * t * t * t - 3 * t)], axis=2)
+    # Sum weights by value first to avoid materializing 34 kernels per position.
+    weights = np.stack([hist(x, 356, col) for col in basis.transpose(2, 0, 1)], axis=2)
+    projected = _POSITION_BASIS.T @ weights
+    return projected.reshape(len(n), -1) / n[:, None]
 
 
-def _sequence_features(x: np.ndarray) -> Vector:
-    n = len(x)
-    m = x.mean()
-    s = (x - m) / max(np.sqrt(((x - m) ** 2).mean()), 1)
+def _centred_transitions(symbols: np.ndarray, n: np.ndarray, bins: int) -> np.ndarray:
+    cells = symbols[:, :-1] * bins + symbols[:, 1:]
+    counts = hist(cells, bins * bins, mask(n - 1, cells.shape[1])) + 0.5
+    joint = (counts / (n[:, None] - 1 + 0.5 * bins * bins)).reshape(len(n), bins, bins)
+    return (joint - joint.sum(2)[:, :, None] * joint.sum(1)[:, None, :]).reshape(len(n), -1)
+
+
+def _sequence_features(x: np.ndarray, n: np.ndarray) -> np.ndarray:
+    centered = x - avg(x, n)[:, None]
+    s = centered / np.maximum(np.sqrt(avg(centered * centered, n)), 1)[:, None]
     out = []
     for lag in _LAGS:
-        d = x[lag:] - x[:-lag]
-        magnitude = np.abs(d)
-        out += (np.mean(s[lag:] * s[:-lag]), magnitude.mean() / 355, np.mean(d > 0), np.mean(d == 0),
-                np.mean(magnitude <= 5), np.mean(magnitude <= 20))
-    transitions = [_centred_transitions(np.minimum(7, (x - 1) * 8 // 355), 8), _centred_transitions(x % 10, 10)]
-    difference = np.diff(x)
-    z_step = np.abs(np.diff(s))
-    out += (np.mean(np.sign(difference[1:]) == np.sign(difference[:-1])), np.mean(difference[1:] == difference[:-1]),
-            np.mean(x[:-1] % 10 == x[1:] % 10), np.mean(z_step > 1), np.mean(z_step > 2))
-    buckets = np.minimum(15, (x - 1) * 16 // 355)
+        d = x[:, lag:] - x[:, :-lag]
+        a = abs(d)
+        out.extend(avg(v, n - lag) for v in (s[:, lag:] * s[:, :-lag], a / 355, d > 0, d == 0, a <= 5, a <= 20))
+    out.append(_centred_transitions(np.maximum(x - 1, 0) * 8 // 355, n, 8))
+    out.append(_centred_transitions(x % 10, n, 10))
+    delta = np.diff(x, axis=1)
+    step = abs(np.diff(s, axis=1))
+    out.extend(
+        [
+            avg(np.sign(delta[:, 1:]) == np.sign(delta[:, :-1]), n - 2),
+            avg(delta[:, 1:] == delta[:, :-1], n - 2),
+            avg(delta % 10 == 0, n - 1),
+            avg(step > 1, n - 1),
+            avg(step > 2, n - 1),
+        ]
+    )
+    buckets = np.maximum(x - 1, 0) * 16 // 355
     for width in (4, 8, 16):
-        windows = np.sort(sliding_window_view(buckets, width), axis=1)
-        distinct = 1 + np.count_nonzero(np.diff(windows, axis=1), axis=1)
-        out.append(np.mean(distinct / width))
-    return np.concatenate([np.array(out[:48]), *transitions, np.array(out[48:])])
+        z = np.sort(sliding_window_view(buckets, width, axis=1), axis=2)
+        distinct = 1 + np.count_nonzero(np.diff(z, axis=2), axis=2)
+        out.append(avg(distinct / width, n - width + 1))
+    return np.column_stack(out)
 
 
-def positional_features(numbers: np.ndarray) -> list[Vector]:
-    return [hellinger_feature(numbers), ordered_block_feature(numbers), _position_kernel(numbers),
-            _sequence_features(numbers)]
+def positional_features(x: np.ndarray, n: np.ndarray) -> list[Vector]:
+    """Compute the four positional blocks for a batch of variable-length replies."""
+    return [*frequency_features(x, n), _position_kernel(x, n), _sequence_features(x, n)]

@@ -78,7 +78,7 @@ class _Pack(BaseModel):
         return self
 
 
-def _packs():
+def _packs(store=None, pack_id=None):
     # Never interpolate a client-supplied pack id into a path.
     packs = []
     for path in PACK_DIR.glob("*.json"):
@@ -93,6 +93,10 @@ def _packs():
         packs.append(pack)
     if not packs:
         raise ValueError("未安装灰测题包")
+    if store is not None:
+        from .gray_weekly import installed
+
+        packs.extend(installed(store, pack_id))
     return sorted(
         packs,
         key=lambda p: (p.published, int(p.version.split(".")[-1]), p.id),
@@ -100,10 +104,10 @@ def _packs():
     )
 
 
-def catalog() -> dict:
+def catalog(store=None, *, pack_id=None) -> dict:
     """Include only the student copy. References can encode answers in URLs."""
     public = []
-    for p in _packs():
+    for p in _packs(store, pack_id):
         data = p.model_dump(mode="json", exclude={"questions"})
         data["questions"] = [
             q.model_dump(include={"id", "group", "question"}) for q in p.questions
@@ -115,9 +119,63 @@ def catalog() -> dict:
     return {"packs": public}
 
 
-def student_prompt(pack_id: str) -> str:
+def marked_models():
+    from . import monitor_catalog
+
+    return {
+        key
+        for key, marker in (monitor_catalog.snapshot() or {}).items()
+        if marker[0] == monitor_catalog.ADDED
+    }
+
+
+def contrast(store, model, result):
+    """Compare only same-pack CLI attempts. Never label a model from a quiz."""
+    from .reply_display import _GRAY_MARKER
+
+    if result["verdict"] not in ("mixed", "strong") or not result["offline"]:
+        return
+    pack_id = result["pack_id"]
+    pack = next(p for p in _packs(store, pack_id) if p.id == pack_id)
+    hits = {
+        q.id: item["status"] == "correct"
+        for q, item in zip(pack.questions, result["items"], strict=True)
+        if q.group == "recent"
+    }
+    gray = bool(model in marked_models() or _GRAY_MARKER.search(model))
+    result.update(recent_hits=hits, gray_marker=gray)
+    # Compare with the most recent different target across the two manual
+    # entry points. The marker must have been present at measurement time.
+    with store.db() as db:
+        rows = db.execute(
+            """SELECT json_extract(state,'$.model'),
+                      coalesce(json_extract(state,'$.results.gray.data.recent_hits'),
+                               json_extract(state,'$.score.recent_hits'))
+                 FROM cursors WHERE id GLOB 'probe:job:*'
+                  AND json_extract(state,'$.status') IN ('complete','partial')
+                  AND json_extract(state,'$.model') != ?
+                  AND coalesce(json_extract(state,'$.results.gray.data.pack_id'),
+                               json_extract(state,'$.score.pack_id')) = ?
+                  AND coalesce(json_extract(state,'$.results.gray.data.gray_marker'),
+                               json_extract(state,'$.score.gray_marker')) = ?
+                 ORDER BY json_extract(state,'$.created_at') DESC""",
+            (model, pack_id, not gray),
+        )
+        for other, raw in rows:
+            prev = json.loads(raw) if raw else None
+            if not isinstance(prev, dict) or prev.keys() != hits.keys():
+                continue
+            result["contrast"] = {
+                "model": other,
+                "only_here": [i for i in hits if hits[i] and not prev[i]],
+                "only_there": [i for i in hits if prev[i] and not hits[i]],
+            }
+            break
+
+
+def student_prompt(pack_id: str, *, store=None) -> str:
     """One fixed, local student copy. Never take prompt text from an API request."""
-    for item in catalog()["packs"]:
+    for item in catalog(store, pack_id=pack_id)["packs"]:
         if item["id"] == pack_id:
             return item["prompt"]
     raise ValueError("unknown question pack")
@@ -203,11 +261,11 @@ def _verdict(groups, offline):
     return "mixed", "近期知识题答对不足四分之三，不能据此排除灰测型号。"
 
 
-def score(pack_id: str, answers: str | dict, *, offline: bool) -> dict:
+def score(pack_id: str, answers: str | dict, *, offline: bool, store=None) -> dict:
     """Grade locally, without consulting the selected model or using identity tags."""
     if offline is not True and offline is not False:
         raise ValueError("请确认是否为闭卷测试")
-    p = next((p for p in _packs() if p.id == pack_id), None)
+    p = next((p for p in _packs(store, pack_id) if p.id == pack_id), None)
     if not p:
         raise ValueError("找不到该版本题包，请重新选择")
     values = _answers(answers, p)

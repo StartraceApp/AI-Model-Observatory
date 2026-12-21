@@ -229,7 +229,7 @@ test("background monitor opens and refreshes local alert evidence from a paired 
       delivery: { mode: "dashboard", available: false, last_error: "not_registered" },
     };
     await zh.getByRole("button", { name: "检查后台状态" }).click();
-    await expect(zh.getByText("桌面通知未注册，提醒仅在面板显示。")).toBeVisible();
+    await expect(zh.getByText("桌面通知暂不可用，请在这里查看提醒。")).toBeVisible();
     await page.getByRole("link", { name: "数据与设置", exact: true }).click();
     await expect(page.getByLabel("启用 Codex 后台监控")).not.toBeChecked();
     // A fragment navigation in an already open dashboard must return to the

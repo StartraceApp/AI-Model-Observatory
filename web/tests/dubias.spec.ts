@@ -1,6 +1,221 @@
 import { test, expect } from "@playwright/test";
 import { startLocalService } from "./local-service";
 
+test("automatic fingerprints score three local or website answers without copy and paste", async ({
+  page,
+  request,
+}, info) => {
+  test.setTimeout(90000);
+  const { url, run, stop } = await startLocalService(request);
+  const errors: string[] = [];
+  const actions: { path: string; body: any }[] = [];
+  const station: any = {
+    model: "gpt-6.3-astra",
+    config: { ready: true, busy: false },
+    trace_models: ["gpt-6.3-astra", "gpt-6.2-astra"],
+    marked_models: ["gpt-6.2-sol"],
+    jobs: [],
+  };
+  const remote: any = { ready: true, job: null };
+  const result = {
+    status: "ok",
+    valid: 3,
+    counts: [263, 287, 310],
+    ranking: [
+      { model: "Example beta", score: 5, share: 0.721 },
+      { model: "Example alpha", score: 4, share: 0.221 },
+      { model: "Example preview", score: 1, share: 0.038 },
+    ],
+  };
+  const webURL = "https://chat.example.test/c/new";
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const model = page.getByLabel("模型名称", { exact: true });
+  const site = page.getByLabel("新对话地址", { exact: true });
+  const panel = page.locator(".web-probe");
+  const capture = async (name: string, width: number) => {
+    await page.setViewportSize({ width, height: 890 });
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    await panel.screenshot({
+      animations: "disabled",
+      path: info.outputPath(name + ".png"),
+    });
+  };
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("request", (r) => {
+    if (!r.url().startsWith(url + "/"))
+      errors.push("unexpected external request");
+  });
+  try {
+    await page.route("**/api/probes**", async (route) => {
+      const req = route.request();
+      const path = new URL(req.url()).pathname;
+      if (req.method() === "GET" && path === "/api/probes")
+        return route.continue();
+      const local = path.startsWith("/api/probes/station");
+      if (req.method() === "POST") {
+        const body = req.postDataJSON();
+        actions.push({ path, body });
+        if (path === "/api/probes/station/run") {
+          station.config.busy = true;
+          station.jobs = [
+            {
+              id: "a".repeat(32),
+              status: "scheduled",
+              calls: 0,
+              model: body.model,
+              items: body.items,
+              results: { digital: { status: "pending", calls: 0 } },
+            },
+          ];
+        } else if (path === "/api/probes/station/stop") {
+          station.jobs[0].status = "cancelled";
+          station.config.busy = false;
+        } else if (path === "/api/probes/web/run") {
+          remote.job = {
+            ...body,
+            id: body.request_id,
+            status: "running",
+            stage: "login",
+            calls: 0,
+            completed: 0,
+            models: [],
+            error: null,
+            result: null,
+          };
+          if (body.mode === "models")
+            Object.assign(remote.job, {
+              status: "complete",
+              stage: "done",
+              models: ["Example alpha", "Example beta"],
+            });
+        } else if (path === "/api/probes/web/stop") {
+          remote.job.status = "cancelled";
+        } else errors.push("unexpected action " + path);
+      }
+      return route.fulfill({ json: local ? station : remote });
+    });
+    await page.goto(url);
+    await page.locator("input[name=code]").fill(run("pair"));
+    await button("连接观测台").click();
+    await page.getByRole("link", { name: "模型体检站" }).click();
+    await button("数字指纹").click();
+    await expect(button("本机 Codex")).toHaveAttribute("aria-pressed", "true");
+    await expect(button("手动比对")).toHaveAttribute("aria-expanded", "false");
+    await expect(page.locator("#digits-0")).toHaveCount(0);
+    await expect(model).toHaveValue(station.model);
+    expect(actions).toHaveLength(0);
+    await capture("codex", 1366);
+    await model.selectOption("gpt-6.2-sol");
+    await button("开始检测").click();
+    await expect(button("停止检测")).toBeEnabled();
+    expect(actions[0]).toMatchObject({
+      path: "/api/probes/station/run",
+      body: {
+        model: "gpt-6.2-sol",
+        confirmed: true,
+        items: ["digital"],
+        request_id: expect.stringMatching(/^[0-9a-f]{32}$/),
+      },
+    });
+    await button("停止检测").click();
+    await expect(panel).toContainText("已停止");
+    expect(actions[1]).toMatchObject({
+      path: "/api/probes/station/stop",
+      body: { job_id: "a".repeat(32) },
+    });
+    await button("其他网站").click();
+    await page.getByLabel("网站类型").selectOption("librechat");
+    await model.fill("Example beta");
+    for (const bad of [
+      "https://user@example.test",
+      "https://chat.example.test/?x=1",
+      "https://chat.example.test/#new",
+      "file:///tmp/demo",
+      url,
+    ]) {
+      await site.fill(bad);
+      await expect(button("读取模型")).toBeDisabled();
+      await expect(button("开始检测")).toBeDisabled();
+      await expect(button("存为常用")).toBeDisabled();
+    }
+    await site.fill(webURL);
+    await button("读取模型").click();
+    await expect(panel).toContainText("模型已读取");
+    expect(actions[2]).toMatchObject({
+      path: "/api/probes/web/run",
+      body: {
+        url: webURL,
+        site: "librechat",
+        model: "",
+        confirmed: true,
+        mode: "models",
+      },
+    });
+    await model.selectOption("Example beta");
+    await button("存为常用").click();
+    await page.getByLabel("常用网站").selectOption("-1");
+    await expect(site).toHaveValue("");
+    await page.getByLabel("常用网站").selectOption("0");
+    await expect(site).toHaveValue(webURL);
+    await expect(model).toHaveValue("Example beta");
+    await capture("saved", 1366);
+    await capture("mobile", 375);
+    await button("开始检测").click();
+    await expect(panel).toContainText("请在检测窗口登录");
+    await expect(button("读取模型")).toBeDisabled();
+    expect(actions[3]).toMatchObject({
+      path: "/api/probes/web/run",
+      body: {
+        url: webURL,
+        site: "librechat",
+        model: "Example beta",
+        confirmed: true,
+        mode: "digital",
+      },
+    });
+    Object.assign(remote.job, { stage: "receiving", calls: 2, completed: 1 });
+    await page.reload();
+    await expect(button("其他网站")).toHaveAttribute("aria-pressed", "true");
+    await expect(panel).toContainText("已收答 1/3");
+    await expect(model).toBeDisabled();
+    await capture("running", 1366);
+    Object.assign(remote.job, {
+      status: "complete",
+      stage: "done",
+      calls: 3,
+      completed: 3,
+      result,
+    });
+    await expect(panel.locator(".probe-ranking")).toContainText("72.1%");
+    await capture("result", 1366);
+    await button("移出常用").click();
+    await expect(page.getByLabel("常用网站")).toHaveCount(0);
+    await button("开始检测").click();
+    await button("停止检测").click();
+    await expect(panel).toContainText("已停止");
+    expect(actions[5]).toMatchObject({
+      path: "/api/probes/web/stop",
+      body: { job_id: remote.job.id },
+    });
+    await button("开始检测").click();
+    await expect(panel).toContainText("请在检测窗口登录");
+    Object.assign(remote.job, { status: "failed", error: "not_blank" });
+    await expect(panel).toContainText("空白新对话");
+    await page.getByLabel("语言").selectOption("en");
+    await expect(panel).toContainText("blank new chat URL");
+    await capture("error-en", 320);
+    expect(actions).toHaveLength(7);
+    expect(errors).toEqual([]);
+  } finally {
+    await stop();
+  }
+});
+
 test("number challenges, explicit consent and independent tokenizer retests", async ({
   page,
   request,
@@ -153,6 +368,7 @@ test("number challenges, explicit consent and independent tokenizer retests", as
     await button("连接观测台").click();
     await page.getByRole("link", { name: "模型体检站" }).click();
     await button("数字指纹").click();
+    await button("手动比对").click();
     const score = button("比对数字指纹");
     for (const [i, answer] of answers.entries()) {
       await expect(score).toBeDisabled();
@@ -196,22 +412,29 @@ test("number challenges, explicit consent and independent tokenizer retests", as
     await expect(access.getByRole("checkbox").last()).toBeDisabled();
     await expect(page.locator("#probe-model")).toHaveCount(0);
     await access.getByRole("checkbox").first().check();
-    await access.getByLabel("触发时自动发送复测请求").check();
+    const budget = page.locator(".probe-budget");
+    await expect(budget).not.toContainText("今日自动复测");
+    await expect(access.locator(".probe-warning")).toHaveCount(0);
+    await access.getByLabel("发现异常时自动复测").check();
     await access.locator("select").selectOption("2");
     await expect(access).toContainText("30 次请求");
     expect(writes).toEqual([]);
     await checkWidths(320, 375, 768, 980, 1440);
     await screenshot("consent");
     await button("确认自动复测").click();
+    await expect(page.locator(".probe-manual-run")).toContainText(
+      "使用 Codex 订阅，最多发送 15 次请求。",
+    );
     const model = page.locator("#probe-model");
     await model.fill("gpt-6.2-sol");
     await button("开始复测").click();
-    await expect(queue).toContainText("自动复测今日已用 0 组");
+    await expect(budget).toContainText("今日自动复测");
+    await expect(budget.locator("b")).toHaveText("0 / 2 组");
     await page.locator(".probe-job summary").last().click();
     await button("复测此项").click();
     await expect(model).toBeDisabled();
     await expect(queue).toContainText("已排期");
-    await expect(queue).toContainText("自动复测今日已用 0 组");
+    await expect(budget.locator("b")).toHaveText("0 / 2 组");
     expect(writes).toEqual([
       {
         action: "config",
@@ -287,7 +510,8 @@ test("bundled bank generates and scores three prompts offline without any reques
     await page.route("**/api/probes**", async (route) => {
       const name = new URL(route.request().url()).pathname.split("/").at(-1);
       if (
-        (name === "station" && route.request().method() === "GET") ||
+        (["station", "web"].includes(name!) &&
+          route.request().method() === "GET") ||
         name === "probes" ||
         name === "score" ||
         name === "challenges"
@@ -303,6 +527,7 @@ test("bundled bank generates and scores three prompts offline without any reques
     const questions = page.waitForResponse(url + "/api/probes/challenges");
     await page.getByRole("button", { name: "数字指纹", exact: true }).click();
     await expect(page.locator(".probe-bank")).toContainText("Dubias");
+    await page.getByRole("button", { name: "手动比对", exact: true }).click();
     const payload = await (await questions).json();
     expect(payload.questions).toHaveLength(3);
     await page.locator(".probe-bank summary").click();

@@ -76,8 +76,8 @@ def test_optional_heads_and_private_inputs():
     assert catalog_margin(model | {"heads": []}, f, counts) == pytest.approx(5.125)
     assert catalog_margin(model, f, {}) == pytest.approx(1.125)
     evidence = f["catalog_evidence"]
-    assert set(evidence) == {"id", "values", "pair"}
-    assert evidence["pair"] == pytest.approx(3.625)
+    assert set(evidence) == {"id", "values", "ranking"}
+    assert evidence["ranking"] == "uniform-v1"
     assert len(evidence["values"]) == 34
     assert set(f) == {
         "usable_tokens",
@@ -103,6 +103,11 @@ def test_catalog_reorders_only_pair_after_specialist_blend_and_replays(reversed_
     if reversed_order:
         artifact["ensemble"]["catalog"]["labels"].reverse()
     features = json.loads(json.dumps(_live(artifact)))
+    uniform = catalog_ranking(artifact, features, REF)
+    assert uniform == catalog_ranking(_artifact(None), features, None)
+    assert uniform[SOL] == uniform[ASTRA]
+    features["catalog_evidence"].pop("ranking")
+    features["catalog_evidence"]["pair"] = 3.625  # archived scalar
     original = deepcopy((artifact, features, REF))
     old = catalog_ranking(_artifact(None), features, REF)
     result = catalog_ranking(artifact, features, REF)

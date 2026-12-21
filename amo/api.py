@@ -4,12 +4,20 @@ import io
 import json
 import os
 import re
+import sqlite3
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import (
+    BackgroundTasks,
+    FastAPI,
+    HTTPException,
+    Request,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -68,10 +76,10 @@ class StationRun(Strict):
             "digital",
             "tokenizer",
             "traceone",
+            "continuity",
             "gray",
             "conversation",
             "tools",
-            "pair",
             "route",
         ]
     ] = Field(min_length=1, max_length=8)
@@ -80,6 +88,29 @@ class StationRun(Strict):
 
 class StationStop(Strict):
     job_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+
+
+class WebRun(Strict):
+    request_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    site: Literal["openwebui", "librechat", "compatible"]
+    url: str = Field(min_length=1, max_length=512)
+    model: str = Field(default="", max_length=120)
+    mode: Literal["digital", "models"]
+    confirmed: StrictBool
+
+
+class InferenceConfig(Strict):
+    mode: Literal["basic", "local", "api", "codex"]
+    codex_model: str = Field(min_length=1, max_length=64)
+
+
+class ReviewPreview(Strict):
+    reply_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+
+
+class ReviewRun(Strict):
+    ticket: str = Field(pattern=r"^[a-f0-9]{32}$")
+    confirmed: StrictBool
 
 
 class ProbeAnswers(Strict):
@@ -161,17 +192,25 @@ def export_data(rows, kind):
 
 def create_app(store=None, port=None):
     from .github_update import Updates
+    from .gray_weekly import WeeklyPacks
+    from .inference import Inference, ReviewError, preference
     from .probes import Probes
+    from .web_probe import WebProbes
 
     store = store or Store()
+    inference = Inference(store)
     updates = Updates(store.root)
+    weekly = WeeklyPacks(store)
     probes = Probes(store)
     port = port or int(os.environ.get("AMO_PORT", "18765"))
     host = f"127.0.0.1:{port}"
     origin = "http://" + host
+    web_probes = WebProbes(store, port)
 
     async def maintain():
         while True:
+            with suppress(OSError, ValueError, sqlite3.Error):
+                await asyncio.to_thread(weekly.tick)
             with suppress(OSError, ValueError):
                 await asyncio.to_thread(updates.tick)
             await asyncio.sleep(3600)
@@ -191,6 +230,7 @@ def create_app(store=None, port=None):
             yield
         finally:
             worker.stop.set()
+            web_probes.close()
             probes.close()
             finished.set()
             task.cancel()
@@ -227,6 +267,10 @@ def create_app(store=None, port=None):
             422,
         )
 
+    @app.exception_handler(ReviewError)
+    async def review_failure(request, exc):
+        return JSONResponse({"detail": str(exc)}, 409)
+
     @app.exception_handler(ValueError)
     async def bad_value(request, exc):
         return JSONResponse({"detail": "参数无效或与现有记录冲突"}, 422)
@@ -246,6 +290,8 @@ def create_app(store=None, port=None):
             limit = 32768 if path == "/api/gray-lab/score" else 4000000
             if path.startswith("/api/probes/") or path == "/api/gray-lab/run":
                 limit = 150000 if path.endswith("/score") else 2048
+            if path.startswith("/api/inference/"):
+                limit = 512
             if not length.isdigit() or len(length) > 10 or int(length) > limit:
                 return Response(status_code=413)
         if (
@@ -286,14 +332,23 @@ def create_app(store=None, port=None):
     def gray_lab():
         from .gray_lab import catalog
 
-        return catalog()
+        return catalog(store) | {"weekly": weekly.status()}
+
+    @app.post("/api/gray-lab/weekly")
+    def configure_questions(body: UpdateMode, tasks: BackgroundTasks):
+        weekly.configure(body.automatic)
+        state = weekly.status()
+        if body.automatic:
+            tasks.add_task(weekly.tick)
+            state["updating"] = True
+        return state
 
     @app.post("/api/gray-lab/score")
     def gray_score(body: GrayAnswers):
         from .gray_lab import score
 
         try:
-            return score(body.pack_id, body.answers, offline=body.offline)
+            return score(body.pack_id, body.answers, offline=body.offline, store=store)
         except ValueError:
             raise HTTPException(400, "请核对题包版本和作答格式。") from None
 
@@ -311,6 +366,22 @@ def create_app(store=None, port=None):
             ) from None
         return probes.gray_status(job_id)
 
+    @app.get("/api/inference")
+    def inference_status():
+        return inference.status()
+
+    @app.post("/api/inference/config")
+    def inference_config(body: InferenceConfig):
+        return inference.configure(body.mode, body.codex_model)
+
+    @app.post("/api/inference/preview")
+    def inference_preview(body: ReviewPreview):
+        return inference.preview(body.reply_id)
+
+    @app.post("/api/inference/run")
+    def inference_run(body: ReviewRun):
+        return inference.run(body.ticket, body.confirmed)
+
     @app.get("/api/probes")
     def probes_status():
         return probes.snapshot()
@@ -320,6 +391,21 @@ def create_app(store=None, port=None):
         from .health_station import snapshot
 
         return snapshot(probes)
+
+    @app.get("/api/probes/web")
+    def web_probe_status():
+        return web_probes.snapshot()
+
+    @app.post("/api/probes/web/run")
+    def web_probe_run(body: WebRun):
+        try:
+            return web_probes.start(**body.model_dump())
+        except RuntimeError:
+            raise HTTPException(409, "网页检测尚未结束或请求已处理") from None
+
+    @app.post("/api/probes/web/stop")
+    def web_probe_stop(body: StationStop):
+        return web_probes.cancel(body.job_id)
 
     @app.post("/api/probes/station/run")
     def station_start(body: StationRun):
@@ -567,11 +653,14 @@ def create_app(store=None, port=None):
     @app.get("/api/model-inventory")
     def model_inventory():
         from .daily_accuracy import daily_accuracy
+        from .live_audit import audit
         from .model_inventory import inventory
 
         result = inventory(store.root)
         if result["models"] and (daily := daily_accuracy(store)) is not None:
             result["daily"] = daily
+            if (trial := audit(store)) is not None:
+                result["audit"] = trial
         return result
 
     @app.get("/api/evaluations")
@@ -675,6 +764,12 @@ def create_app(store=None, port=None):
                 from .reply_display import model_summary
 
                 index = SimpleNamespace(db=db, settings=store.settings(db))
+                if index.settings["inference_enabled"] and isinstance(catalog_evidence, dict):
+                    mode = preference(store.root)["mode"]
+                    if mode != "basic" and "auxiliary" in catalog_evidence:
+                        record["review_mode"] = mode
+                    if "reader" in catalog_evidence:
+                        record["reader_scored"] = True
                 behavior, reference, prediction, ranked = reply_behavior(
                     index, rid, record.get("inference")
                 )
@@ -709,7 +804,9 @@ def create_app(store=None, port=None):
                 if explain is not None and not ranked:
                     from .reply_explanation import explain_match
 
-                    record["match_explanation"] = explain_match(index, record, explain)
+                    record["match_explanation"] = explain_match(
+                        index, record, explain, evidence=catalog_evidence
+                    )
             if "catalog_shares" not in record and catalog_evidence:
                 shares = catalog_shares(store.root, catalog_evidence)
                 if shares is not None:

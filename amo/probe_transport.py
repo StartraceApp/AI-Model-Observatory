@@ -168,4 +168,7 @@ def subscription(model):
         def send(prompt):
             return _parse(_run(args, prompt=prompt, cwd=directory))
 
+        from .same_history import protocol
+
+        send.protocol = protocol(cli)
         yield send

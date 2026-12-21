@@ -12,6 +12,7 @@ from .storage import dump, now
 
 TITLES = {
     "difference_observed": "同配置跨周行为出现差异",
+    "same_name_change": "同一型号的固定题表现有变化",
     "suspected_routing_change": "持续文本特征提示路由变化",
     "reported_reroute": "客户端报告重路由",
     "reported_switch": "客户端报告模型标识切换",
@@ -83,6 +84,7 @@ def _allowed(store, db, since):
     ]
     if flags["drift_enabled"]:
         kinds.append("difference_observed")
+        kinds.append("same_name_change")
         if flags["inference_enabled"]:
             kinds.append("suspected_routing_change")
             kinds.append("suspected_fingerprint_mismatch")

@@ -12,7 +12,6 @@ from .ml.features import extract
 from .model_inventory import catalog_ranking
 from .probe_queue import model_id
 from .probe_transport import ProbeError
-from .reply_pair import LABELS
 from .reply_similarity import _load_snapshot
 from .reply_terms import attach_term_scores
 from .schema import reply_body
@@ -52,16 +51,6 @@ _TASKS = {
             "与前一次对照，给下一班写一份约 150 字的交接说明。"
         ),
     ),
-    "pair": (
-        (
-            "虚构故障：预约系统在用户双击提交后偶发两份相同预约，日志显示两次请求只差 40 毫秒。"
-            "请用 160 字左右向开发同事解释原因、最小修复和回归测试。不要写代码。"
-        ),
-        (
-            "虚构故障：通知系统在超时后偶发两份相同通知，日志显示原请求稍后也成功了。"
-            "请用 160 字左右向开发同事解释原因、最小修复和回归测试。不要写代码。"
-        ),
-    ),
     "route": (_REPEAT,) * 3,
 }
 # The first failure is deliberate. Each new turn exposes a single in-memory
@@ -99,26 +88,21 @@ def _reference(root):
 def _score(artifact, answer):
     """Never pass model, receipt, tool outcomes or conversation metadata into scoring."""
     if not artifact:
-        return None
+        return None, True
     try:
         text = reply_body(answer)
         features = extract(text)
         if features["usable_tokens"] < 32:
-            return None
+            return None, True
         attach_term_scores(features, text, artifact)
-        signal = multiturn.signal(artifact, features.get("catalog_evidence"))
-        if signal:
-            return signal["scores"]
-        return catalog_ranking(artifact, features, None)
+        from .live_audit import unsure
+
+        scores = catalog_ranking(artifact, features, None)
+        if not scores:
+            return None, True
+        return scores, unsure(artifact, features.get("catalog_evidence"), scores)
     except (OSError, *_BAD_DATA):
-        return None
-
-
-def _paired(scores):
-    if not scores or not all(label in scores for label in LABELS):
-        return None
-    total = math.fsum(scores[label] for label in LABELS)
-    return {label: scores[label] / total for label in LABELS} if total else None
+        return None, True
 
 
 def _divergence(rows):
@@ -134,7 +118,7 @@ def _divergence(rows):
     return round(min(1.0, max(0.0, math.fsum(values) / len(values))), 6)
 
 
-def _summarize(kind, model, rows, reports, events, responses):
+def _summarize(kind, model, rows, reports, events, responses, weak_turns):
     turns = len(rows)
     reported = list(dict.fromkeys(reports))
     scored = sum(bool(r) for r in rows)
@@ -146,6 +130,7 @@ def _summarize(kind, model, rows, reports, events, responses):
         "receipts": len(reports),
         "reported": reported,
         "scored": scored,
+        "weak_turns": weak_turns,
         "mismatches": sum(v.casefold() != model.casefold() for v in reports),
         "leader": None,
         "share": None,
@@ -160,8 +145,6 @@ def _summarize(kind, model, rows, reports, events, responses):
         else:
             complete = False
         result["support"] = sum(multiturn.winner(row) == top for row in rows)
-        if kind == "pair":
-            result["comparison"] = {k: round(v, 6) for k, v in means.items()}
     if kind == "tools":
         failures = events.count("failed")
         recoveries = sum(
@@ -180,6 +163,10 @@ def _summarize(kind, model, rows, reports, events, responses):
             changed=changed if changed or len(reports) == turns else None,
             divergence=_divergence(rows) if full else None,
         )
+    # A repeated weak prediction is still one shared text classifier.
+    result["weak"] = bool(
+        weak_turns or not full or result.get("support", 0) <= turns / 2
+    )
     result["status"] = "ok" if complete else "insufficient"
     return result
 
@@ -187,12 +174,13 @@ def _summarize(kind, model, rows, reports, events, responses):
 async def _execute(kind, model, artifact, before, after, cancelled):
     rows, reports, events = [], [], []
     responses = 0
+    weak_turns = 0
     async with session() as actor:
         for i, prompt in enumerate(_TASKS[kind]):
             if cancelled():
                 raise ProbeError("cancelled")
             async with asyncio.timeout(150):
-                if i == 0 or kind in {"route", "pair"}:
+                if i == 0 or kind == "route":
                     await actor.start(model, kind == "tools")
                 answer, receipt, tools, inp, out, steps = await actor.turn(
                     prompt, _FIXTURES[i] if kind == "tools" else None, before, cancelled
@@ -200,14 +188,15 @@ async def _execute(kind, model, artifact, before, after, cancelled):
             after(inp, out)
             if cancelled():
                 raise ProbeError("cancelled")
-            scores = _score(artifact, answer)
+            scores, weak = _score(artifact, answer)
+            weak_turns += int(weak)
             del answer
-            rows.append(_paired(scores) if kind == "pair" else scores)
+            rows.append(scores)
             if receipt:
                 reports.append(receipt)
             events.extend(tools)
             responses += steps
-    return _summarize(kind, model, rows, reports, events, responses)
+    return _summarize(kind, model, rows, reports, events, responses, weak_turns)
 
 
 async def _watch(coro, cancelled):
@@ -226,20 +215,11 @@ async def _watch(coro, cancelled):
 
 def run_task(kind, model, root, before, after, cancelled):
     """Called synchronously by the queue worker; no raw responses leave this module."""
-    if (
-        kind not in _TASKS
-        or not model_id(model)
-        or (kind == "pair" and model not in LABELS)
-    ):
+    if kind not in _TASKS or not model_id(model):
         return {"status": "unsupported"}
     if cancelled():
         raise ProbeError("cancelled")
     reference = _reference(root)
-    if kind == "pair" and (
-        not reference
-        or not set(LABELS).issubset(reference["ensemble"]["catalog"]["labels"])
-    ):
-        return {"status": "insufficient"}
     try:
         return asyncio.run(
             _watch(

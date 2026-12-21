@@ -232,6 +232,9 @@ def add_text_evidence(root, features, text):
         _, artifact = _load_snapshot(root / "references" / "reply-controls-v1.json")
         attach_term_scores(features, text, artifact)
         if features.get("catalog_evidence"):
+            from .reader_runtime import attach
+
+            attach(root, features, text, artifact["ensemble"]["catalog"])
             return artifact["ensemble"]["catalog"]["labels"]
     except (
         OSError,
@@ -282,9 +285,13 @@ def _reference_match(index, target, language, task, features, *, draft=None):
 
         if draft:
             attach_term_scores(features, draft, artifact)
+            if features.get("catalog_evidence"):
+                from .reader_runtime import attach
+
+                attach(path.parent.parent, features, draft, artifact["ensemble"]["catalog"])
         learned = predict_reference(artifact, features)
-        # Keep the original conditional scores untouched for warnings and
-        # feature explanations. The display uses all available text models.
+        # Keep legacy conditional scores for the existing warning rules.
+        # Both the display and its explanation use the full catalog.
         catalog = catalog_ranking(artifact, features, learned)
         if catalog:
             if learned is None:
@@ -294,6 +301,12 @@ def _reference_match(index, target, language, task, features, *, draft=None):
                     "version": version,
                 }
             learned["catalog_shares"] = catalog
+            if artifact["ensemble"]["catalog"].get("auxiliary"):
+                from .live_audit import unsure
+
+                learned["weak"] = unsure(
+                    artifact, features.get("catalog_evidence"), catalog
+                )
         if learned is not None:
             if artifact.get("ensemble"):
                 learned["training_count"] = len(samples)

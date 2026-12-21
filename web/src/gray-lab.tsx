@@ -30,6 +30,13 @@ const verdicts = {
 } as const;
 
 type Group = keyof typeof categories;
+type Weekly = {
+  automatic: boolean;
+  updating: boolean;
+  failed: boolean;
+  published: string | null;
+  due: string;
+};
 type Pack = {
   id: string;
   title: string;
@@ -48,6 +55,7 @@ type Item = {
   date: string;
 };
 type Score = {
+  contrast?: { model: string; only_here: string[]; only_there: string[] };
   pack_id: string;
   verdict: keyof typeof verdicts;
   groups: Record<Group, { correct: number; attempted: number; total: number }>;
@@ -206,7 +214,7 @@ function QuickTest({
       return t("后台监测暂停，请检查监控和隐私设置。");
     if (!data.ready) return t("暂时无法发起请求。");
     if (!valid) return t("请输入可用的 gpt- 型号。");
-    return t("手动不限次，不占自动复测额度。");
+    return null;
   }
   return (
     <div className="lab-prep lab-quick">
@@ -278,11 +286,7 @@ function QuickTest({
               void test.run(pack.id, model);
             }}
           >
-            {sending
-              ? t("提交中…")
-              : active
-                ? t("灰测中…")
-                : t("一键灰测 · 调用 1 次")}
+            {sending ? t("提交中…") : active ? t("灰测中…") : t("一键灰测")}
             <Glyph name={active || sending ? "clock" : "arrow"} />
           </button>
         )}
@@ -346,6 +350,14 @@ function Scores({
           </div>
         );
       })}
+      {result.contrast && (
+        <p>
+          {t("同题对照（按所选型号）")} {result.contrast.model}
+          <br />
+          {t("仅本次答对")} {result.contrast.only_here.join(", ") || "0"} ·{" "}
+          {t("仅对方答对")} {result.contrast.only_there.join(", ") || "0"}
+        </p>
+      )}
     </div>
   );
 }
@@ -632,15 +644,23 @@ export function GrayLab({ api, mode }: { api: LocalApi; mode: Mode }) {
   };
   const test = useQuickTest(api, mode === "knowledge");
   const [packs, setPacks] = useState<Pack[]>();
+  const [weekly, setWeekly] = useState<Weekly>();
+  const [changing, setChanging] = useState(false);
+  const [saveError, setSaveError] = useState(false);
   const [failed, setFailed] = useState(false);
   const [attempt, retry] = useState(0);
   const [active, setActive] = useState("");
+  const revision = useRef(0);
   useEffect(() => {
     let current = true;
+    const version = ++revision.current;
     setFailed(false);
-    api<{ packs: Pack[] }>("gray-lab")
+    api<{ packs: Pack[]; weekly?: Weekly }>("gray-lab")
       .then((data) => {
-        if (current) setPacks(data.packs);
+        if (current && version === revision.current) {
+          setPacks(data.packs);
+          setWeekly(data.weekly);
+        }
       })
       .catch(() => {
         if (current) setFailed(true);
@@ -648,68 +668,126 @@ export function GrayLab({ api, mode }: { api: LocalApi; mode: Mode }) {
     return () => {
       current = false;
     };
-  }, [api, attempt]);
+  }, [api, attempt, mode]);
+  useEffect(() => {
+    if (!weekly?.updating || mode !== "knowledge") return;
+    const timer = window.setTimeout(() => retry((n) => n + 1), 2500);
+    return () => window.clearTimeout(timer);
+  }, [mode, weekly]);
+  async function toggleWeekly() {
+    if (!weekly || changing) return;
+    ++revision.current;
+    setChanging(true);
+    setSaveError(false);
+    try {
+      setWeekly(
+        await api<Weekly>("gray-lab/weekly", "POST", {
+          automatic: !weekly.automatic,
+        }),
+      );
+    } catch {
+      setSaveError(true);
+    } finally {
+      setChanging(false);
+    }
+  }
   const pack = packs?.find((p) => p.id === active) || packs?.[0];
   return (
     <main className="gray-lab">
       <header>
         <h1>{t("模型体检站")}</h1>
-        {mode === "knowledge" &&
-          pack &&
-          (packs && packs.length > 1 ? (
-            <select
-              aria-label={t("题库版本")}
-              value={pack.id}
-              onChange={(e) => setActive(e.target.value)}
+        <div className="lab-modes" role="group" aria-label={t("实验类型")}>
+          {(Object.keys(modes) as Mode[]).map((id) => (
+            <button
+              type="button"
+              key={id}
+              aria-pressed={mode === id}
+              onClick={() => select(id)}
             >
-              {packs.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.target_model || t("通用题库")} · {p.version}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <span className="lab-version">
-              {t("题库版本")} <b>{pack.version}</b>
-            </span>
+              {t(modes[id])}
+            </button>
           ))}
+        </div>
       </header>
-      <div className="lab-modes" role="group" aria-label={t("实验类型")}>
-        {(Object.keys(modes) as (keyof typeof modes)[]).map((id) => (
-          <button
-            type="button"
-            key={id}
-            aria-pressed={mode === id}
-            onClick={() => select(id)}
-          >
-            {t(modes[id])}
-          </button>
-        ))}
+      <div className="lab-content">
+        {mode === "station" && <Station api={api} />}
+        <div hidden={mode !== "knowledge"}>
+          {failed ? (
+            <div role="alert" className="lab-retry">
+              {t("无法读取灰测题库。")}{" "}
+              <button onClick={() => retry((n) => n + 1)}>{t("刷新")}</button>
+            </div>
+          ) : pack ? (
+            <>
+              <div className="lab-version">
+                {packs && packs.length > 1 ? (
+                  <label>
+                    {t("题库版本")}
+                    <select
+                      value={pack.id}
+                      onChange={(e) => setActive(e.target.value)}
+                    >
+                      {packs.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.target_model || t("通用题库")} · {p.published}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : (
+                  <>
+                    {t("题库版本")} <b>{pack.version}</b>
+                  </>
+                )}
+                {weekly && (
+                  <div className="lab-weekly">
+                    <span role="status">
+                      {saveError
+                        ? t("设置未保存，请重试。")
+                        : !weekly.automatic
+                          ? t("更新只读取公开资料，不调用模型。")
+                          : weekly.updating
+                            ? t("正在核对新题…")
+                            : weekly.failed
+                              ? t("新题暂不可用，保留原题并稍后重试。")
+                              : t("下次更新 {date}", { date: weekly.due })}
+                    </span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={weekly.automatic}
+                      disabled={changing}
+                      onClick={toggleWeekly}
+                    >
+                      {t("每周自动更新")}
+                      <i aria-hidden="true" />
+                    </button>
+                  </div>
+                )}
+              </div>
+              <div
+                onFocusCapture={() => setActive(pack.id)}
+                onClickCapture={() => setActive(pack.id)}
+              >
+                <Trial
+                  key={pack.id}
+                  pack={pack}
+                  api={api}
+                  test={test}
+                  authorize={() => select("queue")}
+                />
+              </div>
+            </>
+          ) : (
+            <p role="status">
+              {packs
+                ? t("尚无可用题库，请在设置中检查更新。")
+                : t("正在读取题库…")}
+            </p>
+          )}
+        </div>
+        <DubiasLab api={api} mode={mode === "station" ? "knowledge" : mode} />
       </div>
-      {mode === "station" && <Station api={api} />}
-      <div hidden={mode !== "knowledge"}>
-        {failed ? (
-          <div role="alert" className="lab-retry">
-            {t("无法读取灰测题库。")}{" "}
-            <button onClick={() => retry((n) => n + 1)}>{t("刷新")}</button>
-          </div>
-        ) : pack ? (
-          <Trial
-            key={pack.id}
-            pack={pack}
-            api={api}
-            test={test}
-            authorize={() => select("queue")}
-          />
-        ) : (
-          <p role="status">
-            {packs
-              ? t("尚无可用题库，请在设置中检查更新。")
-              : t("正在读取题库…")}
-          </p>
-        )}
-      </div>
-      <DubiasLab api={api} mode={mode === "station" ? "knowledge" : mode} />
     </main>
   );
 }

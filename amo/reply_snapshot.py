@@ -44,6 +44,9 @@ END_STATES = {
     "turn_aborted": "cancelled",
     "turn_failed": "error",
 }
+_BOUNDARIES = re.compile(
+    rb'"(?:task_started|turn_context|turn_aborted|turn_failed|task_complete|user_message|session_meta)"'
+)
 MODEL = re.compile(MODEL_IDENTIFIER)
 
 
@@ -79,17 +82,7 @@ def rollout_path(root, thread):
     return matches[0] if len(matches) == 1 else None
 
 
-def read_turn(
-    view,
-    turn,
-    since,
-    now,
-    *,
-    thread=None,
-    read_logged_models=None,
-    read_receipts=None,
-    read_current=None,
-):
+def _turn_start(view, turn):
     # Locate the exact start from the tail. A read-only mapping fixes the file size
     # for this read and avoids copying a large historical chat into Python.
     pos = len(view)
@@ -106,10 +99,97 @@ def read_turn(
             and data.get("type") == "task_started"
             and data.get("turn_id") == turn
         ):
-            started = datetime.fromisoformat(event["timestamp"])
-            break
-    else:
+            return datetime.fromisoformat(event["timestamp"]), end + 1
+    return None
+
+
+def _desktop_preview_turn(view, thread, turn, since, now):
+    """Follow only an unbroken chain of explicit Desktop resumes, never a new prompt."""
+    start = _turn_start(view, turn)
+    if not start or not since <= start[0] <= now:
+        return turn
+    stamp, pos = start
+    if view.find(b'"task_started"', pos) < 0:
+        return turn
+    current = turn
+    seen = {turn}
+    interrupted = False
+    while (end := view.find(b"\n", pos)) >= 0:
+        offset, pos = pos, end + 1
+        if end - offset > MAX_LINE:
+            return turn
+        if not _BOUNDARIES.search(view, offset, end):
+            continue
+        event = json.loads(view[offset:end])
+        outer = event.get("type")
+        if outer == "session_meta":
+            return turn
+        data = event.get("payload")
+        if outer not in ("event_msg", "turn_context") or not isinstance(data, dict):
+            continue
+        owner = data.get("turn_id")
+        if outer == "turn_context":
+            if (
+                interrupted
+                or owner != current
+                or data.get("thread_id", thread) != thread
+            ):
+                return turn
+            continue
+        kind = data.get("type")
+        if kind == "user_message" and (interrupted or current != turn):
+            return turn
+        if kind not in END_STATES and kind != "task_started":
+            continue
+        when = datetime.fromisoformat(event["timestamp"])
+        if not stamp <= when <= now or data.get("thread_id", thread) != thread:
+            return turn
+        stamp = when
+        if not interrupted:
+            if (
+                kind != "turn_aborted"
+                or owner != current
+                or data.get("reason") != "interrupted"
+            ):
+                return turn
+            interrupted = True
+            continue
+        attribution = data.get("turn_attribution")
+        if (
+            kind != "task_started"
+            or not isinstance(owner, str)
+            or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", owner)
+            or owner in seen
+            or not isinstance(attribution, dict)
+            or attribution.get("turn_trigger") != "resume_interrupted_task"
+            or attribution.get("turn_id") != owner
+            or "parent_turn_id" not in attribution
+            or attribution["parent_turn_id"] is not None
+            or attribution.get("initiating_agent_path") is not None
+            or attribution.get("root_turn_id") != owner
+            or data.get("root_turn_id", owner) != owner
+        ):
+            return turn
+        seen.add(owner)
+        current, interrupted = owner, False
+    return turn if interrupted or pos != len(view) else current
+
+
+def read_turn(
+    view,
+    turn,
+    since,
+    now,
+    *,
+    thread=None,
+    read_logged_models=None,
+    read_receipts=None,
+    read_current=None,
+):
+    start = _turn_start(view, turn)
+    if not start:
         return None
+    started, pos = start
     if started < since or started > now:
         return None
     result = {
@@ -123,7 +203,6 @@ def read_turn(
     context = None
     ids = []
     ended = now
-    pos = end + 1
     while (end := view.find(b"\n", pos)) >= 0:
         start, pos = pos, end + 1
         if end - start > MAX_LINE or not EVENTS.search(view, start, end):
@@ -220,7 +299,14 @@ def read_turn(
 
 
 def snapshot(
-    thread, turn, transcript=None, *, draft=None, data_root=None, stop_receipt=False
+    thread,
+    turn,
+    transcript=None,
+    *,
+    draft=None,
+    data_root=None,
+    stop_receipt=False,
+    desktop_preview=False,
 ):
     thread, turn = str(UUID(thread)), str(UUID(turn))
     with ExitStack() as stack:
@@ -282,6 +368,15 @@ def snapshot(
                 return terminal
             return None
 
+        # A resumed task can inherit the interrupted prompt's local hook command.
+        # Resolve before reading any evidence so the two attempts never mix.
+        # HTTP grants, historical queries and Stop stay bound to their exact ID.
+        if (
+            desktop_preview
+            and draft
+            and header["payload"].get("originator") == "Codex Desktop"
+        ):
+            turn = _desktop_preview_turn(view, thread, turn, since, now)
         result = read_turn(
             view,
             turn,
@@ -451,6 +546,23 @@ def format_snapshot(result):
     return line
 
 
+def _console_label(label, columns):
+    # Windows ConPTY inserts a real space when a double-width glyph falls
+    # in the last column. The console hook already joins CR/LF, so break
+    # earlier, allowing up to two cells per character. Avoid breaking on
+    # either side of spaces, which a terminal may erase at line boundaries.
+    size = max(1, (columns - 1) // 2)
+    lines = []
+    while len(label) > size:
+        cut = size
+        while cut > 1 and (label[cut - 1].isspace() or label[cut].isspace()):
+            cut -= 1
+        lines.append(label[:cut])
+        label = label[cut:]
+    lines.append(label)
+    return "\n".join(lines)
+
+
 def _read_console_line(console, timeout=60):
     """Read a JSON string from a Windows console without echo or an EOF gesture."""
     import io
@@ -537,13 +649,26 @@ def main():
                 if 0 < len(text) <= 500_000:
                     draft = text
         result = snapshot(
-            str(args.thread), str(args.turn_id), args.transcript, draft=draft
+            str(args.thread),
+            str(args.turn_id),
+            args.transcript,
+            draft=draft,
+            desktop_preview=args.console_json
+            and not args.json
+            and os.environ.get("CODEX_THREAD_ID") == str(args.thread),
         )
     except (OSError, sqlite3.Error, ValueError, TypeError, KeyError, AttributeError):
         result = None
-    print(
+    line = (
         json.dumps(result, ensure_ascii=False) if args.json else format_snapshot(result)
     )
+    if args.console_json and not args.json and sys.stdout.isatty():
+        try:
+            width = os.get_terminal_size().columns
+        except OSError:
+            width = 80
+        line = _console_label(line, width)
+    print(line)
 
 
 if __name__ == "__main__":

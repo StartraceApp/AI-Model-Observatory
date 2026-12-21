@@ -39,6 +39,7 @@ def worker(tmp_path, monkeypatch):
             obj.sent.append(prompt)
             return '{"Q1":"PRIVATE_OUTPUT"}', 40, 20
 
+        send.protocol = "test-v1"
         yield send
 
     def tokenizer(count, model, max_calls):
@@ -94,7 +95,7 @@ def test_station_all_progress_and_redaction_without_permanent_consent(
         return {"status": "ok", "leader": model}
 
     monkeypatch.setattr(station_tasks, "run_task", advanced)
-    payload = request(*station.COSTS)
+    payload = request(*(k for k in station.COSTS if k != "continuity"))
     uid = station.request(worker, **payload)
     assert station.snapshot(worker)["config"]["ready"]
     worker.execute(worker._next())
@@ -102,8 +103,9 @@ def test_station_all_progress_and_redaction_without_permanent_consent(
     assert not state["config"]["enabled"] and not state["config"]["busy"]
     assert state["config"]["remaining"] == 1 and state["gray_generic"]
     job = state["jobs"][0]
-    assert job["maximum"] == job["calls"] == 28 and job["maximum_responses"] == 31
-    assert job["input_tokens"] == 28 * 40 and job["output_tokens"] == 28 * 20
+    assert "pair" not in state["costs"] and not state["pair_models"]
+    assert job["maximum"] == job["calls"] == 26 and job["maximum_responses"] == 29
+    assert job["input_tokens"] == 26 * 40 and job["output_tokens"] == 26 * 20
     assert len(worker.sent) == 17 and job["id"] == uid and job["status"] == "partial"
     for kind, result in job["results"].items():
         assert result["status"] == ("insufficient" if kind == "gray" else "ok")
@@ -117,6 +119,87 @@ def test_station_all_progress_and_redaction_without_permanent_consent(
         station.request(worker, **request("digital"))
         worker.execute(worker._next())
     assert len(station.snapshot(worker)["jobs"]) == 5
+
+
+def test_fixed_probe_shared_accounting_and_sealed_reference(worker, monkeypatch):
+    from amo import same_history, same_name
+
+    monkeypatch.setattr(same_history, "protocol", lambda cli: "test-v1")
+    monkeypatch.setattr(same_name, "feature", lambda a: [0] + [0.15] * 32)
+    for items, status in [
+        (("continuity", "traceone"), "baseline"),
+        (("continuity",), "stable"),
+        (("traceone", "continuity"), "stable"),
+    ]:
+        payload = request(*items)
+        uid = station.request(worker, **payload)
+        worker.execute(worker._next())
+        snap = station.snapshot(worker)
+        job = snap["jobs"][0]
+        assert job["maximum"] == job["calls"] == len(worker.sent) == 5
+        assert job["results"]["continuity"]["calls"] == 5 - int("traceone" in items)
+        assert job["results"]["continuity"]["data"]["status"] == status
+        assert snap["continuity"][MODEL]["baseline"] == 5
+        assert "0.15,0.15" not in dump(snap) and "PRIVATE" not in dump(snap)
+        assert station.request(worker, **payload) == uid and worker._next() is None
+        assert worker.sent == [traceone.prompt()] * 5
+        worker.sent.clear()
+    station.request(worker, **request(*station.COSTS))
+    job = worker._next()
+    assert job["maximum"] == 30 and job["maximum_responses"] == 33
+
+
+def test_fixed_probe_missing_data_and_interruption(worker, monkeypatch):
+    from amo import same_history
+
+    monkeypatch.setattr(same_history, "protocol", lambda cli: "test-v1")
+    station.request(worker, **request("continuity"))
+    worker.execute(worker._next())
+    snap = station.snapshot(worker)
+    assert snap["continuity"][MODEL]["status"] == "insufficient"
+    assert not snap["continuity"][MODEL]["baseline_at"]
+    assert len(worker.sent) == 5 and "PRIVATE" not in dump(snap)
+    uid = station.request(worker, **request("continuity"))
+
+    @contextmanager
+    def interrupted(model):
+        def send(prompt):
+            worker.sent.append(prompt)
+            if len(worker.sent) == 10:
+                station.cancel(worker, uid)
+            return "PRIVATE", 30, 1
+
+        send.protocol = "test-v1"
+        yield send
+
+    monkeypatch.setattr(t, "subscription", interrupted)
+    worker.execute(worker._next())
+    assert station.snapshot(worker)["jobs"][0]["status"] == "cancelled"
+    assert station.snapshot(worker)["continuity"] == snap["continuity"]
+
+
+def test_authorized_single_trace_does_not_add_subscriptions(worker, monkeypatch):
+    from amo import same_history, same_name
+
+    monkeypatch.setattr(same_history, "protocol", lambda cli: "test-v1")
+    monkeypatch.setattr(same_name, "feature", lambda a: [0] + [0.25] * 32)
+    worker.configure(
+        enabled=True, auto=True, limit=1, digital=False, tokenizer=False, traceone=True
+    )
+    anomaly(worker)
+    auto = worker._next()
+    worker.execute(auto)
+    assert auto["automatic"] and auto["calls"] == 1
+    assert station.snapshot(worker)["continuity"][MODEL]["collected"] == 1
+    for _ in range(4):
+        station.request(worker, **request("traceone"))
+        worker.execute(worker._next())
+    state = station.snapshot(worker)
+    assert state["continuity"][MODEL]["status"] == "baseline"
+    assert worker.sent == [traceone.prompt()] * 5
+    assert state["config"]["remaining"] == 0
+    anomaly(worker)
+    assert worker._next() is None
 
 
 @pytest.mark.parametrize("cause", ["stop", "monitor", "timeout"])
@@ -281,10 +364,31 @@ def test_old_counter_keeps_auto_and_ignores_known_manual(worker):
         assert q.options(db)["used"] == 2
 
 
+def test_retired_pair_keeps_reports_without_sending_more_questions(worker):
+    with pytest.raises(ValueError):
+        station.request(worker, **request("digital", "pair"))
+    assert not worker.sent and not station.snapshot(worker)["jobs"]
+    # Simulate an old queued job. An unsupported item never reaches the CLI.
+    station.request(worker, **request("digital"))
+    job = worker._next()
+    job["items"].append("pair")
+    job["results"]["pair"] = {"status": "pending", "calls": 0}
+    worker.execute(job)
+    saved = station.snapshot(worker)["jobs"][0]
+    assert saved["results"]["pair"] == {"status": "unsupported", "calls": 0}
+    assert len(worker.sent) == 3 and saved["results"]["digital"]["status"] == "ok"
+    old = {"status": "ok", "calls": 2, "data": {"leader": MODEL, "share": 0.6}}
+    with worker.store.db(True) as db:
+        job = q.create_job(db, secrets.token_hex(16), MODEL, q.STATION)
+        job.update(items=["pair"], results={"pair": old}, status="complete", calls=2)
+        q.save(db, job)
+    assert station.snapshot(worker)["jobs"][0]["results"]["pair"] == old
+
+
 def test_station_api_consent_validation_and_stop(worker, monkeypatch):
     monkeypatch.setattr(probes.Probes, "_work", lambda obj: None)
     path = "/api/probes/station"
-    body = request("digital", "pair", "traceone", model="gpt-99-other")
+    body = request("digital", "traceone", model="gpt-99-other")
     with TestClient(
         create_app(worker.store, 18765), base_url="http://127.0.0.1:18765"
     ) as c:
@@ -296,6 +400,7 @@ def test_station_api_consent_validation_and_stop(worker, monkeypatch):
             {"items": []},
             {"items": ["bad"]},
             {"items": ["pair"]},
+            {"items": ["digital", "pair"], "model": MODEL},
             {"items": ["digital", "digital"]},
             {"prompt": "custom"},
             {"confirmed": False},
@@ -308,11 +413,8 @@ def test_station_api_consent_validation_and_stop(worker, monkeypatch):
         state = c.post(path + "/run", json=body).json()
         job = state["jobs"][0]
         assert job["maximum"] == 3 and job["status"] == "scheduled"
-        assert (
-            job["results"]["pair"]["status"]
-            == job["results"]["traceone"]["status"]
-            == "unsupported"
-        )
+        assert "pair" not in job["results"]
+        assert job["results"]["traceone"]["status"] == "unsupported"
         assert c.post(path + "/run", json=request("digital")).status_code == 409
         cancelled = c.post(path + "/stop", json={"job_id": job["id"]}).json()
         assert cancelled["jobs"][0]["status"] == "cancelled"

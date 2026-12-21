@@ -13,6 +13,7 @@ from xml.etree import ElementTree as ET
 HELPER = Path(__file__).with_name("windows_toast.ps1")
 _TITLES = {
     "difference_observed": "同配置回复的周分布出现差异",
+    "same_name_change": "同一型号的固定题表现有变化",
     "suspected_routing_change": "行为证据达到疑似路由变化阈值",
     "reported_reroute": "客户端报告了模型重路由",
     "reported_switch": "客户端报告的模型标识发生变化",
@@ -110,6 +111,8 @@ def _body(kind, evidence):
             "本轮",
         )
         return f"{basis}型号 {_model(evidence.get('model'))} 带有明确灰测标记。"
+    if kind == "same_name_change":
+        return f"{_model(evidence.get('model'))} 的答题偏好与历史参照不同。可能是版本或路由变化，建议复测。"
     if kind == "difference_observed":
         return f"{_count(evidence.get('flagged_groups'))} / {_count(evidence.get('tested_groups'))} 个同配置组达到周检验阈值。"
     if kind == "suspected_routing_change":

@@ -89,6 +89,7 @@ export const modelAlertKeys: Record<string, Key> = {
 const alertKeys: Record<string, Key> = {
   ...modelAlertKeys,
   difference_observed: "同配置跨周行为出现差异",
+  same_name_change: "同一型号的固定题表现有变化",
   suspected_routing_change: "持续文本特征提示路由变化",
   reported_reroute: "客户端报告重路由",
   reported_switch: "客户端报告模型标识切换",
@@ -97,6 +98,7 @@ const sourceKeys: Record<string, Key> = {
   reply_fingerprint: "回复指纹",
   model_catalog: "型号目录",
   weekly_behavior: "每周行为检验",
+  fixed_probe: "同名灰测",
   behavior_classifier: "文本行为分类器",
   codex_event: "Codex 客户端事件",
 };
@@ -417,7 +419,7 @@ export const CodexMonitor = memo(function CodexMonitor({
           </dl>
           {dashboardOnly(delivery) && (
             <p className="delivery-notice">
-              {t("桌面通知未注册，提醒仅在面板显示。")}
+              {t("桌面通知暂不可用，请在这里查看提醒。")}
             </p>
           )}
           <details className="monitor-settings">

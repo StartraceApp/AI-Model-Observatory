@@ -66,8 +66,12 @@ def _compare(ensemble, features, peers, index):
     return rows
 
 
-def explain_match(index, record, requested):
+def explain_match(index, record, requested, *, evidence=None):
     """Match the displayed score first. Never explain a different predictor."""
+    if record.get("catalog_shares"):
+        from .catalog_explanation import explain_catalog
+
+        return explain_catalog(index, record, requested, evidence)
     match = record.get("reference_match") or {}
     summary = record.get("behavior_summary") or record.get("model_summary") or {}
     if (
@@ -86,12 +90,6 @@ def explain_match(index, record, requested):
         shares = match["candidate_shares"]
         labels = artifact["labels"]
         if set(shares) != set(labels) or len(labels) < 2:
-            return None
-        if (
-            requested
-            and requested in (record.get("catalog_shares") or {})
-            and requested not in shares
-        ):
             return None
         model = requested if requested in shares else summary["models"][0]["name"]
         if model not in shares:

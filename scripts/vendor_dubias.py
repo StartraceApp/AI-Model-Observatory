@@ -11,7 +11,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 REPO = "Ikaleio/dubias"
-COMMIT = "63661b98e1581599a4b3483aa328bba97e4483e9"
+COMMIT = "a948d008d14359abe101cb0945b7f27c524a62ba"
+NPM = "0.0.1797796594110"
+BINARY_SIZE = 12_459_328
 ROOT = Path(__file__).resolve().parents[1]
 PYTHON = "sdk/python/src/lmfpd/"
 VENDOR = ROOT / "amo" / "dubias_vendor"
@@ -20,8 +22,11 @@ MODULES = [
     "_analysis.py",
     "_challenge.py",
     "_codec.py",
+    "_context.py",
     "_features.py",
     "_ranker.py",
+    "_rerank.py",
+    "_sequence.py",
     "_types.py",
 ]
 PATHS = [
@@ -59,15 +64,14 @@ def release():
 
     import pyarrow as pa
 
-    version = "0.0.1797250107772"
-    expected = "68jfdn2TQNeIHo5PheBSRiXZePoiL+rEI6vGESTanpHRf2ey+750OLCoK7P3Q3CpRMQH21zfAGZ48kcup1f0ig=="
+    expected = "6ohtCeQSnmxqK4FthYyRmW2LNXS7aIwXrswFJSqjdF4LVJefNMSvd65bhML52Jg2Bw8Fzj9yiY1z2StAJfLUmQ=="
     tgz = subprocess.check_output(
         [
             "curl.exe",
             "-fsSL",
             "--max-time",
             "40",
-            f"https://registry.npmjs.org/lmfpd-data/-/lmfpd-data-{version}.tgz",
+            f"https://registry.npmjs.org/lmfpd-data/-/lmfpd-data-{NPM}.tgz",
         ],
         timeout=45,
     )
@@ -80,11 +84,13 @@ def release():
             payload.extractfile("package/chunks/" + name).read()
             for name in desc["parts"]
         )
-    data = pa.decompress(chunks, decompressed_size=6880204, codec="zstd", asbytes=True)
+    data = pa.decompress(
+        chunks, decompressed_size=BINARY_SIZE, codec="zstd", asbytes=True
+    )
     if (
         len(chunks) != desc["bytes"]
         or hashlib.sha256(data).hexdigest()
-        != "37c2117e6c96658a23affeb43fffe65504aef3ee50e29fc33c998e99c2e1fda7"
+        != "fcb574e118f6ed1a5d60594284125d9fa9c69ff1dc286b7b94fd7bf162646fd2"
     ):
         raise ValueError("Invalid reference archive")
     return bank, data
@@ -118,7 +124,7 @@ def main():
         inputs["bundle.json"], inputs["data/shared_detector.bin"] = js.result()
     if (
         hashlib.sha1(
-            b"blob 6880204\0" + inputs["data/shared_detector.bin"],
+            f"blob {BINARY_SIZE}\0".encode() + inputs["data/shared_detector.bin"],
             usedforsecurity=False,
         ).hexdigest()
         != tree["data/shared_detector.bin"]["sha"]
@@ -131,7 +137,7 @@ def main():
     ]
     book = json.loads(inputs["bundle.json"])
     # As in _data._reference_data, only the model descriptors are needed by the
-    # upstream frozen detector. Keep all 3,565 derived answers in its native arrays.
+    # upstream frozen detector. Keep the reference features in its native arrays.
     bank = {
         "built_at": book["built_at"],
         "models": [
@@ -170,7 +176,7 @@ def main():
         "repository": REPO,
         "revision": COMMIT,
         "sdk": version,
-        "npm": "lmfpd-data@0.0.1797250107772",
+        "npm": f"lmfpd-data@{NPM}",
         "upstream_sha256": {key: sha(v) for key, v in inputs.items()},
         "files": {p.relative_to(ROOT).as_posix(): sha(v) for p, v in outputs.items()},
     }

@@ -38,7 +38,10 @@ test("a changed send-time preview stays separate from the final ranking", async 
     });
     await page.route(
       (address) => address.pathname === "/api/records/" + id,
-      (route) => route.fulfill({ json: { ...row, caption_models: preview } }),
+      (route) =>
+        route.fulfill({
+          json: { ...row, caption_models: preview, caption_weak: true },
+        }),
     );
     await page.goto(url + "/#reply/" + id);
     await page.locator("input[name=code]").fill(run("pair"));
@@ -46,9 +49,9 @@ test("a changed send-time preview stays separate from the final ranking", async 
     const title = page.locator(".match-main-title");
     const nearby = page.locator(".caption-nearby");
     const modes = page.locator(".score-switch");
-    const chat = modes.getByRole("button", { name: "回复旁", exact: true });
+    const chat = modes.getByRole("button", { name: "即时结果", exact: true });
     const ranking = modes.getByRole("button", {
-      name: "终稿排名",
+      name: "完整分析",
       exact: true,
     });
     const list = page.locator(".match-list");
@@ -58,6 +61,9 @@ test("a changed send-time preview stays separate from the final ranking", async 
       await expect(ranking).toHaveAttribute("aria-pressed", "false");
       await expect(title).toContainText(preview[0].name + "【灰测】");
       await expect(title).toContainText("41.7%");
+      await expect(
+        page.getByText(/难以区分，仅凭排名无法判断模型是否切换/),
+      ).toBeVisible();
       await expect(nearby).toContainText("final-model");
       await expect(nearby).toContainText("39%");
       await expect(list).toBeHidden();
@@ -82,9 +88,9 @@ test("a changed send-time preview stays separate from the final ranking", async 
     });
     await page.setViewportSize({ width: 360, height: 780 });
     await page.getByLabel("语言").selectOption("en");
-    const inChat = modes.getByRole("button", { name: "In chat", exact: true });
+    const inChat = modes.getByRole("button", { name: "Instant result", exact: true });
     const finalRanking = modes.getByRole("button", {
-      name: "Final ranking",
+      name: "Full analysis",
       exact: true,
     });
     await expect(inChat).toHaveAttribute("aria-pressed", "true");
@@ -178,9 +184,9 @@ test("same model keeps the chat percentage until final ranking is selected", asy
     await page.getByRole("button", { name: "连接观测台" }).click();
     const title = page.locator(".match-main-title");
     const modes = page.locator(".score-switch");
-    const chat = modes.getByRole("button", { name: "回复旁", exact: true });
+    const chat = modes.getByRole("button", { name: "即时结果", exact: true });
     const ranking = modes.getByRole("button", {
-      name: "终稿排名",
+      name: "完整分析",
       exact: true,
     });
     const list = page.locator(".match-list");
@@ -255,6 +261,7 @@ test("all 34 scored models stay selectable beside a receipt and in details", asy
     phase: "final",
     observed_at: new Date().toISOString(),
     metadata: { configured_model: "fixture-01" },
+    response_model: "fixture-01",
     features: {},
     tools: [],
     timing: {},
@@ -297,9 +304,30 @@ test("all 34 scored models stay selectable beside a receipt and in details", asy
       const state = await (await route.fetch()).json();
       await route.fulfill({ json: { ...state, records: [row], total: 1 } });
     });
+    let stale = false;
     await page.route(
       (address) => address.pathname === "/api/records/" + id,
-      (route) => route.fulfill({ json: row }),
+      (route) => {
+        const model = new URL(route.request().url()).searchParams.get("explain") || "fixture-00";
+        if (stale) return route.fulfill({json: row});
+        const share = shares[model];
+        const structure = model === "fixture-01" ? -0.003 : 0;
+        const score = {
+          baseline: 1 / 34, classes: 34, share,
+          rank: 1 + Object.values(shares).filter(x => x > share).length,
+          without_bias: model === "fixture-00" ? {share: 0.053, rank: 1}
+            : model === "fixture-01" ? {share: 0.037, rank: 11}
+            : {share: 0.0018, rank: 34},
+          parts: [
+            {key:"prior",delta:0.01,alone:0.04},
+            {key:"wording",delta:share-1/34-0.01-structure,alone:0.02},
+            ...(structure ? [{key:"structure",delta:structure,alone:0.023}] : []),
+          ]
+        };
+        return route.fulfill({json:{...row,match_explanation:{
+          ...row.match_explanation, scope:"catalog", model, score,
+        }}});
+      },
     );
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto(url + "/#reply/" + id);
@@ -313,6 +341,12 @@ test("all 34 scored models stay selectable beside a receipt and in details", asy
     await expect(title).toContainText("5.7%");
     await expect(infoPanel).toContainText("fixture-01");
     await expect(page.locator(".match-cap")).toContainText("34 款参与排名");
+    await page.locator(".go-reply").click();
+    await expect(page.locator(".score-reason h3")).toContainText("5.7%");
+    await expect(page.locator(".score-without-bias")).toContainText("5.3%，仍排第 1。");
+    await expect(page.locator(".report-disagreement")).toContainText("fixture-01");
+    await page.locator(".reply-tools button").first().click();
+    await expect(list.locator("li")).toHaveCount(34);
     expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(
       true,
     );
@@ -324,34 +358,355 @@ test("all 34 scored models stay selectable beside a receipt and in details", asy
     await page.locator(".go-reply").click();
     await expect(page.locator(".match-report")).toContainText("第 34 / 34 名");
     await expect(title).toContainText("0.2%");
-    await expect(page.locator(".score-reason, .reply-reference")).toHaveCount(
-      0,
-    );
+    const why = page.locator('.score-reason[data-catalog="true"]');
+    await expect(page.locator(".report-disagreement")).toHaveCount(0);
+    await expect(why.locator("h3")).toContainText("0.2%");
+    const method = why.locator(".score-method");
+    const total = method.locator(".score-total");
+    await expect(why.locator(".score-line")).toHaveCount(2);
+    await expect(why.locator(".score-line.start")).toHaveCount(0);
+    await expect(total).toBeHidden();
+    await expect(why.locator(".score-without-bias")).toHaveCount(0);
+    await method.locator("summary").click();
+    await expect(total).toBeVisible();
+    await expect(total).toContainText("34 款平分的参考值");
+    await expect(total.locator("dd")).toHaveText(["2.94%", "-2.77 个百分点", "0.2%"]);
+    await expect(method).toContainText("与本条文字无关");
+    await expect(method).toContainText("不影响排名");
+    await expect(why.locator('[data-dir="negative"]')).toContainText("用词习惯");
+    await expect(page.locator(".reply-reference")).toHaveCount(0);
     await page.locator(".reply-tools button").first().click();
     await expect(last).toHaveAttribute("aria-pressed", "true");
     await expect(last).toBeInViewport();
     await list.getByRole("button", { name: /fixture-01/ }).click();
     await page.locator(".go-reply").click();
     await expect(title).toContainText("5.5%");
-    await expect(page.locator(".trait-comparison")).toContainText(
-      "2 款模型的独立结构对照",
-    );
-    await expect(page.locator(".trait-comparison")).toContainText(
-      "组内匹配度 80%",
-    );
+    await expect(why.locator("h3")).toContainText("5.5%");
+    await expect(total).toBeHidden();
+    await expect(why.locator(".score-line")).toHaveCount(3);
+    await expect(why.locator("[data-dir=negative]")).toContainText("句式与排版");
+    await expect(why.locator("[data-dir=positive]")).toHaveCount(2);
+    await expect(why.locator(".score-without-bias")).toBeVisible();
+    await expect(why.locator(".score-without-bias")).toContainText("3.7%，改排第 11。");
+    await method.locator("summary").click();
+    await expect(total.locator("dd")).toHaveText(["2.94%", "+2.61 个百分点", "5.5%"]);
+    await expect(method).toContainText("同时去掉全部候选主评分中的固定偏移");
+    await expect(page.locator(".reply-document")).not.toContainText("组内匹配度");
+    await expect(page.locator(".reply-reference")).toHaveCount(0);
     await expect(infoPanel).toContainText("fixture-00");
     await page.screenshot({ path: info.outputPath("separate-models.png") });
     await page.setViewportSize({ width: 390, height: 820 });
     await page.getByLabel("语言").selectOption("en");
-    await expect(page.locator(".trait-comparison")).toContainText(
-      "Separate structural comparison",
-    );
+    await expect(why.locator("h3")).toContainText("5.5%");
+    await expect(total).toContainText("Equal share across 34 models");
+    await expect(total.locator("dd")).toHaveText(["2.94%", "+2.61 pp", "5.5%"]);
+    await expect(why.locator("[data-dir=negative]")).toContainText("Phrasing and layout");
+    await expect(why.locator(".score-without-bias")).toContainText("3.7% and move to #11.");
+    await expect(method).toContainText("every candidate’s primary score");
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth - innerWidth,
       ),
     ).toBeLessThanOrEqual(1);
     await page.screenshot({ path: info.outputPath("separate-models-en.png") });
+    stale = true;
+    await page.reload();
+    await expect(title).toContainText("5.5%");
+    await expect(page.locator(".score-reason, .reply-reference")).toHaveCount(0);
+  } finally {
+    await stop();
+  }
+});
+
+const emptyAudit = {
+  version: "fixture",
+  total: 0,
+  missing: 0,
+  excluded: 0,
+  unscored: 0,
+  n: 0,
+  hits: 0,
+  alt_hits: 0,
+  pooled: 0,
+  top3: 0,
+  weak: 0,
+  weak_hits: 0,
+  models: 0,
+  threads: 0,
+  preview_n: 0,
+  preview_hits: 0,
+  rows: [],
+};
+
+test("daily audit compares the same replies, including weak results, without a new model call", async ({
+  page,
+  request,
+}, info) => {
+  const { url, run, stop } = await startLocalService(request);
+  const daily = { n: 23, hits: 7, pair_n: 3, pair_hits: 1 };
+  const trial = { n: 7, hits: 5, base_hits: 4, gained: 2, lost: 1 };
+  const short = { n: 2, hits: 1, base_hits: 0, gained: 1, lost: 0, used: 1 };
+  const first = {
+    ...emptyAudit,
+    total: 17,
+    missing: 2,
+    excluded: 1,
+    unscored: 2,
+    n: 12,
+    hits: 8,
+    alt_hits: 9,
+    pooled: 5,
+    top3: 10,
+    weak: 7,
+    weak_hits: 4,
+    threads: 3,
+    models: 1,
+    preview_n: 8,
+    preview_hits: 5,
+    lengths: [
+      { band: "short", n: 2, hits: 0 },
+      { band: "medium", n: 3, hits: 2 },
+      { band: "long", n: 7, hits: 6 },
+    ],
+    rows: [
+      {
+        model: "synthetic-model-with-a-long-identifier",
+        n: 12,
+        hits: 8,
+        alt_hits: 9,
+        weak: 7,
+      },
+    ],
+  };
+  let audit: Omit<typeof first, "lengths"> & {
+    lengths?: typeof first.lengths;
+    calibration?: typeof trial;
+    short_context?: typeof short;
+    zh_offset?: (typeof trial & { model: string })[];
+    balanced?: (typeof trial & {
+      model: string;
+      short_n: number;
+      short_base_hits: number;
+      short_hits: number;
+    })[];
+  } = emptyAudit;
+  let offline = false;
+  const posts: string[] = [];
+  try {
+    await page.clock.install();
+    await page.route("**/api/model-inventory", (route) =>
+      offline
+        ? route.fulfill({ status: 503, json: {} })
+        : route.fulfill({ json: { models: [], daily, audit } }),
+    );
+    await page.goto(url + "/#analysis-fingerprint");
+    await page.locator("input[name=code]").fill(run("pair"));
+    await page.getByRole("button", { name: "连接观测台" }).click();
+    page.on("request", (req) => {
+      if (req.method() === "POST" && /\/api\/(probes|gray-lab)/.test(req.url()))
+        posts.push(req.url());
+    });
+    const panel = page.locator(".inventory-audit");
+    const history = page.locator(".inventory-daily");
+    const capture = async (width: number, name: string) => {
+      await page.setViewportSize({ width, height: 920 });
+      expect(
+        await panel.evaluate((el) => el.scrollWidth - el.clientWidth),
+      ).toBeLessThanOrEqual(1);
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - innerWidth,
+        ),
+      ).toBeLessThanOrEqual(1);
+      await panel.screenshot({
+        path: info.outputPath(name + ".png"),
+        animations: "disabled",
+      });
+    };
+    await expect(panel).toContainText("暂时没有可核对的回复");
+    await expect(panel.locator("progress")).toHaveCount(0);
+    await expect(history).toContainText("历史回放");
+    await expect(history).toContainText("指纹首位命中 7 条");
+    await expect(history).not.toContainText("二选一");
+    audit = {
+      ...first, calibration: trial, short_context: short,
+      zh_offset: [{ model: first.rows[0].model, n: 2, base_hits: 0, hits: 1, gained: 1, lost: 0 }],
+      balanced: [{
+        model: first.rows[0].model, n: 9, base_hits: 6, hits: 5, gained: 1, lost: 2,
+        short_n: 2, short_base_hits: 0, short_hits: 1,
+      }],
+    };
+    await page.clock.fastForward(31000);
+    await expect(panel).toContainText("可核对 12/17 条");
+    await expect(history).toHaveCount(0);
+    await expect(panel.locator(".audit-ranks strong")).toHaveText([
+      "66.7%",
+      "75%",
+    ]);
+    await expect(panel).toContainText("5/12 条结合了同一会话");
+    await expect(panel).toContainText("正式版前三命中 10/12");
+    await expect(panel).toContainText("难以区分 7/12，其中正式版命中 4 条");
+    await expect(panel).toContainText("暂时无法判断能否区分不同模型");
+    const lengths = panel.locator(".audit-lengths");
+    const calibration = panel.locator(".audit-calibration");
+    const context = panel.locator(".audit-short-context");
+    const offset = panel.locator(".audit-offset");
+    const balanced = panel.locator(".audit-balanced");
+    await expect(balanced).toBeHidden();
+    await expect(offset).toBeHidden();
+    await expect(lengths).toBeHidden();
+    await expect(calibration).toBeHidden();
+    await expect(context).toBeHidden();
+    await panel.locator("summary").click();
+    await expect(panel).toContainText("不影响即时结果");
+    await expect(balanced).toContainText("按语种和长度平衡训练 · 实验");
+    await expect(balanced).toContainText("正式版 → 实验版");
+    await expect(balanced.locator("strong")).toHaveText(first.rows[0].model);
+    await expect(balanced).toContainText("全部回复 6/9 → 5/9");
+    await expect(balanced).toContainText("中文短答 0/2 → 1/2");
+    await expect(balanced.locator("em")).toHaveText("少认对 1 条");
+    await expect(balanced).toContainText("改对 1 条 · 改错 2 条");
+    await expect(offset).toContainText("中文短回复 · 固定偏移核对");
+    await expect(offset.locator("strong")).toHaveText(first.rows[0].model);
+    await expect(offset.locator("span")).toHaveText([
+      "正式版 0/2", "去掉偏移 1/2", "改对 1 条 · 改错 0 条",
+    ]);
+    await expect(context).toContainText("短回复实验");
+    await expect(context).toContainText("同批 2 条新短回复中，1 条用了前文");
+    await expect(context.locator("span")).toHaveText([
+      "正式版 0/2",
+      "结合前文 1/2",
+      "改对 1 条 · 改错 0 条",
+    ]);
+    await expect(calibration).toContainText("Codex 校正实验");
+    await expect(calibration).toContainText("同批 7 条回复的首位命中");
+    await expect(calibration.locator("span")).toHaveText([
+      "正式版 4/7",
+      "校正后 5/7",
+      "改对 2 条 · 改错 1 条",
+    ]);
+    await expect(panel.locator(".audit-ranks")).toContainText("三轮首位命中");
+    await expect(lengths).toBeVisible();
+    await expect(lengths).toContainText("按回复长度 · 正式版首位命中");
+    await expect(lengths.locator("span")).toHaveText([
+      "短回复 0/2 0%",
+      "中等长度 2/3 66.7%",
+      "长回复 6/7 85.7%",
+    ]);
+    await expect(lengths.locator("span").nth(1)).toHaveAttribute(
+      "title",
+      "本机估算长度 256–511 单位",
+    );
+    await expect(panel.locator("li")).toHaveCount(1);
+    await expect(panel).toContainText("预览首位命中 5 条");
+    await expect(panel).not.toContainText("二选一");
+    await expect(panel).toContainText(
+      "缺少回执 2 条 · 已排除 1 条 · 未评分 2 条",
+    );
+    await capture(1440, "audit");
+    await capture(320, "audit-narrow");
+    await page.getByLabel("语言").selectOption("en");
+    await page.emulateMedia({ colorScheme: "dark" });
+    await expect(panel).toContainText("Only one model reported");
+    await expect(context).toContainText("Short reply trial");
+    await expect(balanced).toContainText("current → trial");
+    await expect(balanced).toContainText("All replies 6/9 → 5/9");
+    await expect(balanced).toContainText("Short Chinese replies 0/2 → 1/2");
+    await expect(balanced.locator("em")).toHaveText("1 fewer");
+    await expect(balanced).toContainText("1 corrected · 2 new errors");
+    await expect(offset).toContainText("Chinese short replies");
+    await expect(offset.locator("span")).toHaveText([
+      "Current 0/2", "Without bias 1/2", "1 corrected · 0 new errors",
+    ]);
+    await expect(context).toContainText(
+      "Context used for 1/2 new short replies",
+    );
+    await expect(context.locator("span")).toHaveText([
+      "Current 0/2",
+      "With context 1/2",
+      "1 corrected · 0 new errors",
+    ]);
+    await expect(calibration).toContainText(
+      "Top matches on the same 7 replies",
+    );
+    await expect(calibration.locator("span")).toHaveText([
+      "Current 4/7",
+      "Calibrated 5/7",
+      "2 corrected · 1 new error",
+    ]);
+    await expect(lengths).toContainText("Current top matches by reply length");
+    await expect(lengths.locator("span")).toHaveText([
+      "Short 0/2 0%",
+      "Medium 2/3 66.7%",
+      "Long 6/7 85.7%",
+    ]);
+    await capture(320, "audit-narrow-en");
+    await capture(1440, "audit-wide-en");
+    audit = {
+      ...first,
+      lengths: first.lengths.slice(1),
+      balanced: [],
+      calibration: { n: 0, hits: 0, base_hits: 0, gained: 0, lost: 0 },
+      short_context: {
+        n: 0,
+        hits: 0,
+        base_hits: 0,
+        gained: 0,
+        lost: 0,
+        used: 0,
+      },
+    };
+    await page.clock.fastForward(31000);
+    await expect(lengths.locator("span")).toHaveCount(2);
+    await expect(offset).toHaveCount(0);
+    await expect(balanced).toHaveCount(0);
+    await expect(calibration).toContainText("Waiting for new replies");
+    await expect(calibration).not.toContainText("0/0");
+    await expect(context).toContainText("Waiting for new short replies");
+    await expect(context).not.toContainText("0/0");
+    offline = true;
+    await page.clock.fastForward(31000);
+    await expect(page.locator(".model-inventory")).toContainText(
+      "Refresh failed",
+    );
+    await expect(panel.locator("li")).toHaveCount(1);
+    offline = false;
+    audit = {
+      ...first,
+      models: 2,
+      lengths: undefined,
+      balanced: [
+        {
+          model: "synthetic-a", n: 7, base_hits: 4, hits: 5, gained: 2, lost: 1,
+          short_n: 2, short_base_hits: 1, short_hits: 0,
+        },
+        {
+          model: "synthetic-b", n: 3, base_hits: 2, hits: 2, gained: 1, lost: 1,
+          short_n: 0, short_base_hits: 0, short_hits: 0,
+        },
+      ],
+      rows: [
+        { model: "synthetic-a", n: 8, hits: 5, alt_hits: 5, weak: 5 },
+        { model: "synthetic-b", n: 4, hits: 3, alt_hits: 4, weak: 2 },
+      ],
+    };
+    await page.clock.fastForward(31000);
+    await expect(panel.locator("li")).toHaveCount(2);
+    await expect(balanced.locator("strong")).toHaveText(["synthetic-a", "synthetic-b"]);
+    await expect(balanced.locator(".audit-trial").first()).toContainText("All replies 4/7 → 5/7");
+    await expect(balanced.locator(".audit-trial").first()).toContainText("Short Chinese replies 1/2 → 0/2");
+    await expect(balanced.locator(".audit-trial").first().locator("em")).toHaveText("1 fewer");
+    await expect(balanced.locator(".audit-trial").last()).toContainText("No samples");
+    await expect(balanced).not.toContainText("0/0");
+    await expect(lengths).toHaveCount(0);
+    await expect(calibration).toHaveCount(0);
+    await expect(context).toHaveCount(0);
+    await expect(panel.locator(".audit-limit")).toHaveCount(0);
+    await expect(page.locator(".model-inventory")).not.toContainText(
+      "Refresh failed",
+    );
+    await capture(960, "audit-two-models");
+    expect(posts).toEqual([]);
   } finally {
     await stop();
   }
@@ -424,10 +779,11 @@ test("catalog coverage, independent ranking and unscored replies", async ({
     let failed = true;
     const observed = { n: 60, hits: 47, pair_n: 11, pair_hits: 8 };
     let daily: typeof observed | undefined;
+    let audit: typeof emptyAudit | undefined;
     await page.route("**/api/model-inventory", (route) =>
       failed
         ? route.fulfill({ status: 503, json: {} })
-        : route.fulfill({ json: { models, daily } }),
+        : route.fulfill({ json: { models, daily, audit } }),
     );
     await page.route(
       (address) => address.pathname === "/api/records/" + row.id,
@@ -462,7 +818,7 @@ test("catalog coverage, independent ranking and unscored replies", async ({
     await expect(check).toContainText(
       "本机最近 60 条有回报的回复，指纹首位命中 47 条",
     );
-    await expect(check).toContainText("两款 6.2 二选一命中 8/11");
+    await expect(check).not.toContainText("二选一");
     await filters.selectOption("codex");
     await expect(rows).toHaveCount(2);
     await expect(catalog).toContainText("Codex 隐藏");
@@ -497,13 +853,16 @@ test("catalog coverage, independent ranking and unscored replies", async ({
     await checkLayout(320, "catalog");
     await page.getByLabel("语言").selectOption("en");
     await expect(check).toContainText("47 of the latest 60");
-    await expect(check).toContainText("8/11 correct");
+    await expect(check).not.toContainText("8/11 correct");
+    await expect(check).toContainText("Before the update");
     await checkLayout(320, "catalog-en");
     await page.getByLabel("Language").selectOption("zh-CN");
     await checkLayout(1440, "catalog");
+    audit = emptyAudit;
     await page.goto(url + "/#reply/" + row.id + "?view=detail");
     await catalog.locator("summary").click();
     await expect(catalog).toContainText("在 4 款模型中的相对匹配度");
+    await expect(catalog.locator(".inventory-audit")).toHaveCount(0);
     await expect(catalog).not.toContainText("与主评分不同");
     await expect(check).toHaveCount(0);
     await expect(page.locator(".match-main-title")).toContainText(

@@ -11,7 +11,7 @@ from amo import station_session as rpc
 from amo import station_tasks as tasks
 from amo.probe_transport import ProbeError
 
-SOL, ASTRA = tasks.LABELS
+SOL, ASTRA = "gpt-6.2-sol", "gpt-6.2-astra"
 OTHER = "gpt-6.3-astra"
 
 
@@ -211,7 +211,7 @@ def server(monkeypatch):
         lambda _: {"ensemble": {"catalog": {"labels": [SOL, ASTRA, OTHER]}}},
     )
     monkeypatch.setattr(
-        tasks, "_score", lambda _, answer: {SOL: 0.1, ASTRA: 0.3, OTHER: 0.6}
+        tasks, "_score", lambda _, answer: ({SOL: 0.1, ASTRA: 0.3, OTHER: 0.6}, False)
     )
     return actor
 
@@ -238,10 +238,20 @@ def test_conversation_is_one_isolated_thread_and_independent_of_model(server):
         and not report["mismatches"]
     )
     assert server.closed and server.usage == [(20, 8)] * 3
+    assert not report["weak"] and report["weak_turns"] == 0
     raw = json.dumps(report, ensure_ascii=False)
     assert all(
         s not in raw for s in ("unpublished", "thread1", "resp_", "gate.txt", "志愿者")
     )
+
+
+def test_repeated_weak_text_is_still_weak_even_when_receipts_match(server, monkeypatch):
+    monkeypatch.setattr(
+        tasks, "_score", lambda *_: ({SOL: 0.4, OTHER: 0.35, ASTRA: 0.25}, True)
+    )
+    report = server.run("conversation")
+    assert report["mismatches"] == 0 and report["support"] == 3
+    assert report["weak"] and report["weak_turns"] == 3
 
 
 def test_tool_failure_recovery_and_metering(server):
@@ -264,15 +274,10 @@ def test_no_file_access_and_no_fabricated_recovery(server):
     assert not any(v["success"] for v in server.reads)
 
 
-def test_pair_is_restricted_to_its_two_candidates_and_one_selected_target(server):
-    assert server.run("pair", OTHER)["status"] == "unsupported" and not server.starts
-    report = server.run("pair")
-    assert [p["model"] for p in server.starts] == [SOL, SOL]
-    assert report["leader"] == ASTRA and report["comparison"] == {
-        ASTRA: 0.75,
-        SOL: 0.25,
-    }
-    assert report["share"] == 0.75 and report["turns"] == 2
+@pytest.mark.parametrize("model", [SOL, ASTRA, OTHER])
+def test_retired_comparison_cannot_create_a_session(server, model):
+    assert server.run("pair", model)["status"] == "unsupported"
+    assert not server.starts and not server.calls
 
 
 def test_route_repeatability_uses_fresh_threads_and_no_implicit_receipts(server):
@@ -309,9 +314,8 @@ def test_fail_closed_without_second_round(server, kind, mode, error):
     assert server.closed and len(server.calls) == 1 and len(server.reads) <= 1
 
 
-def test_cannot_fall_back_to_api_or_charge_without_pair_reference(server, monkeypatch):
+def test_cannot_fall_back_to_api_without_reference(server, monkeypatch):
     monkeypatch.setattr(tasks, "_reference", lambda _: None)
-    assert server.run("pair")["status"] == "insufficient"
     server.auth = "apikey"
     with pytest.raises(ProbeError, match="unavailable"):
         server.run("route")
@@ -331,7 +335,15 @@ def test_command_is_locked_to_subscription_and_read_only(tmp_path):
 def test_real_reference_scores_only_synthetic_text(tmp_path):
     reference_setup.install(tmp_path)
     artifact = tasks._reference(tmp_path)
-    scores = tasks._score(artifact, tasks._TASKS["route"][0])
+    scores, weak = tasks._score(artifact, tasks._TASKS["route"][0])
+    assert type(weak) is bool
     assert len(scores) == 34 and sum(scores.values()) == pytest.approx(1)
-    assert set(tasks._paired(scores)) == set(tasks.LABELS)
-    assert tasks._score(artifact, "好。") is None
+    from amo.model_inventory import _shares
+
+    text = tasks.reply_body(tasks._TASKS["route"][0])
+    features = tasks.extract(text)
+    tasks.attach_term_scores(features, text, artifact)
+    ev = features["catalog_evidence"]
+    assert ev["ranking"] == "uniform-v1" and "pair" not in ev
+    assert scores == _shares(artifact["ensemble"]["catalog"], ev)
+    assert tasks._score(artifact, "好。") == (None, True)

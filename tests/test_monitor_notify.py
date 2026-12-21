@@ -79,6 +79,7 @@ def test_xml_escaping_and_local_action(monkeypatch):
     "kind,evidence,fragment",
     [
         ("difference_observed", {"flagged_groups": 1, "tested_groups": 2}, "1 / 2"),
+        ("same_name_change", {"model": "gpt-6.3-astra"}, "gpt-6.3-astra 的答题偏好"),
         (
             "suspected_routing_change",
             {"reference_n": 30, "support_n": 7, "threshold": 10, "e_value": 12.51},

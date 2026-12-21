@@ -1,15 +1,98 @@
 export const dubiasCopy = {
+  手动比对: "Manual comparison",
+  自动检测: "Automatic check",
+  检测渠道: "Test channel",
+  "本机 Codex": "Local Codex",
+  其他网站: "Other sites",
+  常用网站: "Saved sites",
+  填写新网站: "Enter another site",
+  网站类型: "Site type",
+  兼容网页: "Compatible site",
+  新对话地址: "New chat URL",
+  "填写聊天网站的 HTTP 或 HTTPS 地址，去掉账号、查询参数和锚点。":
+    "Enter a new chat URL with HTTP or HTTPS and no credentials, query or fragment.",
+  模型名称: "Model name",
+  返回列表: "Back to list",
+  手动输入: "Enter manually",
+  输入网页显示的完整型号: "Exact name shown on the site",
+  选择模型: "Select a model",
+  读取模型: "Load models",
+  "首次使用时，按提示在独立浏览器窗口登录。":
+    "On first use, sign in in the separate browser window if prompted.",
+  存为常用: "Save to this device",
+  移出常用: "Remove from saved",
+  "无法更新常用网站，请检查本机存储权限。":
+    "Could not update saved sites. Check local storage permissions.",
+  停止检测: "Stop check",
+  开始检测: "Start check",
+  "仅限自建或获授权的网页。发送 3 道题，可能消耗该网站的额度。":
+    "Use only sites you own or have permission to test. Three prompts may count against the site's quota.",
+  "使用 Codex 订阅发送 3 道测试题，不发送聊天记录。":
+    "Sends three test prompts on your Codex subscription. Your chat history stays private.",
+  "状态未确认，请刷新查看，避免重复发题。":
+    "Status unconfirmed. Refresh before sending more prompts.",
+  "登录未完成。请在独立浏览器窗口中登录。":
+    "Sign-in incomplete. Sign in using the separate browser window.",
+  "找不到同名模型，请核对网页上的完整名称。":
+    "Model not found. Check the full name on the site.",
+  "网页已包含对话，请改用空白新对话的地址。":
+    "This page contains a conversation. Use a blank new chat URL.",
+  "无法识别网页控件，请检查网站类型和新对话地址。":
+    "Chat controls not found. Check the site type and new chat URL.",
+  "等待超时，已停止后续发题。": "Timed out. No further prompts will be sent.",
+  "没有收到完整的数字回答。": "No complete number response received.",
+  "请在目标网站关闭搜索和工具。":
+    "Disable search and tools on the target site.",
+  "网页检测组件不可用，请检查星鉴安装。":
+    "Web checks unavailable. Check the Startrace installation.",
+  "网页跳转到了其他网站，检测已停止。":
+    "Stopped after a redirect to another site.",
+  "检测窗口已关闭。": "The test window was closed.",
+  "无法启动浏览器，请检查 Edge 安装。":
+    "Could not open the browser. Check the Edge installation.",
+  "请检查型号、登录和订阅额度。":
+    "Check the model, sign-in and subscription quota.",
+  本次检测: "Tested model",
+  正在打开网页: "Opening the site",
+  正在准备检测: "Preparing the check",
+  请在检测窗口登录: "Sign in in the test window",
+  正在读取模型: "Loading models",
+  正在核对模型: "Checking the model",
+  正在发题: "Sending a prompt",
+  等待模型回答: "Waiting for a response",
+  正在比对指纹: "Comparing fingerprints",
+  等待开始: "Ready to start",
+  已停止: "Stopped",
+  检测中断: "Check interrupted",
+  模型已读取: "Models loaded",
+  "请检查检测目标及连接。": "Check the target and connection.",
+  模型列表: "Model list",
+  检测进度: "Check progress",
+  "已发题 {n}/3": "Sent {n}/3",
+  "已收答 {n}/3": "Received {n}/3",
+  "未发送测试题。": "No prompts were sent.",
+  "不再发新题。已发送的请求仍可能计入用量。":
+    "Further prompts stopped. Requests sent may still count toward usage.",
+  "完成登录后将自动继续。": "Continues automatically after sign-in.",
+  "读取模型列表不会发题。": "Reading the model list sends no prompts.",
+  "请在模型列表中选择要检测的型号。":
+    "Choose the model to check from the list.",
+  "分三次新建对话，每次发一道数字题。收齐回答后在本机比对。":
+    "Sends one number prompt in each of three fresh chats, then compares the replies locally.",
+  "可以离开此页，返回后继续查看。":
+    "You can leave this page and return to check progress.",
   自动检测数字指纹: "Automatic digit test",
   自动检测分词器: "Automatic tokenizer test",
   "自动检测 TraceOne": "Automatic TraceOne test",
-  "仅适用于自动复测。无对应参考库时跳过 TraceOne。手动项目在综合体检中选择。":
-    "Automatic retests only. TraceOne is skipped for unsupported models. Choose manual tests under Checkup.",
+  "如果参考库中没有该型号，会跳过 TraceOne。":
+    "TraceOne is skipped for models outside the reference set.",
   每日自动复测上限: "Daily automatic limit",
   "请至少选择一项自动检测。": "Select at least one automatic test.",
-  "每天自动发送最多 {n} 次请求，手动不限次。":
-    "Up to {n} automatic requests a day. Manual runs are unlimited.",
-  今日自动复测剩余: "Automatic sets left today",
-  "自动复测今日已用 {n} 组": "{n} automatic sets used today",
+  "自动复测每天最多发送 {n} 次请求。":
+    "Automatic retests will send up to {n} requests per day.",
+  今日自动复测: "Automatic retests today",
+  "使用 Codex 订阅，最多发送 15 次请求。":
+    "This retest uses up to 15 requests on your Codex subscription.",
   "复测提交失败。请检查型号和队列。":
     "Could not submit. Check the model and queue.",
   数字与品牌: "Numbers and brands",
@@ -79,7 +162,7 @@ export const dubiasCopy = {
   复测队列: "Retests",
   后端指纹: "Backend ID",
   后端指纹存在冲突: "Conflicting backend IDs",
-  未观察到可用后端指纹: "No usable backend ID observed",
+  未获取到后端指纹: "No backend fingerprint available",
   按回复特征独立比对: "Based on reply features alone",
   "服务端返回的配置标识，单独变化不能证明换模。":
     "A configuration ID from the service. A change alone cannot prove a model switch.",
@@ -103,7 +186,7 @@ export const dubiasCopy = {
     "CLI request failed. Check the model, sign-in and subscription quota.",
   "未收到可解析的回答。": "The response could not be parsed.",
   "复测超时。": "Retest timed out.",
-  "今日复测额度已用完。": "Daily retest limit reached.",
+  "今日自动复测已达上限。": "Today's automatic retest limit has been reached.",
   "当前授权或采集设置不允许发送请求。":
     "Current permissions or collection settings prevent requests.",
   "暂时无法发起请求。": "Requests are unavailable.",
@@ -158,12 +241,12 @@ export const dubiasCopy = {
   自动复测已开: "Automatic",
   仅手动发起: "Manual only",
   仅记录: "Log only",
-  "通过本机官方 Codex CLI 发送合成题，不附带聊天记录。每组最多 15 次请求，会消耗 Codex 订阅额度。":
-    "The official Codex CLI sends synthetic prompts without chat history. Each retest uses up to 15 requests against your subscription.",
+  "星鉴通过本机 Codex CLI 发送测试题，不附带聊天记录。每组最多发送 15 次请求，使用 Codex 订阅额度。":
+    "Startrace sends test prompts through your local Codex CLI without chat history. Each retest uses up to 15 requests on your Codex subscription.",
   "允许使用 Codex 订阅复测": "Use my Codex subscription for retests",
-  触发时自动发送复测请求: "Send retests automatically",
-  "开启后，发现新后端指纹、型号连续不符或行为指纹连续偏离时自动复测。已有待测项需手动发起。":
-    "Only new backend IDs, repeated model mismatches or repeated behavior shifts trigger automatic retests. Earlier entries stay manual.",
+  发现异常时自动复测: "Retest automatically on anomalies",
+  "出现新后端指纹、型号连续不符或回复特征持续偏离时，星鉴会自动复测。已有待测项需自行启动。":
+    "Startrace retests new backend IDs, repeated model mismatches and persistent changes in reply patterns. Start earlier pending tests yourself.",
   "{sets} 组": "{sets}",
   确认自动复测: "Allow automatic retests",
   确认手动复测: "Allow manual retests",
@@ -182,8 +265,8 @@ export const dubiasCopy = {
   "多个型号可能共用分词器。此结果不参与数字排名。":
     "Models can share a tokenizer. This check does not affect the ranking.",
   数字指纹与分词器复测: "Number and tokenizer retests",
-  "复测会发起独立请求，只能反映当前 CLI 渠道，无法确认旧回复由哪个模型生成。":
-    "These separate requests measure the current CLI route. They cannot identify who generated a past reply.",
+  "复测会向 Codex 发送新题，无法确认过去的回复由哪个模型生成。":
+    "Retests send new prompts to Codex and cannot identify the model behind a past reply.",
   指定型号复测: "Retest a model",
   输入完整型号: "Full model ID",
   开始复测: "Start retest",

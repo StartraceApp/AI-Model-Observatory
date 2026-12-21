@@ -215,7 +215,7 @@ class Probes:
 
         if not q.model_id(model):
             raise ValueError("invalid target")
-        student_prompt(pack_id)
+        student_prompt(pack_id, store=self.store)
         if not transport.executable():
             raise PermissionError()
         uid = secrets.token_hex(16)
@@ -334,7 +334,7 @@ class Probes:
                 q.save(db, job)
             return job
 
-    def _update(self, job, *, before=False, trace=False, item=None):
+    def _update(self, job, *, before=False, trace=False, item=None, observations=None):
         with self.store.db(True) as db:
             saved = q.get(db, q.PREFIX + job["id"])
             if (
@@ -369,6 +369,21 @@ class Probes:
                 ):
                     raise transport.ProbeError("policy")
                 job["calls"] += 1
+            if observations:
+                from .same_history import observe
+
+                if not q.policy(db) or self.stop.is_set():
+                    raise transport.ProbeError("policy")
+                versions, rows = zip(*observations, strict=True)
+                version = versions[0] if len(set(versions)) == 1 else None
+                data = observe(self.store, db, job, version, list(rows))
+                if "continuity" in job.get("results", {}):
+                    status = (
+                        "insufficient" if data["status"] == "insufficient" else "ok"
+                    )
+                    job["results"]["continuity"].update(status=status, data=data)
+                else:
+                    job["continuity"] = data
             q.save(db, job)
 
     def execute(self, job):
@@ -389,17 +404,20 @@ class Probes:
 
         try:
             if job["reason"] == q.GRAY:
-                from .gray_lab import score, student_prompt
+                from .gray_lab import contrast, score, student_prompt
 
                 if job["automatic"] or not q.model_id(job["model"]):
                     raise transport.ProbeError("policy")
-                prompt = student_prompt(job["pack_id"])
+                prompt = student_prompt(job["pack_id"], store=self.store)
                 with transport.subscription(job["model"]) as send:
                     answer, _ = call(prompt)
                 try:
-                    result = score(job["pack_id"], answer, offline=True)
+                    result = score(
+                        job["pack_id"], answer, offline=True, store=self.store
+                    )
                 except ValueError:
                     raise transport.ProbeError("invalid_response") from None
+                contrast(self.store, job["model"], result)
                 job.update(status="complete", score=result)
                 return
             sdk = None
@@ -415,6 +433,7 @@ class Probes:
                     self._update(job)
                 if job.get("trace_consent"):
                     item = "traceone"
+                    observations = None
                     info = _trace_bank()
                     if not info:
                         job["traceone"] = {"status": "unavailable"}
@@ -423,7 +442,12 @@ class Probes:
                     else:
                         answer, _ = call(info["prompt"], trace=True)
                         job["traceone"] = traceone.analyze(answer)
-                    self._update(job)
+                        from .same_name import feature
+
+                        observations = [
+                            (getattr(send, "protocol", None), feature(answer))
+                        ]
+                    self._update(job, observations=observations)
                 if job.get("run_tokenizer", True):
                     item = "tokenizer"
                     start = job["calls"]

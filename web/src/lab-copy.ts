@@ -1,10 +1,18 @@
 export const labCopy = {
   模型体检站: "Model checkup",
   综合体检: "Checkup",
-  "手动不限次，不占自动复测额度。": "Unlimited manual runs, separate from automatic retests.",
   "使用 Codex 订阅，发送 1 次请求。": "Uses one request on your Codex subscription.",
   星鉴: "Startrace",
   题库版本: "Question set",
+  每周自动更新: "Weekly updates",
+  "同题对照（按所选型号）": "Same set, selected ID",
+  仅本次答对: "Correct only here",
+  仅对方答对: "Correct only there",
+  "更新只读取公开资料，不调用模型。": "Uses public sources only. No model requests.",
+  "下次更新 {date}": "Next update {date}",
+  "新题暂不可用，保留原题并稍后重试。": "Keeping the previous set. Will retry later.",
+  "正在核对新题…": "Checking new questions…",
+  "设置未保存，请重试。": "Could not save. Try again.",
   通用题库: "General",
   "关闭搜索和工具，一次答完 {n} 题并自动评分。":
     "Ask all {n} questions without search or tools and score automatically.",
@@ -15,7 +23,7 @@ export const labCopy = {
   前往复测授权: "Set up retest access",
   "提交中…": "Starting…",
   "灰测中…": "Testing…",
-  "一键灰测 · 调用 1 次": "Run test · 1 call",
+  一键灰测: "Run test",
   "灰测状态暂不可用。": "Test status unavailable.",
   "正在读取灰测状态…": "Checking availability…",
   "正在测试 {model}，完成后自动显示结果。":

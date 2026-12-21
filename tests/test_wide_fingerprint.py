@@ -86,7 +86,8 @@ def test_only_store_bound_scores_ignore_metadata_and_prompt_features(artifact):
         scores = {k: x[k] for k in x.keys() - original}
         assert scores["catalog_evidence"]["id"] == KEY
         assert scores["style_evidence"] == {"id": STYLE, "values": [1, -1]}
-        assert all(set(item) == {"id", "values"} for item in scores.values())
+        assert set(scores["catalog_evidence"]) == {"id", "values", "ranking"}
+        assert scores["catalog_evidence"]["ranking"] == "uniform-v1"
         serialized = json.dumps(scores)
         assert BODY not in serialized
         assert not any(key in serialized for key in term_counts(BODY))

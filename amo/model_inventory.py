@@ -8,6 +8,10 @@ from pydantic import BaseModel, ConfigDict, field_validator
 
 from .schema import safe_name
 
+# Catalog identity binds coefficients. The ranking marker separately binds
+# their interpretation, so existing scores can still be replayed as shown.
+UNIFORM_RANKING = "uniform-v1"
+
 
 class _Model(BaseModel):
     model_config = ConfigDict(strict=True, extra="ignore", hide_input_in_errors=True)
@@ -67,8 +71,39 @@ def catalog_shares(root, evidence):
     return _shares(_catalog(root), evidence) if isinstance(evidence, dict) else None
 
 
-def _shares(catalog, evidence):
+def primary_offset(catalog):
+    """Intercepts added by catalog_logits, in the exact catalog column order."""
+    n = len(catalog["labels"])
+    bias = catalog.get("terms", {}).get("bias")
+    if not isinstance(bias, list) or len(bias) != n:
+        return None
+    shape = catalog.get("shape")
+    if shape is not None:
+        if shape.get("labels") != catalog["labels"]:
+            return None
+        bias = [b + c for b, c in zip(bias, shape["bias"], strict=True)]
+    return bias
+
+
+def without_primary_offset(catalog, evidence):
+    """Diagnostic only. Keep all labels, auxiliary scores and optional READER."""
+    try:
+        if evidence.get("ranking") != UNIFORM_RANKING:
+            return None
+        bias = primary_offset(catalog)
+        if not bias or not all(type(v) in (float, int) for v in evidence["values"]):
+            return None
+        values = [v - b for v, b in zip(evidence["values"], bias, strict=True)]
+        return _shares(catalog, evidence | {"values": values})
+    except (AttributeError, ArithmeticError, KeyError, TypeError, ValueError):
+        return None
+
+
+def catalog_mix(catalog, evidence):
+    """Validate and combine each active channel once, before normalization."""
     if not isinstance(evidence, dict) or not isinstance(catalog, dict):
+        return None
+    if "ranking" in evidence and evidence["ranking"] != UNIFORM_RANKING:
         return None
     key = catalog.get("id")
     if (
@@ -91,6 +126,7 @@ def _shares(catalog, evidence):
     try:
         if not all(type(x) in (int, float) and math.isfinite(x) for x in values):
             return None
+        auxiliary = reader = 0.0
         if "auxiliary" in catalog:
             from .reply_terms import auxiliary_weight
 
@@ -102,10 +138,30 @@ def _shares(catalog, evidence):
                 and len(second) == len(values)
                 and all(type(x) in (int, float) and math.isfinite(x) for x in second)
             ):
+                auxiliary = weight
                 values = [
                     (1 - weight) * a + weight * b
                     for a, b in zip(values, second, strict=True)
                 ]
+        if "reader" in evidence and evidence.get("ranking") == UNIFORM_RANKING:
+            from .reader_runtime import READER_WEIGHT, blend
+
+            mixed = blend(values, evidence["reader"])
+            if mixed is not values:
+                reader = READER_WEIGHT
+                values = mixed
+        return values, auxiliary, reader
+    except OverflowError:
+        return None
+
+
+def _shares(catalog, evidence):
+    mixed = catalog_mix(catalog, evidence)
+    if mixed is None:
+        return None
+    values = mixed[0]
+    labels = catalog["labels"]
+    try:
         peak = max(values)
         weights = [math.exp(x - peak) for x in values]
     except OverflowError:
@@ -115,12 +171,15 @@ def _shares(catalog, evidence):
 
 
 def catalog_ranking(artifact, features, reference):
-    """Combine existing text scores without giving a subset extra total weight."""
+    """All new replies use one distribution across the full catalog."""
     ensemble = artifact.get("ensemble") or {}
     catalog = ensemble.get("catalog")
     shares = _shares(catalog, features.get("catalog_evidence"))
     if not shares or len(shares) < 2:
         return None
+    if features["catalog_evidence"].get("ranking") == UNIFORM_RANKING:
+        return shares
+    # Only unversioned, archived records used the old subset adjustments.
     if "auxiliary" not in catalog:
         blend = catalog.get("specialist_weight", 0.5)
         if type(blend) not in (int, float) or not 0 <= blend <= 1:

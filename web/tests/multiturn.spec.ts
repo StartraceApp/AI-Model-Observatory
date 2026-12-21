@@ -63,7 +63,7 @@ test("experimental evidence stays separate from the final selection and chat pre
     const panel = page.locator(".report-check");
     await expect(title).toContainText("38%");
     await expect(panel).toBeHidden();
-    await page.getByRole("button", { name: "终稿排名", exact: true }).click();
+    await page.getByRole("button", { name: "完整分析", exact: true }).click();
     await expect(title).toContainText("65%");
     await expect(panel).toHaveAccessibleName("实验对照");
     await expect(panel).toContainText(comparison.leader);

@@ -7,6 +7,7 @@ import re
 from collections import Counter
 
 from .ml.features import WORDS, sanitize
+from .model_inventory import UNIFORM_RANKING
 
 _TRIO = {"gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.2-astra"}
 
@@ -136,6 +137,16 @@ def catalog_logits(catalog, counts, features):
     shape = catalog.get("shape")
     if not words or shape is None:
         return words
+    structure = catalog_structure(catalog, features)
+    return [
+        word + bias + effect
+        for word, bias, effect in zip(words, shape["bias"], structure, strict=True)
+    ]
+
+
+def catalog_structure(catalog, features):
+    """The same centered structure terms in live scoring and score explanations."""
+    shape = catalog["shape"]
     if shape["version"] != 1 or shape["labels"] != catalog["labels"]:
         raise ValueError("incompatible catalog structure")
     if not all(math.isfinite(v) for v in shape["center"]) or not all(
@@ -156,10 +167,8 @@ def catalog_logits(catalog, counts, features):
         )
     ]
     return [
-        word + bias + math.fsum(v * w for v, w in zip(normalized, weights, strict=True))
-        for word, bias, weights in zip(
-            words, shape["bias"], shape["weights"], strict=True
-        )
+        math.fsum(v * w for v, w in zip(normalized, weights, strict=True))
+        for weights in shape["weights"]
     ]
 
 
@@ -221,16 +230,14 @@ def attach_term_scores(features, text, artifact):
                 and len(extra) == len(catalog["labels"])
                 and all(math.isfinite(v) for v in extra)
             ):
-                features["catalog_evidence"] = {"id": catalog["id"], "values": extra}
+                features["catalog_evidence"] = {
+                    "id": catalog["id"],
+                    "values": extra,
+                    "ranking": UNIFORM_RANKING,
+                }
                 auxiliary = auxiliary_logits(catalog, counts, features)
                 if auxiliary is not None:
                     features["catalog_evidence"]["auxiliary"] = auxiliary
-                if pair := catalog.get("pair"):
-                    from .reply_pair import catalog_margin
-
-                    margin = catalog_margin(pair, features, counts)
-                    if margin is not None:
-                        features["catalog_evidence"]["pair"] = margin
         except (
             TypeError,
             KeyError,
@@ -240,6 +247,7 @@ def attach_term_scores(features, text, artifact):
             ValueError,
         ):
             pass
+    # Independent historical warning detector, never a full-catalog input.
     values = term_logits(terms, counts)
     if values and all(math.isfinite(x) for x in values):
         features["style_evidence"] = {"id": terms["id"], "values": values}

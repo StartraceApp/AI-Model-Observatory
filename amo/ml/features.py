@@ -26,19 +26,23 @@ STRUCTURE = (
     "code_blocks",
     "code_indent",
 )
-CJK = r"[\u3400-\u9fff]"
-WORDS = re.compile(CJK + r"|[^\W\d_]+|\d+|[^\w\s]|_", re.UNICODE)
+_HAN_RANGE = r"\u3400-\u9fff"
+CJK = f"[{_HAN_RANGE}]"
+_HAN_TEXT = re.compile(CJK + "+")
+# A Latin word must end before the following Han character, even without spaces.
+WORDS = re.compile(CJK + rf"|[^\W\d_{_HAN_RANGE}]+|\d+|[^\w\s]|_", re.UNICODE)
 PRIVATE = re.compile(
     r"(?i)https?://\S+|[\w.+-]+@[\w.-]+\.\w+|(?:bearer\s+|sk-|gh[pousr]_|AIza|eyJ)[\w.=+/\-]{6,}"
-    r"|(?:password|token|api[_ -]?key|secret|授权码|密钥)\s*[:=]\s*\S+|[\w+/=-]{32,}"
+    r"|(?:password|token|api[_ -]?key|secret|授权码|密钥|密码|口令)\s*[:：=]\s*\S+"
+    r"|(?P<opaque>[\w+/=-]{32,})"
 )
 IDENTITY = re.compile(
     r"(?i)\b(?:i (?:am|was|run on)|i['’]m|as (?:an? )?|my (?:model|name) is |"
     r"(?:model|assistant|provider|engine)(?:_slug| name| id| version)?\s*[:=])"
     r"[^.!?\n]{0,160}(?:language model|AI assistant|model|chatbot|developed by|trained by)\b"
     r"|(?:我是|我叫|我的模型|我由|作为(?:一个|一款)?(?:AI|人工智能|语言模型)|模型(?:名称|版本)?[：:])[^\n。！？]{0,180}"
-    r"|\b(?:gpt|chatgpt|openai|codex|claude|anthropic|gemini|deepseek|(?:meta[- ])?llama|mistral|mixtral|qwen|"
-    r"gemma|vicuna|alpaca|copilot|o[134])(?:[-_. ]?\d[\w.-]*)?(?:[-_][\w.-]+)*\b"
+    r"|(?a:(?<!\w)(?:gpt|chatgpt|openai|codex|claude|anthropic|gemini|deepseek|(?:meta[- ])?llama|mistral|mixtral|qwen|"
+    r"gemma|vicuna|alpaca|copilot|o[134])(?:[-_. ]?\d[\w.-]*)?(?:[-_][\w.-]+)*\b)"
     r"|\b(?:i am|i['’]m|my name is|my model is|as an AI|powered by|developed by|trained by)\b[^.!?\n]{0,160}"
     r"|\b(?:[\w-]*model(?:_slug| name| id| version)?|provider|assistant|engine)\s*[:=]\s*\S+"
 )
@@ -97,8 +101,16 @@ FUNCTIONS = (
 )
 
 
+def _redact(match: re.Match) -> str:
+    # Python's \w includes Han prose. Only the generic long-ID rule can
+    # exempt all-Han text. Explicit credentials and mixed IDs stay redacted.
+    if match.lastgroup == "opaque" and _HAN_TEXT.fullmatch(match[0]):
+        return match[0]
+    return " "
+
+
 def sanitize(value: str) -> str:
-    value = PRIVATE.sub(" ", value)
+    value = PRIVATE.sub(_redact, value)
     aliases = [
         a.strip() for a in os.getenv("AMO_MODEL_ALIASES", "").split(",") if a.strip()
     ]

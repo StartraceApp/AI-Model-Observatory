@@ -9,11 +9,12 @@ ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "third_party" / "dubias"
 if not DATA.exists():
     DATA = ROOT / "models" / "dubias"
-MANIFEST_SHA256 = "80ab40e915244e789e208db8c446248c3e7bda787c2237842bc71cf20f379a18"
+MANIFEST_SHA256 = "a98bbf94db6287dc48fcce1e61f1e843bde431ca6eefcb7cc4610fd78aa51da6"
 
 
 def _read(path, expected):
-    if path.is_symlink() or not path.is_file() or path.stat().st_size > 8_000_000:
+    limit = 12_459_328 if path.name == "shared_detector.bin" else 8_000_000
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > limit:
         raise ValueError("Dubias 组件不可用")
     data = path.read_bytes()
     if path.suffix != ".bin":
@@ -50,6 +51,7 @@ def _bank():
         counts = [m["response_count"] for m in models]
         if (
             detector["schema"] != "shared-detector-v2"
+            or detector.get("rerank_version") != 2
             or detector["bank_built_at"] != metadata["built_at"]
             or names != detector["model_ids"]
             or len(set(names)) != len(names)
@@ -57,7 +59,7 @@ def _bank():
         ):
             raise ValueError("Inconsistent bank")
         scorer = Scorer(metadata, detector)
-        if scorer.calibration is None:
+        if scorer.calibration is None or scorer.ranker.shortlist is None:
             raise ValueError("Uncalibrated ranker")
         tokens = TokenizerBank(json.loads(contents[folder + "tokenizer_bank.json"]))
         details = {
@@ -137,6 +139,7 @@ def analyze(questions, answers):
     ]
     return {
         "status": status,
+        "revision": _bank()[2]["revision"],
         "ranking": ranking,
         "valid": result["used_outputs"],
         "counts": [d["parsed_numbers"] for d in result["diagnostics"]],

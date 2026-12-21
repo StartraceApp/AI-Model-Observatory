@@ -43,6 +43,222 @@
   text-wrap: balance;
 }
 
+.inventory-audit {
+  padding: 0 0 10px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.inventory-audit .audit-heading,
+.inventory-audit .audit-key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 20px;
+}
+
+.inventory-audit .audit-heading h3 {
+  font-size: 15px;
+  margin: 0;
+}
+
+.inventory-audit .audit-heading small {
+  margin-inline-start: auto;
+}
+
+.model-inventory .inventory-audit p {
+  max-width: none;
+  margin-block: 6px;
+}
+
+.inventory-audit .audit-ranks {
+  margin: 14px 0 10px;
+  max-width: 56rem;
+}
+
+.audit-ranks > div {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr) 3.25rem 4.5rem;
+  align-items: center;
+  gap: 12px;
+  min-height: 32px;
+}
+
+.audit-ranks > div :is(span:last-of-type, strong) {
+  text-align: end;
+}
+
+.audit-ranks strong {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.inventory-audit .audit-ranks progress {
+  width: 100%;
+  min-width: 0;
+  height: 7px;
+}
+
+.audit-ranks > div + div progress::-webkit-progress-value {
+  background: var(--neutral-bar);
+}
+
+.inventory-audit .audit-key {
+  color: var(--muted);
+}
+
+.inventory-audit .audit-key b,
+.inventory-audit .audit-waiting {
+  color: var(--ink);
+  font-weight: 550;
+}
+
+.model-inventory .inventory-audit .audit-limit {
+  color: var(--warn);
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid currentColor;
+  margin-block-start: 12px;
+}
+
+.inventory-audit details {
+  padding: 0;
+  border: none;
+  margin: 6px 0 0;
+}
+
+.inventory-audit summary {
+  padding-block: 5px;
+}
+
+:is(.audit-offset, .audit-balanced) {
+  margin-block: 16px;
+}
+
+:is(.audit-offset, .audit-balanced) h4 {
+  margin: 0;
+  font-weight: 600;
+}
+
+:is(.audit-offset, .audit-balanced) strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.inventory-audit ul {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 10px;
+  max-height: 16rem;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+
+.inventory-audit li,
+.inventory-audit .audit-trial,
+.inventory-audit .audit-lengths {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) repeat(3, minmax(0, 1fr));
+  align-items: baseline;
+  gap: 4px 12px;
+  border-bottom: 1px solid var(--line);
+  padding-block: 8px;
+}
+
+.inventory-audit li span,
+.inventory-audit .audit-trial span,
+.inventory-audit .audit-lengths span {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.audit-trial small {
+  display: block;
+  font-weight: 400;
+  font-size: 13px;
+}
+
+.audit-trial .audit-pending {
+  grid-column: 2 / -1;
+}
+
+.audit-trial span,
+.audit-lengths span {
+  white-space: nowrap;
+}
+
+.audit-trial b,
+.audit-lengths b {
+  color: var(--ink);
+  margin-inline-start: 4px;
+  font-weight: 600;
+}
+
+.audit-balanced .audit-trial .audit-comparison {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+}
+
+.audit-comparison b {
+  margin-inline-start: 0;
+}
+
+.audit-comparison em {
+  display: block;
+  color: var(--negative);
+  font-style: normal;
+}
+
+@container (max-width: 800px) {
+  .inventory-audit .audit-trial,
+  .inventory-audit .audit-lengths {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 20px;
+  }
+  .audit-trial strong,
+  .audit-lengths strong {
+    flex-basis: 100%;
+  }
+}
+
+@container (max-width: 520px) {
+  .inventory-audit .audit-trial span,
+  .inventory-audit .audit-lengths span {
+    display: flex;
+    justify-content: space-between;
+    flex-basis: 100%;
+  }
+}
+
+@container (max-width: 680px) {
+  .inventory-audit .audit-heading small {
+    margin-inline-start: 0;
+  }
+  .inventory-audit li {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .inventory-audit li strong {
+    flex-basis: 100%;
+  }
+}
+
+@container (max-width: 400px) {
+  .audit-ranks > div {
+    grid-template-columns: 1fr auto auto;
+    gap: 4px 12px;
+    margin-block: 10px;
+  }
+  .audit-ranks progress {
+    grid-row: 2;
+    grid-column: 1/-1;
+  }
+}
+
 .inventory-tools {
   display: flex;
   align-items: center;

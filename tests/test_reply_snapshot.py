@@ -2,7 +2,7 @@ import json
 from datetime import UTC, datetime, timedelta
 
 from amo.reply_display import model_summary
-from amo.reply_snapshot import format_snapshot, read_turn
+from amo.reply_snapshot import _desktop_preview_turn, format_snapshot, read_turn
 
 START = datetime(2026, 1, 2, tzinfo=UTC)
 TURN = "15ea09d5-619d-4813-a0af-765d739b7437"
@@ -123,6 +123,66 @@ def test_missing_start_superseded_turn_and_aborted_turn():
         "configured_model": None,
         "reported_model": None,
     }
+
+
+def test_desktop_preview_only_follows_consecutive_live_resumes():
+    thread = "4f0d53a5-b370-45a0-be86-f1a627b22cb4"
+    third = "794552d7-6151-47f1-9fd1-aaa1f7d53f31"
+
+    def selected(data, since=START):
+        return _desktop_preview_turn(
+            data, thread, TURN, since, START + timedelta(seconds=8)
+        )
+
+    def resume(owner=OTHER, **changes):
+        attribution = {
+            "turn_id": owner,
+            "root_turn_id": owner,
+            "turn_trigger": "resume_interrupted_task",
+            "parent_turn_id": None,
+            "initiating_agent_path": None,
+        }
+        return event(
+            "task_started",
+            owner,
+            root_turn_id=owner,
+            turn_attribution=attribution | changes,
+        )
+
+    start = event("task_started") + event("user_message")
+    interrupted = start + event("turn_aborted", reason="interrupted")
+    live = interrupted + resume() + entry("turn_context", turn_id=OTHER)
+    assert selected(live) == OTHER
+    assert selected(live + entry("response_item", type="user_message")) == OTHER
+    assert (
+        selected(
+            live + event("turn_aborted", OTHER, reason="interrupted") + resume(third)
+        )
+        == third
+    )
+    assert selected(live, START + timedelta(seconds=1)) == TURN
+    for unrelated in (
+        start + resume(),
+        start + event("turn_aborted", reason="replaced") + resume(),
+        start + event("turn_failed") + resume(),
+        start + event("task_complete") + resume(),
+        interrupted + event("task_started", OTHER),
+        interrupted + resume(turn_trigger="composer"),
+        interrupted + resume(turn_id=third),
+        interrupted + resume(parent_turn_id=TURN),
+        interrupted + resume(root_turn_id=TURN),
+        interrupted + resume(initiating_agent_path="/root/other"),
+        interrupted + event("user_message") + resume(),
+        interrupted + entry("session_meta", id=third) + resume(),
+        interrupted + resume() + entry("turn_context", turn_id=OTHER, thread_id=third),
+        interrupted + entry("response_item", type="task_started", turn_id=OTHER),
+        live + event("user_message", OTHER),
+        live + event("task_complete", OTHER),
+        live + event("task_started", third),
+        live + event("task_started", third)[:-1],
+        live + event("turn_aborted", OTHER, reason="interrupted"),
+    ):
+        assert selected(unrelated) == TURN
 
 
 def test_visible_metrics_are_one_link_and_server_evidence_stays_first():

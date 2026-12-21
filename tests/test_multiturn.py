@@ -55,6 +55,10 @@ def test_no_transfer_across_catalogs_or_untrusted_score_types():
     }
     r = m.signal(artifact, e)
     assert r["top"] == "m0" and r["plausible"] == 1 and r["agreement"]
+    uniform = {**e, "ranking": "uniform-v1"}
+    del uniform["pair"]
+    assert m.signal(artifact, uniform) == r
+    assert m.signal(artifact, uniform | {"ranking": "unknown"}) is None
     assert sum(r["scores"].values()) == pytest.approx(1.0)
     assert (
         m.signal(artifact, e | {"reported_model": "m3", "requested_model": "m4"}) == r
@@ -113,6 +117,20 @@ def test_only_consecutive_completed_turns_before_anchor():
     assert len(list(m._history(db, "1", since))) == 2
     db.execute("update replies set review='quarantined' where id='1'")
     assert len(list(m._history(db, "2", since))) == 1
+    db.close()
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["$.features.catalog_evidence.ranking", "$.text_check.text_revision"],
+)
+def test_no_history_across_change_to_uniform_scoring_or_text_processing(field):
+    db = history()
+    db.execute(
+        "update replies set record=json_set(record,?,'new-version') where id='2'",
+        (field,),
+    )
+    assert len(list(m._history(db, "2", datetime(2026, 12, 17, tzinfo=UTC)))) == 1
     db.close()
 
 

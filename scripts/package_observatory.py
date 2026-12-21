@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT.parent / "AMO-Research" / "release-windows"
 MAX_BYTES = 100_000_000
 DUBIAS_INDEX = "third_party/dubias/manifest.json"
-DUBIAS_DIGEST = "80ab40e915244e789e208db8c446248c3e7bda787c2237842bc71cf20f379a18"
+DUBIAS_DIGEST = "a98bbf94db6287dc48fcce1e61f1e843bde431ca6eefcb7cc4610fd78aa51da6"
 LIBRARY = "models/controlled/aux34-dec18.json.gz"
 COMPRESSED = "3f1e380f200eab6772da48e6380af3a64ceafe01a8002ff1202f0b8036e86c5a"
 PLAIN = "96fc334229df78d34f92479f5cb22c3d8d4a6ec2aee54ddd7583edd6de0ef633"
@@ -40,14 +40,17 @@ FILES = {
         Import-ChatGPT.cmd Install-AMO.cmd Pair.cmd Start.cmd Status.cmd
         Stop.cmd Watch-Codex.cmd""",
     "amo": """__init__.py __main__.py api.py background.py capability.py catalog.py
+        catalog_explanation.py catalog_traits.json balanced_trial.py balanced22.npz
         cli.py codex.py codex_context.py codex_history.py codex_hook.py codex_study.py
-        github_update.py update_package.py gray_lab.py receipt_setup.py receipt_launcher.cs model_inventory.py daily_accuracy.py
+        github_update.py update_package.py gray_lab.py gray_weekly.py gray_sources.py receipt_setup.py receipt_launcher.cs model_inventory.py daily_accuracy.py
         fingerprint_trend.py reply_pair.py trajectory_evidence.py multiturn.py paired19.json traceone.py review_panel.py
         dubias.py dubias_tokenizer.py probes.py probe_queue.py probe_transport.py
-        health_station.py station_session.py station_tasks.py
+        health_station.py station_session.py station_tasks.py station_verdict.py live_audit.py codex_calibration.py
+        same_name.py same_history.py web_probe.py web_chat.py
         codex_test.py engine.py field_audit.py imports.py monitor_alerts.py
         monitor_capture.py monitor_catalog.py monitor_notify.py monitor_policy.py
-        monitor_signals.py observed.py receipt_bridge.py receipt_cache.py
+        monitor_signals.py observed.py reader.py reader_proxy.py reader_runtime.py inference.py
+        receipt_bridge.py receipt_cache.py recovery.py
         reference_setup.py reply_compare.py reply_display.py reply_ensemble.py
         reply_evidence.py reply_explanation.py reply_forest.py reply_link.py
         reply_prediction.py reply_similarity.py reply_snapshot.py reply_style.py
@@ -67,15 +70,15 @@ FILES = {
     "docs": """acceptance.md background-monitor.md codex-history.md codex-hook.md
         codex-rollouts.md codex-study.md codex-tests.md diagnostics.md drift.md
         fingerprint-library.md handoff.md live-check.md ml.md observed-codex.md gray-lab.md updates.md
-        dubias.md probes.md trajectory-evidence.md multiturn.md
+        dubias.md probes.md trajectory-evidence.md multiturn.md reader.md
         open-set-next.md privacy.md reply-reporting.md research.md rollout-behavior.md
         rollout-fields.md routing.md windows-monitor.md wsl.md""",
     "web": "index.html package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json",
     "web/src": """codex-monitor.css codex-monitor.tsx codex-rollouts.tsx model-inventory.tsx model-inventory.css
         codex-study.css codex-study.tsx evaluation.tsx i18n.tsx identity-check.css
         gray-lab.tsx gray-lab.css lab-copy.ts release-settings.tsx
-        dubias-lab.tsx dubias-copy.ts dubias-lab.css station.tsx station.css
-        identity-check.tsx main.tsx match-report.css match-report.tsx monitor-copy.ts
+        dubias-lab.tsx dubias-copy.ts dubias-lab.css web-probe.tsx station.tsx station.css
+        identity-check.tsx inference.tsx inference.css main.tsx match-report.css match-report.tsx monitor-copy.ts
         monitor-home.css monitor-home.tsx orbit.tsx plots.tsx reply-match.tsx
         reply-record.ts report-copy.ts style.css theme.css theme.tsx workbench.css""",
     "web/public": "amo-orbit.svg",
@@ -136,6 +139,13 @@ def read(name, budget, pinned=None):
         with gzip.GzipFile(fileobj=io.BytesIO(data)) as stream:
             if sha(stream.read(MAX_BYTES + 1)) != PLAIN:
                 raise ValueError("Unverified reference library contents")
+        return data
+    if name == "amo/balanced22.npz":
+        if (
+            sha(data)
+            != "c91ac9e89bb2eb94a70eb9096ef7fc912f23b69b953ce36086aaa8a4d7fcb3c4"
+        ):
+            raise ValueError("Unreviewed balanced classifier")
         return data
     text = data.decode("utf-8")
     if name.endswith(".cmd"):

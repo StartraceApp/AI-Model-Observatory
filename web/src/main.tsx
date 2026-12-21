@@ -11,6 +11,7 @@ import { CodexMonitor, type MonitorReport } from "./codex-monitor";
 import { DashboardBar, MonitorHome } from "./monitor-home";
 import { GrayLab, labMode } from "./gray-lab";
 import { ReleaseSettings, ReceiptHelp } from "./release-settings";
+import { InferenceSettings, InferenceReview } from "./inference";
 import { Glyph, modelView, monitorHash, recordSummary, type ModelSummary } from "./reply-match";
 import { IdentityCheck } from "./identity-check";
 import { MatchReport } from "./match-report";
@@ -45,6 +46,7 @@ export type Row = Dict & {
   inference: Dict;
   catalog_shares?: Record<string, number> | null;
   caption_models?: ModelSummary["models"];
+  caption_weak?: boolean;
 };
 type State = {
   records: Row[];
@@ -406,7 +408,7 @@ type ReferenceMatch = {
   training_count?: number;
 };
 
-function ReplyReference({ match, onlyModel, separate }: { match: ReferenceMatch | null; onlyModel?: string; separate?: boolean }) {
+function ReplyReference({ match, onlyModel }: { match: ReferenceMatch | null; onlyModel?: string }) {
   const { t, locale } = useI18n();
   if (!match) return <>
     <h3>{t("回复结构对照")}</h3>
@@ -419,9 +421,7 @@ function ReplyReference({ match, onlyModel, separate }: { match: ReferenceMatch 
   }[match.pool];
   // Decision scores and the margin describe the winning prediction only.
   const showDecision = !onlyModel || match.labels[0] === onlyModel;
-  const title = separate && match.candidate_shares
-    ? t("{count} 款模型的独立结构对照", { count: Object.keys(match.candidate_shares).length })
-    : onlyModel ? t("本条匹配依据") : match.method ? t("回复风格排名") : t("回复结构对照");
+  const title = onlyModel ? t("本条匹配依据") : match.method ? t("回复风格排名") : t("回复结构对照");
   const sampleLabel = match.method === "style_ensemble" ? t("同语种结构样本") : t("参与比较的回复数");
   const points = (value: number) => value.toLocaleString(locale, { maximumSignificantDigits: 3 });
   const rankLabel = {
@@ -625,7 +625,9 @@ function Details({
   finalScores?: boolean;
 }) {
   const { t, label, date } = useI18n();
-  const summary = standalone ? modelView(r, candidate, finalScores) : null;
+  const [drawerFinal, setDrawerFinal] = useState(false);
+  const summary = standalone || (r.client === "codex" && r.catalog_shares)
+    ? modelView(r, candidate, standalone ? finalScores : drawerFinal) : null;
   const origin = <p>{date(r.observed_at)} · {label(r.client)} · {label(r.source)}</p>;
   return (
     <div className={standalone ? "reply-page" : "shade"} onClick={standalone ? undefined : close}>
@@ -646,7 +648,12 @@ function Details({
         </>}
         {feedback}
         {!standalone && origin}
-        {summary ? <MatchReport row={r} view={summary} /> : r.client === "codex" ?
+        {summary ? <>
+          <MatchReport row={r} view={summary} onSelectFinal={standalone ? undefined : setDrawerFinal} />
+          {!summary.sent && (r.review_mode || r.reader_scored) && <InferenceReview
+            key={[r.id, r.review_mode, r.reader_scored].join("-")} api={api}
+            rid={r.id} mode={r.review_mode} reader={r.reader_scored} />}
+        </> : r.client === "codex" ?
           <IdentityCheck row={r} summary={recordSummary(r)} compact /> : <Stats
           items={[
             [t("用户选择"), r.metadata.selected_model || t("未记录")],
@@ -664,12 +671,11 @@ function Details({
         {!summary?.sent && <ModelInventory key={r.id} load={loadInventory} reply={r} />}
         <ReplyBreakdown standalone={standalone}>
         {standalone && origin}
-        {!summary?.sent && summary?.source === "inferred" && summary.display?.name && r.reference_match &&
-          (!summary.catalog || Object.hasOwn(r.reference_match.candidate_shares ?? {}, summary.display.name)) &&
-          <ReplyReference match={r.reference_match} onlyModel={summary.display.name} separate={summary.catalog} />}
+        {!summary?.sent && !r.catalog_shares && summary?.source === "inferred" && summary.display?.name && r.reference_match &&
+          <ReplyReference match={r.reference_match} onlyModel={summary.display.name} />}
         {!standalone && <>
-          {r.reference_match !== undefined && <ReplyReference match={r.reference_match} separate={!!r.catalog_shares} />}
-          <Probabilities r={r} />
+          {!r.catalog_shares && r.reference_match !== undefined && <ReplyReference match={r.reference_match} />}
+          {!r.catalog_shares && <Probabilities r={r} />}
           <Routing value={r.drift?.routing} />
         </>}
         {r.thread_evidence?.length > 0 && (
@@ -1009,8 +1015,8 @@ function App({ hash, query }: { hash: string; query: URLSearchParams }) {
     monitor_enabled: t("启用 Codex 后台监控"),
     rollouts_enabled: t("检测 Codex 灰测线索"),
     features_enabled: t("提取行为特征"),
-    inference_enabled: t("运行本地分类器"),
-    drift_enabled: t("检测分布漂移"),
+    inference_enabled: t("在本机分析回复指纹"),
+    drift_enabled: t("监测回复特征变化"),
     active_enabled: t("启用主动诊断"),
     store_vectors: t("保存语义向量"),
     save_raw: t("保存过滤后的问答原文"),
@@ -1071,7 +1077,7 @@ function App({ hash, query }: { hash: string; query: URLSearchParams }) {
     return () => window.removeEventListener("keydown", key);
   }, []);
   const open = (id: string) =>
-    api("records/" + id)
+    api("records/" + id + "?explain=")
       .then(setDetail)
       .catch((e) => setNotice(errorMessage(e)));
   async function action(path: string, method: string, body?: unknown) {
@@ -1473,6 +1479,7 @@ function App({ hash, query }: { hash: string; query: URLSearchParams }) {
               <ReceiptHelp />
             </section>
             <div className="settings-side">
+            <InferenceSettings api={api} enabled={data.settings.inference_enabled !== false} />
             <ThemeRules />
             <ReleaseSettings api={api} />
             <section>
@@ -1534,6 +1541,7 @@ function App({ hash, query }: { hash: string; query: URLSearchParams }) {
       </main>
       {detail && (
         <Details
+          key={detail.id}
           r={detail}
           feedback={feedback}
           close={() => setDetail(undefined)}

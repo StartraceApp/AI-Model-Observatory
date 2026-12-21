@@ -28,9 +28,53 @@ type Model = {
   state: keyof typeof states;
 };
 
+type AuditCounts = {
+  n: number;
+  hits: number;
+  alt_hits: number;
+  weak: number;
+};
+
+type TrialCounts = {
+  n: number;
+  hits: number;
+  base_hits: number;
+  gained: number;
+  lost: number;
+};
+
+type BalancedTrial = TrialCounts & {
+  model: string;
+  short_n: number;
+  short_base_hits: number;
+  short_hits: number;
+};
+
+type DailyAudit = AuditCounts & {
+  version: string;
+  total: number;
+  missing: number;
+  excluded: number;
+  unscored: number;
+  top3: number;
+  weak_hits: number;
+  pooled: number;
+  models: number;
+  threads: number;
+  preview_n: number;
+  preview_hits: number;
+  rows: (AuditCounts & { model: string })[];
+  lengths?: { band: "short" | "medium" | "long"; n: number; hits: number }[];
+  calibration?: TrialCounts;
+  short_context?: TrialCounts & { used: number };
+  zh_offset?: (TrialCounts & { model: string })[];
+  balanced?: BalancedTrial[];
+};
+
 type Inventory = {
   models: Model[];
-  daily?: { n: number; hits: number; pair_n: number; pair_hits: number };
+  daily?: { n: number; hits: number };
+  audit?: DailyAudit;
 };
 
 type Props = {
@@ -54,11 +98,295 @@ export function ModelInventory({ load, reply }: Props) {
   return (
     <div className="model-inventory">
       <details onToggle={(event) => setExpanded(event.currentTarget.open)}>
-        <summary>
-          {t("全型号对照")}
-        </summary>
+        <summary>{t("全型号对照")}</summary>
         {expanded && <InventoryTable load={load} reply={reply} />}
       </details>
+    </div>
+  );
+}
+
+function trialChanges(en: boolean, gained: number, lost: number) {
+  return en
+    ? `${gained} corrected · ${lost} new ${lost === 1 ? "error" : "errors"}`
+    : `改对 ${gained} 条 · 改错 ${lost} 条`;
+}
+
+function BalancedChecks({ rows }: { rows: BalancedTrial[] }) {
+  const { locale } = useI18n();
+  const en = locale === "en";
+  const compare = (label: string, n: number, before: number, after: number) => (
+    <span className="audit-comparison">
+      {label}{" "}
+      {n > 0 ? (
+        <b>
+          {before}/{n} → {after}/{n}
+          {after < before && (
+            <em>{en ? `${before - after} fewer` : `少认对 ${before - after} 条`}</em>
+          )}
+        </b>
+      ) : (
+        <small>{en ? "No samples" : "暂无样本"}</small>
+      )}
+    </span>
+  );
+  return (
+    <div className="audit-balanced">
+      <h4>{en ? "Trial · Training balanced by language and length" : "按语种和长度平衡训练 · 实验"}</h4>
+      <p>
+        {en
+          ? "Top matches by final receipt, current → trial. Short Chinese replies are identified locally and included in all replies. The trial leaves the displayed ranking unchanged."
+          : "按终稿回执分组，对比首位命中数（正式版 → 实验版）。全部回复包含本机识别的中文短答。实验不影响即时结果。"}
+      </p>
+      {rows.map((r) => (
+        <div className="audit-trial" key={r.model}>
+          <strong>{r.model}</strong>
+          {compare(en ? "All replies" : "全部回复", r.n, r.base_hits, r.hits)}
+          {compare(en ? "Short Chinese replies" : "中文短答", r.short_n, r.short_base_hits, r.short_hits)}
+          <span>{trialChanges(en, r.gained, r.lost)}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function AuditTrial({ trial }: { trial: TrialCounts & { used?: number } }) {
+  const { locale } = useI18n();
+  const en = locale === "en";
+  const { n, hits, base_hits, gained, lost, used } = trial;
+  const short = used !== undefined;
+  const replies = n === 1 ? "reply" : "replies";
+  const copy = short
+    ? {
+        title: en ? "Short reply trial" : "短回复实验",
+        detail: en
+          ? `Context used for ${used}/${n} new short ${replies}`
+          : `同批 ${n} 条新短回复中，${used} 条用了前文`,
+        label: en ? "With context" : "结合前文",
+        pending: en
+          ? "Waiting for new short replies."
+          : "等待新短回复参与对照。",
+      }
+    : {
+        title: en ? "Codex calibration trial" : "Codex 校正实验",
+        detail: en
+          ? `Top matches on the same ${n} ${replies}`
+          : `同批 ${n} 条回复的首位命中`,
+        label: en ? "Calibrated" : "校正后",
+        pending: en ? "Waiting for new replies." : "等待新回复参与对照。",
+      };
+  return (
+    <div
+      className={
+        short
+          ? "audit-trial audit-short-context"
+          : "audit-trial audit-calibration"
+      }
+    >
+      <strong>
+        {copy.title}
+        {n > 0 && <small>{copy.detail}</small>}
+      </strong>
+      {n > 0 ? (
+        <>
+          <span>
+            {en ? "Current" : "正式版"}{" "}
+            <b>
+              {base_hits}/{n}
+            </b>
+          </span>
+          <span>
+            {copy.label}{" "}
+            <b>
+              {hits}/{n}
+            </b>
+          </span>
+          <span>{trialChanges(en, gained, lost)}</span>
+        </>
+      ) : (
+        <span className="audit-pending">{copy.pending}</span>
+      )}
+    </div>
+  );
+}
+
+function AuditSummary({ audit }: { audit: DailyAudit }) {
+  const { locale } = useI18n();
+  const en = locale === "en";
+  const { n, total, models, threads, weak, weak_hits, preview_n, calibration } =
+    audit;
+  const ranks = [
+    [en ? "Current top 1" : "正式版首位命中", audit.hits],
+    [en ? "3-turn top 1" : "三轮首位命中", audit.alt_hits],
+  ] as const;
+  const heading = en ? "Daily reply checks" : "日常回复核对";
+  const rate = (hits: number, count: number) =>
+    (hits / count).toLocaleString(locale, {
+      style: "percent",
+      maximumFractionDigits: 1,
+    });
+  const bands = {
+    short: [en ? "Short" : "短回复", "<256"],
+    medium: [en ? "Medium" : "中等长度", "256–511"],
+    long: [en ? "Long" : "长回复", "≥512"],
+  };
+  return (
+    <div className="inventory-audit" role="region" aria-label={heading}>
+      <div className="audit-heading">
+        <h3>{heading}</h3>
+        {total > 0 && (
+          <small>
+            {en
+              ? `${n} of ${total} checked · Chats ${threads} · Models ${models}`
+              : `可核对 ${n}/${total} 条 · ${threads} 个会话 · ${models} 款模型`}
+          </small>
+        )}
+      </div>
+      <p>
+        {en
+          ? "Both versions rank the latest 60 replies since the update, then check their top matches against the reported models."
+          : "两版分别给升级后最近 60 条回复排名，再和服务端回报的型号核对。"}
+      </p>
+      {n > 0 ? (
+        <>
+          <div className="audit-ranks">
+            {ranks.map(([label, hits]) => (
+              <div key={label}>
+                <span>{label}</span>
+                <progress aria-hidden="true" value={hits} max={n} />
+                <span>
+                  {hits}/{n}
+                </span>
+                <strong>{rate(hits, n)}</strong>
+              </div>
+            ))}
+          </div>
+          <p>
+            {en
+              ? `The 3-turn trial used earlier turns from the same chat for ${audit.pooled}/${n} replies. It keeps the current ranking for the rest.`
+              : `三轮实验有 ${audit.pooled}/${n} 条结合了同一会话中的前几轮回复，其余沿用正式版排名。`}
+          </p>
+          <div className="audit-key">
+            <span>
+              {en ? "Current top 3" : "正式版前三命中"}{" "}
+              <b>
+                {audit.top3}/{n}
+              </b>
+            </span>
+            <span>
+              {en ? "Uncertain" : "难以区分"}{" "}
+              <b>
+                {weak}/{n}
+              </b>
+              {weak > 0 &&
+                (en
+                  ? ` · ${weak_hits} correct on the current version. All uncertain replies count in both rates.`
+                  : `，其中正式版命中 ${weak_hits} 条。这些回复也计入两版的命中率。`)}
+            </span>
+          </div>
+          {models === 1 && (
+            <p className="audit-limit">
+              {en
+                ? "Only one model reported. These checks cannot establish accuracy across models."
+                : "服务端只回报过一种型号，暂时无法判断能否区分不同模型。"}
+            </p>
+          )}
+        </>
+      ) : (
+        <p className="audit-waiting">
+          {en
+            ? "Waiting for a scored reply with a final receipt. New checks will appear automatically."
+            : "暂时没有可核对的回复。收到带评分和服务端回执的回复后，这里会自动更新。"}
+        </p>
+      )}
+      {(total > 0 || audit.short_context) && (
+        <details>
+          <summary>{en ? "Models and coverage" : "查看核对明细"}</summary>
+          {audit.short_context && (
+            <p>
+              {en
+                ? "Each trial compares top matches on the same replies. Trials leave the displayed ranking unchanged."
+                : "每项实验都与正式版核对同一批回复的首位命中，不影响即时结果。"}
+            </p>
+          )}
+          {calibration && <AuditTrial trial={calibration} />}
+          {!!audit.lengths?.length && (
+            <div className="audit-lengths">
+              <strong>
+                {en
+                  ? "Current top matches by reply length"
+                  : "按回复长度 · 正式版首位命中"}
+              </strong>
+              {audit.lengths.map(({ band, hits, n }) => {
+                const [label, range] = bands[band];
+                return (
+                  <span
+                    key={band}
+                    title={
+                      en
+                        ? `Estimated length in local units: ${range}`
+                        : `本机估算长度 ${range} 单位`
+                    }
+                  >
+                    {label} {hits}/{n} <b>{rate(hits, n)}</b>
+                  </span>
+                );
+              })}
+            </div>
+          )}
+          {audit.short_context && <AuditTrial trial={audit.short_context} />}
+          {!!audit.balanced?.length && <BalancedChecks rows={audit.balanced} />}
+          {!!audit.zh_offset?.length && (
+            <section className="audit-offset">
+              <h4>{en ? "Chinese short replies · Fixed bias check" : "中文短回复 · 固定偏移核对"}</h4>
+              <p>
+                {en
+                  ? "Grouped by final receipt. The trial removes the primary bias for every model. Both columns count first-place matches on the same new replies."
+                  : "按终稿回执分组。对同一批新回复，比较保留和去掉所有模型的主评分固定偏移后，各自认对了几条。"}
+              </p>
+              {audit.zh_offset.map(({ model, n, hits, base_hits, gained, lost }) => (
+                <div key={model} className="audit-trial">
+                  <strong>{model}</strong>
+                  <span>{en ? "Current" : "正式版"} <b>{base_hits}/{n}</b></span>
+                  <span>{en ? "Without bias" : "去掉偏移"} <b>{hits}/{n}</b></span>
+                  <span>{trialChanges(en, gained, lost)}</span>
+                </div>
+              ))}
+            </section>
+          )}
+          {audit.rows.length > 0 && (
+            <ul>
+              {audit.rows.map((row) => (
+                <li key={row.model}>
+                  <strong>{row.model}</strong>
+                  <span>
+                    {en ? "Current" : "正式版"} {row.hits}/{row.n}
+                  </span>
+                  <span>
+                    {en ? "3-turn trial" : "三轮实验"} {row.alt_hits}/{row.n}
+                  </span>
+                  <span>
+                    {en ? "Uncertain" : "难以区分"} {row.weak}/{row.n}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p>
+            {preview_n > 0
+              ? en
+                ? `Among replies with a send-time preview, the first choice matched ${audit.preview_hits}/${preview_n} final receipts.`
+                : `其中 ${preview_n} 条保留了发送时预览，预览首位命中 ${audit.preview_hits} 条。`
+              : en
+                ? "No comparable send-time previews."
+                : "暂无可核对的发送时预览。"}
+          </p>
+          <small>
+            {en
+              ? `Missing receipts ${audit.missing} · Excluded ${audit.excluded} · Unscored ${audit.unscored}`
+              : `缺少回执 ${audit.missing} 条 · 已排除 ${audit.excluded} 条 · 未评分 ${audit.unscored} 条`}
+          </small>
+        </details>
+      )}
     </div>
   );
 }
@@ -66,22 +394,39 @@ export function ModelInventory({ load, reply }: Props) {
 function InventoryTable({ load, reply }: Props) {
   const { t, locale } = useI18n();
   const [inventory, setInventory] = useState<Inventory | null>();
+  const [stale, setStale] = useState(false);
   const [retry, setRetry] = useState(0);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("");
+  const overview = !reply;
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    load(signal)
-      .then((data) => {
-        if (!signal.aborted)
-          setInventory(Array.isArray(data.models) ? data : null);
-      })
-      .catch(() => {
-        if (!signal.aborted) setInventory(null);
-      });
-    return () => controller.abort();
-  }, [load, retry]);
+    let timer = 0;
+    let watch = false;
+    async function read() {
+      if (!watch || !document.hidden) {
+        try {
+          const data = await load(signal);
+          if (signal.aborted) return;
+          if (!Array.isArray(data.models)) throw Error();
+          setInventory(data);
+          setStale(false);
+          watch = overview && !!data.audit;
+        } catch {
+          if (signal.aborted) return;
+          if (watch) setStale(true);
+          else setInventory(null);
+        }
+      }
+      if (watch) timer = window.setTimeout(read, 30000);
+    }
+    void read();
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [load, retry, overview]);
 
   if (inventory === undefined)
     return <p role="status">{t("正在读取模型目录…")}</p>;
@@ -99,23 +444,39 @@ function InventoryTable({ load, reply }: Props) {
         </button>
       </p>
     );
-  const { models, daily } = inventory;
-  const localCheck = !reply && daily && (
-    <p className="inventory-note inventory-daily">
-      {daily.n > 0 ? (
-        <>
-          <span>{t("本版实测（最多 60 条）")}</span>
-          <span>
-            {t("本机最近 {n} 条有回报的回复，指纹首位命中 {hits} 条", daily)}
-          </span>
-          {daily.pair_n > 0 && (
-            <span>{t("两款 6.2 二选一命中 {pair_hits}/{pair_n}", daily)}</span>
-          )}
-        </>
-      ) : (
-        t("新版本还没有可核对的本机回复")
+  const { models, daily, audit } = inventory;
+  const localCheck = overview && (
+    <>
+      {audit && <AuditSummary audit={audit} />}
+      {stale && (
+        <p role="status">
+          {locale === "en"
+            ? "Refresh failed. Showing the last check."
+            : "刷新失败，当前显示上次核对结果。"}
+        </p>
       )}
-    </p>
+      {daily && (!audit || (audit.n === 0 && daily.n > 0)) && (
+        <p className="inventory-note inventory-daily">
+          {daily.n > 0 ? (
+            <>
+              <span>
+                {locale === "en"
+                  ? "Before the update (up to 60 replies)"
+                  : "升级前历史回放（最多 60 条）"}
+              </span>
+              <span>
+                {t(
+                  "本机最近 {n} 条有回报的回复，指纹首位命中 {hits} 条",
+                  daily,
+                )}
+              </span>
+            </>
+          ) : (
+            t("新版本还没有可核对的本机回复")
+          )}
+        </p>
+      )}
+    </>
   );
   if (!models.length)
     return (

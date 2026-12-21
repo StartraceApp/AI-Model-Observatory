@@ -68,6 +68,7 @@
 }
 .report-source {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   font-size: 14px;
@@ -102,6 +103,14 @@
 }
 .report-takeaway span {
   display: inline-block;
+}
+.match-report .no-traits {
+  padding-block: 16px;
+}
+.match-report .report-disagreement {
+  margin-block: 8px;
+  color: var(--warn);
+  overflow-wrap: anywhere;
 }
 .score-reason {
   position: relative;
@@ -149,34 +158,16 @@
   font-weight: 600;
   text-align: right;
 }
-.score-line.start {
-  color: var(--ink);
-}
 .score-line[data-dir="positive"] {
   color: var(--live);
 }
 .score-line[data-dir="negative"] {
   color: var(--negative);
 }
-.delta-bar,
-.share-slots {
+.delta-bar {
   height: 6px;
   position: relative;
   border-radius: 2px;
-}
-.share-slots {
-  display: flex;
-  gap: 4px;
-}
-.share-slots i {
-  flex: 1;
-  border-radius: 2px;
-  background: var(--track);
-}
-.share-slots i:first-child {
-  background: var(--neutral-bar);
-}
-.delta-bar {
   background: var(--track);
 }
 .delta-bar::after {
@@ -203,6 +194,11 @@
   padding: 0;
   border: none;
 }
+.match-report .score-without-bias {
+  margin-top: 8px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
 .score-method summary {
   font-size: 13px;
   color: var(--accent);
@@ -211,6 +207,36 @@
 }
 .score-method p {
   margin-top: 6px;
+}
+.score-method :is(.score-total, .score-alone) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  margin: 8px 0 0;
+  font-size: 13px;
+}
+.score-method :is(.score-total, .score-alone) > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  color: var(--muted);
+}
+.score-method dd {
+  margin: 0;
+  color: var(--ink);
+  font-weight: 600;
+}
+.score-method .score-total {
+  padding-block: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  line-height: 1.55;
+}
+.score-total dd {
+  white-space: nowrap;
+}
+.score-total > div:last-child :is(dt, dd) {
+  color: var(--ink);
+  font-weight: 600;
 }
 .trait-comparison,
 .report-check {
@@ -391,6 +417,43 @@
 .trait-set .more-traits:hover {
   color: var(--ink);
 }
+/* The timeline drawer stays narrow even on a large display. */
+.drawer .match-report :is(.report-intro, .trait-columns, .report-check dl) {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+}
+.drawer .match-report .report-intro {
+  padding-block: 18px;
+}
+.drawer .match-report .score-reason::before {
+  display: none;
+}
+.drawer .match-report .match-main-title {
+  margin: 8px 0;
+  font-size: 24px;
+}
+.drawer .match-report .match-main-title strong {
+  font-size: 46px;
+}
+.drawer .match-report > .identity-check {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  row-gap: 14px;
+}
+.drawer .match-report > .identity-check > div:nth-child(odd) {
+  border: 0;
+  padding-left: 0;
+}
+.drawer .match-report > .identity-check > div:nth-child(even) {
+  padding-right: 0;
+}
+.drawer .match-report :is(.trait-comparison, .report-check) {
+  padding: 16px 0;
+  margin: 0;
+}
+.drawer .match-report .comparison-heading h2 {
+  margin: 0;
+  font-size: 18px;
+}
 @media (max-width: 800px) {
   .report-intro,
   .trait-columns,
@@ -452,6 +515,9 @@
   }
 }
 @media (max-width: 430px) {
+  .match-report:lang(en) .score-line {
+    grid-template-columns: 7em minmax(18px, 1fr) 4.5em;
+  }
   .reply-tools h1 {
     display: none;
   }

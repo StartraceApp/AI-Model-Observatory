@@ -1,14 +1,21 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory=$true)][ValidateSet('Enable','Disable','Status')][string]$Action,
+    [Parameter(Mandatory=$true)][ValidateSet('Enable','Disable','Status','Start')][string]$Action,
     [ValidateSet('All','Startup','Notifications')][string]$Component = 'All',
     [string]$StagingDirectory
 )
 $ErrorActionPreference = 'Stop'
+if ($Action -eq 'Start') {
+    if ($PSBoundParameters.ContainsKey('StagingDirectory') -or
+        ($PSBoundParameters.ContainsKey('Component') -and $Component -ne 'Startup')) {
+        throw 'Start only accepts the installed Startup shortcut.'
+    }
+    $Component = 'Startup'
+}
 $installRoot = (Get-Item -LiteralPath (Split-Path -Parent $PSScriptRoot)).FullName
 $python = Join-Path $installRoot '.venv\Scripts\pythonw.exe'
 $helper = Join-Path $installRoot 'amo\windows_toast.ps1'
-if ($Action -eq 'Enable' -and -not (Test-Path -LiteralPath $python -PathType Leaf)) {
+if ($Action -in @('Enable','Start') -and -not (Test-Path -LiteralPath $python -PathType Leaf)) {
     throw 'Run amo.cmd install first.'
 }
 if ($StagingDirectory) {
@@ -53,7 +60,7 @@ function Get-LinkState($target) {
     $entry=Get-Item -LiteralPath $target.Path
     if ($entry.PSIsContainer -or ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return 'conflict' }
     $shortcut=$ws.CreateShortcut($target.Path)
-    if ($shortcut.TargetPath -ne $python -or $shortcut.WorkingDirectory -ne $installRoot -or $shortcut.Arguments -ne $target.Args) {
+    if ($shortcut.TargetPath -ne $python -or $shortcut.WorkingDirectory -ne $installRoot -or $shortcut.Arguments -cne $target.Args) {
         return 'conflict'
     }
     if ($target.Component -eq 'Notifications' -and -not (& $helper -Mode CheckIdentity -Shortcut $target.Path)) {
@@ -70,6 +77,15 @@ foreach ($target in $targets) {
     if ($Action -ne 'Status' -and $target.State -eq 'conflict') {
         throw "AMO $($target.Component) shortcut belongs to another installation."
     }
+}
+if ($Action -eq 'Start') {
+    $startup = $targets[0]
+    if ($startup.State -ne 'installed') { throw 'The AMO Startup shortcut is not installed.' }
+    # Let the Windows shell launch the verified login shortcut outside the invoking tool's job.
+    $shell = New-Object -ComObject Shell.Application
+    [void]$shell.ShellExecute($startup.Path, '', $installRoot, 'open', 0)
+    [ordered]@{Startup='installed'; request='submitted'} | ConvertTo-Json -Compress
+    return
 }
 $created=@()
 try {

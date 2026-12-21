@@ -65,6 +65,7 @@ export type ModelSummary = {
   models: Model[];
   multiple_reports?: boolean;
   candidate_count?: number;
+  weak?: boolean;
 };
 
 export function recordSummary(r: Row): ModelSummary {
@@ -127,6 +128,7 @@ function changedCaption(row: Row, final?: ModelSummary) {
   if (final?.source !== "inferred" || !final.models.length || !sent?.length)
     return;
   if (
+    (row.caption_weak != null && row.caption_weak !== !!final.weak) ||
     sent.length !== final.models.length ||
     sent.some((model, i) => {
       const other = final.models[i];
@@ -144,15 +146,18 @@ export function ScoreSwitch({
   id,
   view,
   detail = false,
+  onSelectFinal,
 }: {
   id: string;
   view: ReturnType<typeof modelView>;
   detail?: boolean;
+  onSelectFinal?: (final: boolean) => void;
 }) {
   const { t } = useI18n();
   if (!view.caption) return null;
   function select(final: boolean) {
     if (final === !view.sent) return;
+    if (onSelectFinal) return onSelectFinal(final);
     location.replace(
       detail ? detailHash(id, "", final) : monitorHash(id, "", final),
     );
@@ -164,14 +169,14 @@ export function ScoreSwitch({
         aria-pressed={view.sent}
         onClick={() => select(false)}
       >
-        {t("回复旁")}
+        {t("即时结果")}
       </button>
       <button
         type="button"
         aria-pressed={!view.sent}
         onClick={() => select(true)}
       >
-        {t("终稿排名")}
+        {t("完整分析")}
       </button>
     </div>
   );
@@ -199,7 +204,7 @@ export function CaptionNearby({ models }: { models: Model[] }) {
           ))}
         </ol>
       )}
-      <span>{t("这里显示回复旁的原始分数。终稿按收到的正文重新计算。")}</span>
+      <span>{t("即时结果与聊天中显示的分数一致。完整分析会按最终收到的正文重新计算，分数可能变化。")}</span>
     </aside>
   );
 }
@@ -264,6 +269,7 @@ export function modelView(row: Row, requested = "", finalScores = false) {
       identity,
       catalog,
       models: caption,
+      weak: row.caption_weak === true,
       ranked: [],
       display: caption[0],
       picked: "",
@@ -475,6 +481,9 @@ export function MatchPanel({
           )}
         </h2>
         {view.sent && <CaptionNearby models={models} />}
+        {inferred && view.weak && !picked && (
+          <p className="match-message">{t("难以区分，仅凭排名无法判断模型是否切换。")}</p>
+        )}
         {message && (
           <p className="match-message" role="status">
             {message}

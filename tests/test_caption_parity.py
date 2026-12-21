@@ -61,8 +61,11 @@ def test_only_own_footer_is_removed_before_terminal_citation(monkeypatch, newlin
 
 
 @pytest.mark.parametrize("newline", ["\n", "\r\n"])
+@pytest.mark.parametrize(
+    "mark", ["", " · 难 以区分", " · 难以　区分", " · 难以区\u00a0分"]
+)
 def test_active_and_ingested_reply_have_identical_catalog_scores(
-    tmp_path, monkeypatch, newline
+    tmp_path, monkeypatch, newline, mark
 ):
     monkeypatch.delenv("AMO_ENCODER_DIR", raising=False)
     monkeypatch.delenv("AMO_MODEL_ALIASES", raising=False)
@@ -95,12 +98,16 @@ def test_active_and_ingested_reply_have_identical_catalog_scores(
     rid = reply_id(store, thread, turn)
     with store.db() as db:
         index = SimpleNamespace(db=db, key=store.key, settings=store.settings(db))
-        sample = BODY + "\n\n**合成** · 校验正文\n\n| A | B |\n|---|---|\n| 3 | 4 |"
+        sample = (
+            BODY
+            + "\n这段连续的中文说明专门用于确认在没有任何空格或标点的情况下仍可参加评分。"
+            + "核对API结果。\n\n**合成** · 校验正文\n\n| A | B |\n|---|---|\n| 3 | 4 |"
+        )
         preview = historical_match(
             index, thread, turn, {"state": "active", "started_at": start}, draft=sample
         )
     assert preview["catalog_shares"]["demo"] > 0.8
-    caption = footer(reply_url(store, thread, turn))
+    caption = footer(reply_url(store, thread, turn)).replace("](", mark + "](")
     event = Event(
         event_id="synthetic-live",
         client="codex",
@@ -124,12 +131,41 @@ def test_active_and_ingested_reply_have_identical_catalog_scores(
         )
     assert final["catalog_shares"] == preview["catalog_shares"]
     assert result["record"]["features"]["length_chars"] == len(sample)
+    assert result["record"]["features"]["usable_tokens"] > 100
     assert result["record"]["caption_models"] == [
         {"name": "demo-healthcare", "percent": 30.1, "gray": False},
         {"name": "demo", "percent": 28, "gray": False},
     ]
+    assert result["record"]["caption_weak"] is bool(mark)
     assert "caption_models" not in result["record"]["features"]
     assert caption not in dump(result["record"])
+
+
+def test_padding_fix_is_limited_to_a_valid_local_footer(monkeypatch):
+    from amo.engine import _caption_models, _split_monitor_footer
+
+    monkeypatch.setenv("AMO_PORT", "18765")
+    rid = "b" * 32
+    target = f"(http://127.0.0.1:18765/#reply/{rid})"
+    body = BODY + "\n\n难 以区分 · 普通 模型 （例）"
+    line = "[配置 demo · 步 骤回报 demo · 指 纹 demo （72.8% ） 【灰 测】 ·  难 以区分 · ⚠ 回报 不符]"
+    text = body + "\n" + line + target
+    clean, caption = _split_monitor_footer(text, rid)
+    assert clean == body and "难以区分" in caption
+    both = text.replace("⚠ 回报 不符", "提示 多轮指纹偏离，建议核对")
+    assert without_monitor_footer(both, rid) == body
+    assert without_monitor_footer(both.replace("提示 多轮", "提 示 多 轮"), rid) == body
+    assert _caption_models(caption, ["demo"]) == [
+        {"name": "demo", "percent": 72.8, "gray": True}
+    ]
+    for other in (
+        text.replace(rid, "e" * 32),
+        text.replace("127.0.0.1", "example.org"),
+        text.replace("指 纹", "个人说明"),
+        text.replace("难 以区分 · ⚠", "难判断 · ⚠"),
+        text + "\n别的正文",
+    ):
+        assert without_monitor_footer(other, rid) == other
 
 
 def test_caption_models_are_bound_to_record_and_catalog(monkeypatch):
@@ -149,6 +185,42 @@ def test_caption_models_are_bound_to_record_and_catalog(monkeypatch):
     assert not _caption_models(caption.replace("30.1", "95.2"), labels)
     assert not _caption_models(caption.replace("demo-healthcare", "demo"), labels)
     assert not _caption_models("步骤回报 demo · 其他内容", labels)
+
+
+def test_weak_label_survives_without_becoming_part_of_scored_text(monkeypatch):
+    from amo.engine import _caption_models, _split_monitor_footer
+    from amo.reply_compare import behavior_summary, comparison_caption
+    from amo.reply_display import model_caption
+
+    monkeypatch.setenv("AMO_PORT", "18765")
+    weak = behavior_summary(
+        {
+            "catalog_shares": {"first": 0.39, "second": 0.33, "third": 0.28},
+            "weak": True,
+        },
+        rollouts_enabled=False,
+    )
+    line = comparison_caption(
+        {
+            "configured_model": "A",
+            "step_model": "B",
+            "model_summary": weak,
+            "behavior_summary": weak,
+            "reminders_enabled": False,
+        }
+    )
+    assert line.endswith("指纹 first（39%） · second（33%） · 难以区分")
+    rid = "a" * 32
+    link = f"(http://127.0.0.1:18765/#reply/{rid})"
+    clean, caption = _split_monitor_footer(
+        f"{BODY}\n\n[{line}]{link}\n\n{CITATION}", rid
+    )
+    assert clean == BODY
+    assert [
+        m["name"] for m in _caption_models(caption, ["first", "second", "third"])
+    ] == ["first", "second"]
+    assert without_monitor_footer(f"{BODY}\n[{model_caption(weak)}]{link}", rid) == BODY
+    assert "难以区分" not in model_caption({**weak, "weak": False})
 
 
 def test_stop_receipt_after_citation_checks_exact_reply(monkeypatch):

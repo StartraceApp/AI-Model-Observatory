@@ -70,6 +70,14 @@ def test_daily_only_uses_receipted_current_ordinary_replies(monkeypatch, tmp_pat
             "INSERT INTO replies VALUES (?,'codex','live','final','pending',?,?)",
             (n, n, json.dumps(item)),
         )
+    current = base | {
+        "response_model": "outside",
+        "features": {"catalog_evidence": {"id": "wide", "ranking": "uniform-v1"}},
+    }
+    db.execute(
+        "INSERT INTO replies VALUES (72,'codex','live','final','pending',72,?)",
+        (json.dumps(current),),
+    )
     assert report.daily_accuracy(store) == {
         "n": 2,
         "hits": 1,

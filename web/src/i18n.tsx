@@ -67,10 +67,10 @@ const english = {
     "Thread evidence shows up to 12 recent comparable replies. The percentage is the classifier’s probability for the reported label. Replies in a thread can influence each other.",
   "怎样比较诊断成绩？":
     "How should I compare test results?",
-  "桌面测试以日志为准，手动测试的目标由你填写。比较时请对齐题库版本、维度、难度和分区。同一种子的验证题只计首次有效作答。":
+  "桌面测试从日志读取型号，手动测试由你填写。请用同一版题库，比较相同能力、难度和分区的成绩。重复生成的同一组验证题只计首次有效作答。":
     "Desktop tests use logged targets. You enter the target for manual tests. Compare the same question bank version, skill, difficulty and split. Only the first valid validation answer per seed counts.",
-  "闭集评估按登记标签统计拒识前的结果。AlpacaEval 使用四组历史样本登记，另一组测试未知类别，成绩只适用于该实验。":
-    "Closed-set results use registered labels before rejection. AlpacaEval uses four historical sources as known classes and a fifth as unknown. Scores apply to that experiment only.",
+  "评估已知模型时，即使结果不确定，也按第一名统计。AlpacaEval 用四组历史样本作参考，第五组用来测试能否识别未知来源。结果只适用于这次实验。":
+    "For known models, the top match counts even when uncertain. AlpacaEval uses four historical sources as references and a fifth to test recognition of unknown sources. Results apply only to this experiment.",
   "监控、通知和日夜模式怎么设置？":
     "How do I set up monitoring, alerts and appearance?",
   "桌面提醒遵循系统通知和勿扰设置。在「数据与设置」中选「跟随系统」或「定时切换」即可启用自动日夜模式。":
@@ -194,7 +194,7 @@ const english = {
     "模型变化提醒": "Model change alerts",
     "查看提醒依据": "See alert evidence",
     "暂无提醒": "No alerts yet",
-    "等待读取提醒": "Waiting for alerts",
+    "正在读取提醒…": "Loading alerts…",
     "当 Codex 报告模型切换，或多次回复出现值得核查的变化，这里会说明原因。": "When Codex reports a model switch or a pattern of replies warrants a closer look, the reason appears here.",
   },
   ...monitorCopy,
@@ -472,8 +472,8 @@ const english = {
   接收观测事件: "Receive observations",
   "允许 Codex 只读采集": "Allow read-only Codex collection",
   提取行为特征: "Extract behavioral features",
-  运行本地分类器: "Run the local classifier",
-  检测分布漂移: "Detect distribution drift",
+  在本机分析回复指纹: "Analyze reply fingerprints locally",
+  监测回复特征变化: "Monitor changes in reply patterns",
   启用主动诊断: "Enable active diagnostics",
   保存语义向量: "Store semantic vectors",
   保存过滤后的问答原文: "Store filtered prompt and reply text",

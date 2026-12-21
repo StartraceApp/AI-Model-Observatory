@@ -37,8 +37,8 @@ export const monitorCopy = {
   最低匹配度: "Lowest match share",
   最小领先幅度: "Smallest lead",
   "{n} 个百分点": "{n} percentage points",
-  "桌面通知未注册，提醒仅在面板显示。":
-    "Desktop notifications are not registered. Alerts appear only in the dashboard.",
+  "桌面通知暂不可用，请在这里查看提醒。":
+    "Desktop notifications are unavailable. Check alerts here.",
   启用后后台特征轮次: "Background turns with features since enabling",
   "Codex 后台监控": "Codex background monitor",
   "启用 Codex 后台监控": "Enable Codex background monitoring",
@@ -100,12 +100,14 @@ export const monitorCopy = {
   "当前没有可显示卡片的交互式桌面。":
     "An interactive desktop is unavailable for displaying cards.",
   最近提醒: "Recent alerts",
+  同一型号的固定题表现有变化: "The same model behaved differently on a fixed test",
   同配置跨周行为出现差异:
     "Weekly behavior differed under the same configuration",
   持续文本特征提示路由变化: "Text behavior suggests a possible route change",
   客户端报告重路由: "Client reported a reroute",
   客户端报告模型标识切换: "Client reported a change in model ID",
   每周行为检验: "Weekly behavior test",
+  同名灰测: "Silent rollout",
   文本行为分类器: "Text behavior classifier",
   "Codex 客户端事件": "Codex client event",
   原标识: "Previous ID",
