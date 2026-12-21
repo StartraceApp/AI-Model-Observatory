@@ -198,7 +198,7 @@ export function QuickSetup({
     );
   if (!sys?.windows || !sys.supported) return null;
   const hooks = availableHooks(sys);
-  const needsReview = review.pending && hooks.length > 0;
+  const needsReview = review.pendingFor(hooks);
   const needsRestart =
     sys.receipts === "installed" && sys.connection !== "listening";
   const dialog =
@@ -206,6 +206,7 @@ export function QuickSetup({
       <HookReview
         api={api}
         hooks={hooks}
+        legacy={sys.hook === "legacy"}
         guide={review}
         refresh={async () => {
           await service.read();
@@ -227,24 +228,25 @@ export function QuickSetup({
   const incomplete =
     !!missing.length || storing || localFeatures.some((k) => !settings[k]);
   if (hidden || (!done && !running && (home ? !offer : !incomplete))) {
-    if (home && needsReview && !hidden)
-      return (
-        <>
+    // Keep the dialog mounted while a successful check clears the reminder.
+    return (
+      <>
+        {dialog}
+        {home && needsReview && !hidden && (
           <div className="panel-connection hg-resume">
             <span>
               {s(
-                "已创建回复钩子，请在 Codex 核对授权。",
-                "Reply hooks installed. Check approval in Codex.",
+                "回复钩子已创建。若已在 Codex 信任，可直接检查状态。",
+                "Reply hooks installed. Already trusted in Codex? Check their status.",
               )}
             </span>
             <button onClick={() => review.show(true)}>
-              {s("继续授权", "Continue review")}
+              {s("继续核对", "Continue review")}
             </button>
           </div>
-          {dialog}
-        </>
-      );
-    return dialog;
+        )}
+      </>
+    );
   }
   const blocked = components.some(([key]) => sys[key] === "conflict");
   const enable = async () => {
@@ -261,10 +263,11 @@ export function QuickSetup({
       service.update(result.setup);
       onConfigured(result.settings);
       setDone(result);
-      if (
-        availableHooks(result.setup).some((k) => result.changed.includes(k))
-      ) {
-        review.remember(true);
+      const created = availableHooks(result.setup).filter((k) =>
+        result.changed.includes(k),
+      );
+      if (created.length) {
+        review.remember(created, created);
         review.show(true);
       }
     } catch {
@@ -359,8 +362,8 @@ export function QuickSetup({
               {needsReview && (
                 <p>
                   {s(
-                    "回复钩子已创建，还需在 Codex 中审核。",
-                    "Reply hooks installed. Review them in Codex.",
+                    "回复钩子已创建。若已在 Codex 信任，可直接检查状态。",
+                    "Reply hooks installed. Already trusted in Codex? Check their status.",
                   )}
                 </p>
               )}
@@ -451,7 +454,7 @@ export function QuickSetup({
             </button>
           ) : needsReview ? (
             <button className="qs-start" onClick={() => review.show(true)}>
-              {s("继续授权", "Continue review")}
+              {s("继续核对", "Continue review")}
             </button>
           ) : (
             <button
@@ -905,12 +908,8 @@ export function Preferences({
                 if (next[component] !== (remove ? "absent" : "installed"))
                   throw Error();
                 if (component === "hook" || component === "terminal") {
-                  if (!remove) {
-                    guide.remember(true);
-                    guide.show(true);
-                  } else if (!availableHooks(next).length) {
-                    guide.remember(false);
-                  }
+                  guide.remember([component], remove ? [] : [component]);
+                  if (!remove) guide.show(true);
                 }
               },
               component === "receipts"
@@ -1596,13 +1595,13 @@ export function Preferences({
                   <div className="hg-settings">
                     <span>
                       {s(
-                        "钩子创建后，需由你在 Codex 中确认信任。",
-                        "You must trust installed hooks in Codex.",
+                        "这里可以检查钩子的授权状态，已信任的项目无需再次授权。",
+                        "Check hook access here. Already trusted hooks need no further approval.",
                       )}
                     </span>
                     <button disabled={busy} onClick={() => guide.show(true)}>
-                      {guide.pending
-                        ? s("继续授权", "Continue review")
+                      {guide.pendingFor(availableHooks(sys))
+                        ? s("继续核对", "Continue review")
                         : s("查看授权指引", "Review hook access")}
                     </button>
                   </div>

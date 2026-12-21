@@ -279,7 +279,7 @@ def register_setup(app, store, origin):
 
         require_local(request, body.confirm)
         with _lock:
-            return review()
+            return review(store)
 
     @app.post("/api/setup/recommended")
     def enable_setup(request: Request, body: RecommendedSetup):

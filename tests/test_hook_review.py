@@ -172,7 +172,7 @@ def test_foreign_or_unsupported_cli_response_does_not_authorize(
         ]
 
     monkeypatch.setattr(review, "_list", inventory)
-    assert review.review() == {"hook": "unknown", "terminal": "untrusted"}
+    assert review.review() == {"hook": "unknown", "terminal": "unknown"}
 
 
 def test_modified_missing_duplicate_and_wrong_group_position(profile, monkeypatch):
@@ -185,7 +185,8 @@ def test_modified_missing_duplicate_and_wrong_group_position(profile, monkeypatc
         ),
         encoding="utf8",
     )
-    assert review.review() == {"hook": "untrusted", "terminal": "modified"}
+    assert review.review() == {"hook": "unknown", "terminal": "modified"}
+    assert review._review(p.root, explain=True)["reasons"] == {"hook": "other_location"}
     p.doc["hooks"][p.submit].append(p.group)
     p.doc["hooks"][p.stop] = []
     p.source.write_text(json.dumps(p.doc), encoding="utf8")
@@ -219,8 +220,62 @@ def test_legacy_or_custom_handler_kept(profile, monkeypatch):
         return {"Stop": DIGEST}
 
     monkeypatch.setattr(review, "_hashes", check)
-    assert review.review() == {"hook": "unknown", "terminal": "untrusted"}
+    assert review.review() == {"hook": "unknown", "terminal": "unknown"}
     assert original == p.source.read_bytes()
+
+
+@pytest.mark.parametrize(
+    "saved,expected",
+    [
+        ("", "no_record"),
+        ("old/hooks.json:pre_tool_use:0:0", "other_events"),
+        ("old/hooks.json:user_prompt_submit:1:0", "other_location"),
+    ],
+)
+def test_do_not_infer_thread_trust_from_an_empty_or_other_profile(
+    profile, monkeypatch, saved, expected
+):
+    p = profile
+    monkeypatch.setattr(review, "_hashes", lambda _: {p.submit: DIGEST, p.stop: DIGEST})
+    if saved:
+        p.config.write_text(
+            _field(saved, f'trusted_hash = "{DIGEST}"'), encoding="utf8"
+        )
+    state = review._review(p.root, explain=True)
+    assert state["hook"] == "unknown"
+    assert state["reasons"]["hook"] == expected
+    assert "old/" not in json.dumps(state) and DIGEST not in json.dumps(state)
+    assert state["terminal"] == "unknown"
+
+
+def test_recheck_picks_up_approval_without_reinstall(profile, monkeypatch):
+    p = profile
+    monkeypatch.setattr(review, "_hashes", lambda _: {p.submit: DIGEST, p.stop: DIGEST})
+    before = p.source.read_bytes()
+    store = Store(p.root.parent / "amo")
+    other = _field("old/hooks.json:post_tool_use:0:0", f'trusted_hash = "{DIGEST}"')
+    p.config.write_text(other, encoding="utf8")
+    assert review.review(store)["reasons"] == {
+        "hook": "other_events",
+        "terminal": "other_events",
+    }
+    actual = other + _field(
+        f"{p.source}:user_prompt_submit:1:0", f'trusted_hash = "{DIGEST}"'
+    )
+    p.config.write_text(actual, encoding="utf8")
+    assert review.review(store)["hook"] == "trusted"
+    assert review.review(store)["terminal"] == "unknown"
+    actual += _field(f"{p.source}:stop:0:0", f'trusted_hash = "{DIGEST}"')
+    p.config.write_text(actual, encoding="utf8")
+    assert review.review(store) == {
+        "hook": "trusted",
+        "terminal": "trusted",
+        "footer": "paused",
+    }
+    assert (
+        p.source.read_bytes() == before
+        and p.config.read_text(encoding="utf8") == actual
+    )
 
 
 def test_inventory_sends_only_handshake_then_list(tmp_path):
@@ -296,5 +351,9 @@ def test_requires_manual_paired_local_post_and_never_exposes_details(
     assert not calls
     response = client.post(ROUTE, json=body)
     assert response.status_code == 200 and len(calls) == 1
-    assert response.json() == {"hook": "unknown", "terminal": "unknown"}
+    assert response.json() == {
+        "hook": "unknown",
+        "terminal": "unknown",
+        "footer": "paused",
+    }
     assert "private" not in response.text and DIGEST not in response.text

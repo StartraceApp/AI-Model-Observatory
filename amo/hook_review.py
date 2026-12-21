@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import sqlite3
 import subprocess
 import tempfile
 import threading
@@ -193,14 +194,33 @@ def _status(state, digest):
     if state.get("enabled", True) is not True:
         return "unknown"
     if "trusted_hash" not in state:
-        return "untrusted"
+        # The isolated CLI starts untrusted by construction. Absence of an
+        # on-disk decision cannot establish the state of a running thread.
+        return "unknown"
     saved = state["trusted_hash"]
     if not isinstance(saved, str) or not _DIGEST.fullmatch(saved):
         return "unknown"
     return "trusted" if digest == saved else "modified"
 
 
-def _review(root):
+def _unmatched(states, event, digest):
+    """Distinguish a moved exact definition from approvals for unrelated events."""
+    events = set()
+    for key, state in states.items():
+        parts = key.rsplit(":", 3)
+        if len(parts) != 4 or not isinstance(state, dict):
+            continue
+        saved = state.get("trusted_hash")
+        if not isinstance(saved, str) or not _DIGEST.fullmatch(saved):
+            continue
+        events.add(parts[1])
+        if parts[1] == event and saved == digest:
+            # Never transfer approval across source paths or indices.
+            return "other_location"
+    return "other_events" if events and event not in events else "no_record"
+
+
+def _review(root, *, explain=False):
     if not root.is_absolute() or root.is_symlink() or root.is_junction():
         return _UNKNOWN.copy()
     source, config = root / "hooks.json", root / "config.toml"
@@ -257,19 +277,65 @@ def _review(root):
             continue
         groups[event] = [expected]
         pending[name] = (event, states.get(key, {}))
+    reasons = {}
     if groups:
         digests = _hashes(groups)
         for name, (event, state) in pending.items():
-            result[name] = _status(state, digests.get(event))
+            digest = digests.get(event)
+            result[name] = _status(state, digest)
+            if (
+                explain
+                and digest
+                and result[name] == "unknown"
+                and state in ({}, {"enabled": True})
+            ):
+                reasons[name] = _unmatched(states, _EVENTS[name], digest)
     if before != codex_hook._read(source) or raw != codex_hook._read(config):
         return _UNKNOWN.copy()
+    if reasons:
+        result["reasons"] = reasons
     return result
 
 
-def review():
+def _last_footer(store):
+    """Check the last eligible final only. No transcript, content or model is returned."""
+    from .monitor_capture import epoch_from
+    from .monitor_policy import pause_reason
+
+    with store.db() as db:
+        settings = store.settings(db)
+        if not settings["monitor_enabled"] or pause_reason(settings):
+            return "paused"
+        epoch = epoch_from(db)
+        if not epoch:
+            return "none"
+        row = db.execute(
+            """SELECT json_type(record,'$.footer_present'),
+                      json_type(record,'$.caption_models')
+                 FROM replies
+                WHERE client='codex' AND source='live' AND phase='final'
+                  AND observed_at >= ?
+                  AND json_extract(record,'$.metadata.background_main') = 1
+                ORDER BY observed_at DESC, id DESC LIMIT 1""",
+            (epoch,),
+        ).fetchone()
+        if row:
+            if row[0] == "true" or (row[0] is None and row[1] == "array"):
+                return "seen"
+            if row[0] == "false":
+                return "missing"
+        # v0.3.6 stored ranked captions only. A missing ranking says nothing
+        # about links that showed just the model or a service receipt.
+        return "none"
+
+
+def review(store=None):
     """Return only statuses, never paths, commands, digests or CLI errors."""
     try:
-        return _review(Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex"))
+        result = _review(
+            Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex"),
+            explain=store is not None,
+        )
     except (
         OSError,
         ValueError,
@@ -281,4 +347,8 @@ def review():
         subprocess.SubprocessError,
         codex_hook.Conflict,
     ):
-        return _UNKNOWN.copy()
+        result = _UNKNOWN.copy()
+    if store is not None:
+        with suppress(OSError, ValueError, TypeError, sqlite3.Error):
+            result["footer"] = _last_footer(store)
+    return result

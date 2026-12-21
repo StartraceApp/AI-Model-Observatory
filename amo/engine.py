@@ -673,6 +673,13 @@ def ingest(
             "drift": old.get("drift"),
         }
         if background_epoch is not None:
+            # A valid reply-bound link can carry a receipt without a ranking.
+            # Preserve only its presence, independently of inference and trust.
+            if event.phase == "final" and event.client == "codex":
+                if "text" in event.model_fields_set:
+                    r["footer_present"] = caption is not None
+                elif "footer_present" in old:
+                    r["footer_present"] = old["footer_present"]
             if caption_models:
                 r["caption_models"] = caption_models
                 parts = caption.split(" · ")

@@ -137,8 +137,10 @@ dialog.hook-guide .hg-restart { color: var(--soft-ink); }
 .hg-item strong { font-weight: 650; font-size: 16px; }
 .hg-item small { display: block; font-size: 13.5px; color: var(--muted); margin: 2px 0; }
 .hg-item code { display: block; font: 12px/1.45 var(--nums); color: var(--muted); }
+.hg-item .hg-reason { color: var(--ink); margin-top: 6px; }
 .hg-state { font-size: 13px; font-weight: 600; color: var(--warn); }
 .hg-state[data-state="trusted"] { color: var(--live); }
+.hg-state:is([data-state="unknown"], [data-state="disabled"], [data-state="missing"]) { color: var(--muted); }
 dialog.hook-guide .hg-fallback, .hg-message {
   font-size: 13px;
   line-height: 1.65;
@@ -155,6 +157,8 @@ dialog.hook-guide .hg-fallback, .hg-message {
 }
 .hg-message { margin-top: 14px; }
 .hg-message b { color: var(--ink); font-weight: 600; }
+.hg-footer { margin-top: 8px; color: var(--ink); }
+.hg-footer[data-state="seen"] { color: var(--live); }
 .hg-bottom { margin-top: 16px; }
 .hook-guide .hg-bottom :is(a, button) {
   flex: 1;

@@ -134,6 +134,7 @@ def test_active_and_ingested_reply_have_identical_catalog_scores(
     )
     result = ingest(store, event, background_epoch=epoch, private_only=True)
     assert result["accepted"]
+    assert result["record"]["footer_present"] is True
     with store.db() as db:
         index = SimpleNamespace(db=db, key=store.key, settings=store.settings(db))
         final = match_stored(index, rid)
@@ -152,6 +153,49 @@ def test_active_and_ingested_reply_have_identical_catalog_scores(
     assert bool(result["record"].get("caption_tentative")) == ("倾向" in mark)
     assert "caption_models" not in result["record"]["features"]
     assert caption not in dump(result["record"])
+
+
+def test_footer_status_uses_latest_bound_link_even_without_a_ranking(tmp_path):
+    from amo.hook_review import _last_footer
+
+    store = Store(tmp_path)
+    thread = str(uuid4())
+    now = datetime.now(UTC)
+    epoch = (now - timedelta(minutes=2)).isoformat()
+    with store.db(True) as db:
+        db.executemany(
+            "INSERT OR REPLACE INTO settings VALUES (?, ?)",
+            [("monitor_enabled", "true"), ("monitor_since", dump(epoch))],
+        )
+    assert _last_footer(store) == "none"
+    previous = ""
+    for sequence, kind in enumerate(("own", "other", "no_link"), start=1):
+        turn = str(uuid4())
+        link = reply_url(store, thread, turn)
+        suffix = (
+            ""
+            if kind == "no_link"
+            else f"\n\n[demo（配置）]({link if kind == 'own' else previous})"
+        )
+        stamp = now - timedelta(seconds=10 - sequence)
+        event = Event(
+            event_id=f"synthetic-{sequence}",
+            client="codex",
+            source="live",
+            phase="final",
+            sequence=sequence,
+            conversation_id=store.key(thread),
+            message_id=turn,
+            timing={"started_at": stamp.isoformat()},
+            observed_at=stamp,
+            text=BODY + suffix,
+        )
+        result = ingest(store, event, background_epoch=epoch, private_only=True)
+        assert result["accepted"]
+        assert "caption_models" not in result["record"]
+        assert result["record"]["footer_present"] is (kind == "own")
+        assert _last_footer(store) == ("seen" if kind == "own" else "missing")
+        previous = link
 
 
 def test_padding_fix_is_limited_to_a_valid_local_footer(monkeypatch):

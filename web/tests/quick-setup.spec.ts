@@ -21,15 +21,38 @@ test("one click connects monitoring once and keeps individual controls independe
   };
   const submitted: unknown[] = [];
   let checks = 0;
+  const reviewResults = [
+    { hook: "trusted", terminal: "modified", footer: "none" },
+    { hook: "trusted", terminal: "trusted", footer: "seen" },
+    {
+      hook: "unknown",
+      terminal: "unknown",
+      footer: "missing",
+      reasons: { hook: "other_events", terminal: "other_events" },
+    },
+    {
+      hook: "unknown",
+      terminal: "unknown",
+      footer: "paused",
+      reasons: { hook: "other_location", terminal: "no_record" },
+    },
+    { hook: "trusted", terminal: "unknown" },
+    { hook: "trusted", terminal: "disabled" },
+    { hook: "trusted", terminal: "missing" },
+    { hook: "trusted", terminal: "trusted", footer: "missing" },
+  ];
   let individual = 0;
   const patches: unknown[] = [];
   const blocked: string[] = [];
   const errors: string[] = [];
   const actions = ["startup", "notifications", "receipts", "hook", "terminal"];
+  const reminder = "startrace.hook-review.pending";
+  const readReminder = () =>
+    page.evaluate((key) => localStorage.getItem(key), reminder);
   page.on("pageerror", (e) => errors.push(e.message));
   try {
     // No system changes or active checks may reach even the temporary service.
-    await page.route("**/api/**", async (route) => {
+    await page.context().route("**/api/**", async (route) => {
       const req = route.request();
       const target = new URL(req.url());
       const path = target.pathname;
@@ -41,12 +64,7 @@ test("one click connects monitoring once and keeps individual controls independe
           expect(req.postDataJSON()).toEqual({ confirm: true });
           checks++;
           if (checks === 1) return route.fulfill({ status: 503, json: {} });
-          return route.fulfill({
-            json: {
-              hook: "trusted",
-              terminal: checks === 2 ? "modified" : "trusted",
-            },
-          });
+          return route.fulfill({ json: reviewResults[checks - 2] });
         }
         if (verb === "POST" && path === "/api/setup/options") {
           expect(req.postDataJSON()).toEqual({
@@ -152,36 +170,70 @@ test("one click connects monitoring once and keeps individual controls independe
     await expect(guide.getByText(/完全退出 Codex/)).toBeVisible();
     await expect(guide.getByText("AMO · 回复指标")).toBeVisible();
     await expect(guide.getByText("AMO · 终稿回执")).toBeVisible();
+    await expect(guide).toContainText("设置 → 钩子 → 用户配置");
+    await expect(guide).toContainText("仅点待审核行的「信任」");
+    await expect(guide).toContainText("请勿点「全部信任」");
+    await expect(guide).toContainText("/hooks");
+    await expect(guide).not.toContainText("AMO 本条回复的监测链接");
     await expect(
       guide.getByRole("link", { name: "打开 Codex 设置" }),
     ).toHaveAttribute("href", "codex://settings");
     expect(checks).toBe(0);
+    expect(await readReminder()).toBe("hook,terminal");
     await capture("home-restart-codex");
     await guide.getByRole("button", { name: "稍后再说" }).click();
     await expect(guide).toHaveCount(0);
     await page.reload();
     await expect(guide).toHaveCount(0);
-    await page.getByRole("button", { name: "继续授权" }).click();
+    await page.getByRole("button", { name: "继续核对" }).click();
     const verify = guide.getByRole("button", { name: "检查授权" });
     await verify.click();
     await expect(guide.getByText(/暂时无法核实/)).toBeVisible();
+    await expect(guide).toContainText("若已信任无需再次操作");
+    await expect(guide).not.toContainText("0/2");
+    await expect(guide).not.toContainText("仅点待审核行");
+    expect(await readReminder()).toBeNull();
     await verify.click();
     await expect(guide.getByText("需重新审核")).toBeVisible();
+    await expect(guide).toContainText("暂无新回复可验证");
     await expect(guide.getByText(/1\/2 已信任/)).toBeVisible();
+    expect(await readReminder()).toBe("terminal");
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(guide).toBeVisible();
     expect(
       await guide.evaluate((d) => d.scrollWidth - d.clientWidth),
     ).toBeLessThanOrEqual(0);
     await capture("review-mobile");
+    // Another open page must observe the result before the user clicks Done.
+    const second = await page.context().newPage();
+    await second.goto(url + "/#analysis-settings?section=system");
+    const otherSettings = second.locator(".hg-settings");
+    await expect(
+      otherSettings.getByRole("button", { name: "继续核对" }),
+    ).toBeVisible();
+    await otherSettings.getByRole("button", { name: "继续核对" }).click();
+    await expect(second.getByRole("dialog")).toBeVisible();
+    await page.bringToFront();
     await verify.click();
     await expect(guide.getByText(/2\/2 已信任/)).toBeVisible();
+    await expect(guide).toContainText("最近一条新回复已检测到指标链接");
+    expect(await readReminder()).toBeNull();
+    await expect(otherSettings.locator("button")).toHaveText("查看授权指引");
+    await second.bringToFront();
+    await second.keyboard.press("Escape");
+    await expect(second.getByRole("dialog")).toHaveCount(0);
+    expect(await readReminder()).toBeNull();
+    await second.close();
     await guide.getByRole("button", { name: "完成" }).click();
     await expect(guide).toHaveCount(0);
     expect(checks).toBe(3);
     await page.setViewportSize({ width: 1440, height: 936 });
+    // The v0.3.6 flag could mean nothing more than a dismissed help dialog.
+    setup = { ...setup, hook: "legacy", connection: "listening" };
+    await page.evaluate((key) => localStorage.setItem(key, "1"), reminder);
     await page.reload();
-    await expect(page.getByRole("button", { name: "继续授权" })).toHaveCount(0);
+    await expect.poll(readReminder).toBeNull();
+    await expect(page.getByRole("button", { name: "继续核对" })).toHaveCount(0);
     await page.getByRole("link", { name: "数据与设置" }).click();
     const prefs = page.locator(".preferences");
     const check = (name: string) =>
@@ -201,20 +253,48 @@ test("one click connects monitoring once and keeps individual controls independe
     await expect(restore).toBeVisible();
     await prefs.getByRole("button", { name: "查看授权指引" }).click();
     await expect(guide).toBeVisible();
+    await expect(guide).toContainText(
+      "旧版可能显示为「AMO 本条回复的监测链接」",
+    );
+    await expect(guide).toContainText("请勿点「全部信任」");
+    await expect(guide).not.toContainText("仅点待审核行");
+    await expect(guide.getByRole("button", { name: "检查授权" })).toHaveClass(
+      /primary/,
+    );
     await page.keyboard.press("Escape");
     await expect(guide).toHaveCount(0);
+    expect(await readReminder()).toBeNull();
     await page.goto(url + "/#analysis-settings?section=system&review=hooks");
     await expect(guide).toBeVisible();
     await expect(page).toHaveURL(url + "/#analysis-settings?section=system");
     expect(checks).toBe(3);
+    await verify.click();
+    await expect(guide.getByText("未确认", { exact: true })).toHaveCount(2);
+    await expect(
+      guide.getByText("找到的授权记录只属于其他钩子事件。"),
+    ).toHaveCount(1);
+    await expect(guide).toContainText("最近一条新回复未见指标");
+    await expect(guide).toContainText("重新加载钩子");
+    await expect(guide).not.toContainText("0/2");
+    await capture("legacy-no-matching-approval");
+    await verify.click();
+    await expect(guide.locator(".hg-item").first()).toContainText(
+      "其他配置位置或排列顺序",
+    );
+    await expect(guide.locator(".hg-item").last()).toContainText(
+      "本机未找到匹配的授权记录",
+    );
+    await expect(guide).toContainText("监控未运行");
+    await expect(guide).not.toContainText("重新加载钩子");
     await page.keyboard.press("Escape");
     await expect(guide).toHaveCount(0);
+    expect(await readReminder()).toBeNull();
     const refresh = prefs.getByRole("button", { name: "刷新运行状态" });
     await refresh.focus();
     await page.keyboard.press("Enter");
     await expect(prefs.getByText("已刷新", { exact: true })).toBeVisible();
     await expect(refresh).toBeEnabled();
-    expect(checks).toBe(3);
+    expect(checks).toBe(5);
     page.once("dialog", (dialog) => dialog.dismiss());
     await restore.click();
     expect(blocked).toEqual([]);
@@ -257,8 +337,27 @@ test("one click connects monitoring once and keeps individual controls independe
       .click();
     await expect(guide).toBeVisible();
     expect(individual).toBe(1);
-    expect(checks).toBe(3);
+    expect(checks).toBe(5);
+    expect(await readReminder()).toBe("terminal");
+    await verify.click();
+    await expect(guide.getByText("未确认")).toBeVisible();
+    await expect(guide.getByText("已信任", { exact: true })).toBeVisible();
+    await expect(guide).not.toContainText("1/2");
+    expect(await readReminder()).toBeNull();
+    await verify.click();
+    await expect(guide.getByText("已停用", { exact: true })).toBeVisible();
+    await expect(guide).not.toContainText("仅点待审核行");
+    await verify.click();
+    await expect(guide.getByText("未找到", { exact: true })).toBeVisible();
+    await expect(guide).not.toContainText("仅点待审核行");
+    await verify.click();
+    await expect(guide.getByText(/2\/2 已信任/)).toBeVisible();
+    await expect(guide).toContainText("重新加载钩子");
+    await expect(
+      guide.getByRole("link", { name: "打开 Codex 设置" }),
+    ).toBeVisible();
     await page.keyboard.press("Escape");
+    expect(await readReminder()).toBeNull();
 
     await monitor.click();
     await expect(monitor).not.toBeChecked();
@@ -283,6 +382,7 @@ test("one click connects monitoring once and keeps individual controls independe
     expect(blocked).toEqual([]);
     expect(errors).toEqual([]);
   } finally {
+    await page.context().unrouteAll({ behavior: "wait" });
     await stop();
   }
 });
