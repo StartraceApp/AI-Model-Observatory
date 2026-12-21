@@ -29,6 +29,7 @@ DEFAULTS = {
     "receipts_enabled": True,
     "features_enabled": True,
     "inference_enabled": True,
+    "probe_context_enabled": True,
     "drift_enabled": True,
     "active_enabled": False,
     "store_vectors": False,

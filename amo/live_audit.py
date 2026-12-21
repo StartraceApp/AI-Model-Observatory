@@ -1,6 +1,6 @@
 """Prospective, local comparison. Ranking has no access to response labels.
 
-Only the existing anonymous score vector is required. Store the two decisions on
+Store only versioned predictions and audit information on
 the original observation so later receipt repairs or library updates cannot turn
 a new prediction into an apparent old success. Never feed this into alerts.
 """
@@ -12,7 +12,7 @@ from collections import Counter
 from datetime import timedelta
 from types import SimpleNamespace
 
-from . import balanced_trial, codex_calibration
+from . import balanced_trial, codex_calibration, probe_context, signature_trial
 from .model_inventory import (
     UNIFORM_RANKING,
     _shares,
@@ -259,7 +259,19 @@ def _short_check(catalog, features, current, prior, start):
 
 
 def freeze(
-    root, db, features, thread, message, start, meta, family, epoch, *, text=None
+    root,
+    db,
+    features,
+    thread,
+    message,
+    start,
+    meta,
+    family,
+    epoch,
+    *,
+    text=None,
+    rank_body=None,
+    probe_scope=None,
 ):
     """Called only on first live final ingestion. No receipt parameter by design."""
     try:
@@ -308,19 +320,52 @@ def freeze(
                 "top": balanced,
                 "zh": features.get("language") == "zh",
             }
+        if (
+            text
+            and rank_body
+            and (
+                signature := signature_trial.predict(catalog, features, text, rank_body)
+            )
+            in current
+        ):
+            result["signature"] = {
+                "version": signature_trial.VERSION,
+                "top": signature,
+                "zh": features.get("language") == "zh",
+            }
         candidate = codex_calibration.predict(catalog, features.get("catalog_evidence"))
         if candidate in current:
             result["calibration"] = {
                 "version": codex_calibration.VERSION,
                 "top": candidate,
             }
+        separation_flags = separation(
+            artifact, features.get("catalog_evidence"), current
+        )
+        if (
+            probe_scope
+            and (features.get("catalog_evidence") or {}).get("ranking")
+            == UNIFORM_RANKING
+        ):
+            settings, requests, exclusions = probe_scope
+            if recent := probe_context.preview(
+                db,
+                settings,
+                start,
+                epoch,
+                {**meta, **exclusions},
+                requests,
+                current,
+                separation_flags["weak"],
+            ):
+                result["recent"] = {**recent, "zh": features.get("language") == "zh"}
         return {
             **result,
             "top": ordered[:3],
             "alt": alternate,
             "turns": turns,
             "weak_version": SEPARATION_VERSION,
-            **separation(artifact, features.get("catalog_evidence"), current),
+            **separation_flags,
         }
     except _INVALID:
         # Optional audit data must never block capture.
@@ -354,6 +399,8 @@ def _summarize(rows, labels):
     short_context = {**calibration, "used": 0}
     zh_offset = {}
     balanced = {}
+    signature = {}
+    recent = {}
     threads = set()
     for thread, review, packed in rows:
         counts["total"] += 1
@@ -395,28 +442,34 @@ def _summarize(rows, labels):
             counts["unscored"] += 1
             continue
         hit = top[0] == receipt
-        trial = check.get("balanced")
-        if (
-            type(tokens) is int
-            and tokens >= 32
-            and check.get("text_revision") == TEXT_REVISION
-            and isinstance(trial, dict)
-            and trial.get("version") == balanced_trial.VERSION
-            and isinstance(trial.get("top"), str)
-            and trial["top"] in labels
-            and type(trial.get("zh")) is bool
+        for key, version, bucket in (
+            ("balanced", balanced_trial.VERSION, balanced),
+            ("signature", signature_trial.VERSION, signature),
+            ("recent", probe_context.VERSION, recent),
         ):
-            correct = trial["top"] == receipt
-            zh_short = trial["zh"] and tokens < 256
-            row = balanced.setdefault(receipt, Counter())
-            row["n"] += 1
-            row["base_hits"] += hit
-            row["hits"] += correct
-            row["gained"] += correct and not hit
-            row["lost"] += hit and not correct
-            row["short_n"] += zh_short
-            row["short_base_hits"] += zh_short and hit
-            row["short_hits"] += zh_short and correct
+            trial = check.get(key)
+            if (
+                type(tokens) is int
+                and tokens >= 32
+                and check.get("text_revision") == TEXT_REVISION
+                and isinstance(trial, dict)
+                and (key != "recent" or trial.get("kind") == "both")
+                and trial.get("version") == version
+                and isinstance(trial.get("top"), str)
+                and trial["top"] in labels
+                and type(trial.get("zh")) is bool
+            ):
+                correct = trial["top"] == receipt
+                zh_short = trial["zh"] and tokens < 256
+                row = bucket.setdefault(receipt, Counter())
+                row["n"] += 1
+                row["base_hits"] += hit
+                row["hits"] += correct
+                row["gained"] += correct and not hit
+                row["lost"] += hit and not correct
+                row["short_n"] += zh_short
+                row["short_base_hits"] += zh_short and hit
+                row["short_hits"] += zh_short and correct
         offset = check.get("zh_offset")
         if (
             type(tokens) is int
@@ -499,6 +552,14 @@ def _summarize(rows, labels):
             {"model": k, **v}
             for k, v in sorted(balanced.items(), key=lambda p: (-p[1]["n"], p[0]))
         ],
+        "recent": [
+            {"model": k, **v}
+            for k, v in sorted(recent.items(), key=lambda p: (-p[1]["n"], p[0]))
+        ],
+        "signature": [
+            {"model": k, **v}
+            for k, v in sorted(signature.items(), key=lambda p: (-p[1]["n"], p[0]))
+        ],
         "zh_offset": [
             {"model": k, **v}
             for k, v in sorted(zh_offset.items(), key=lambda p: (-p[1]["n"], p[0]))
@@ -541,6 +602,8 @@ def audit(store):
                 (VERSION, cat["id"], _LIMIT),
             )
             stats = _summarize(rows, set(cat["labels"]))
+            if not store.settings(db).get("probe_context_enabled"):
+                stats.pop("recent")
             if cat.get("id") != codex_calibration.REFERENCE:
                 stats.pop("calibration")
             return stats

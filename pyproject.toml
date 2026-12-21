@@ -1,6 +1,6 @@
 [project]
 name = "ai-model-observatory"
-version = "0.3.4"
+version = "0.3.5"
 description = "Local model evidence, behavior and capability observatory"
 requires-python = ">=3.12,<3.13"
 dependencies = [
@@ -29,5 +29,5 @@ build-backend = "setuptools.build_meta"
 include = ["amo*"]
 
 [tool.setuptools.package-data]
-amo = ["migrations/*.sql", "windows_toast.ps1", "gray_packs/*.json", "receipt_launcher.cs", "catalog_traits.json", "balanced22.npz"]
+amo = ["migrations/*.sql", "windows_toast.ps1", "gray_packs/*.json", "receipt_launcher.cs", "catalog_traits.json", "balanced22.npz", "signature34.npz"]
 

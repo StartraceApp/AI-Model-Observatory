@@ -41,10 +41,11 @@ FILES = {
         Stop.cmd Watch-Codex.cmd""",
     "amo": """__init__.py __main__.py api.py background.py capability.py catalog.py
         catalog_explanation.py catalog_traits.json balanced_trial.py balanced22.npz
+        rank_text.py signature_trial.py signature34.npz
         cli.py codex.py codex_context.py codex_history.py codex_hook.py codex_study.py
         github_update.py update_package.py gray_lab.py gray_weekly.py gray_sources.py receipt_setup.py receipt_launcher.cs model_inventory.py daily_accuracy.py
         fingerprint_trend.py reply_pair.py trajectory_evidence.py multiturn.py paired19.json traceone.py review_panel.py
-        dubias.py dubias_tokenizer.py probes.py probe_queue.py probe_transport.py
+        dubias.py dubias_tokenizer.py probes.py probe_queue.py probe_transport.py probe_context.py
         health_station.py station_session.py station_tasks.py station_verdict.py live_audit.py codex_calibration.py
         same_name.py same_history.py web_probe.py web_chat.py setup_options.py
         codex_test.py engine.py field_audit.py imports.py monitor_alerts.py
@@ -139,6 +140,13 @@ def read(name, budget, pinned=None):
         with gzip.GzipFile(fileobj=io.BytesIO(data)) as stream:
             if sha(stream.read(MAX_BYTES + 1)) != PLAIN:
                 raise ValueError("Unverified reference library contents")
+        return data
+    if name == "amo/signature34.npz":
+        if (
+            sha(data)
+            != "5916f5bf2bd400ddd4ca3acf1ae57ecf9cfdd717eb75b450c665af59ecd5bbfa"
+        ):
+            raise ValueError("Unreviewed signature classifier")
         return data
     if name == "amo/balanced22.npz":
         if (

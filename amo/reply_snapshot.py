@@ -266,6 +266,10 @@ def read_turn(
             break
     if result["state"] == "active":
         result["elapsed_ms"] = int((now - started).total_seconds() * 1000)
+        # Only explicit reroutes are in this list before we merge other logs.
+        # Completed replies use the decision frozen by the background worker.
+        if reports:
+            result["reroute_count"] = len(reports)
     configured = result["configured_model"]
     if not _valid_model(configured):
         result["configured_model"] = None
@@ -395,6 +399,7 @@ def snapshot(
         )
         if result is not None:
             result["detail_url"] = reply_url(index, thread, turn)
+            frozen_probe = None
             if (
                 result["state"] == "active"
                 and header["payload"].get("originator") == "Codex Desktop"
@@ -418,13 +423,16 @@ def snapshot(
                               json_extract(record,'$.metadata.selected_model'),
                               json_extract(record,'$.requested_models'),
                               json_extract(record,'$.system_fingerprint'),
-                              json_extract(record,'$.fingerprint_conflict')
+                              json_extract(record,'$.fingerprint_conflict'),
+                              json_extract(record,'$.text_check.recent')
                        FROM replies
                        WHERE id=? AND client='codex' AND source='live' AND phase='final'
                          AND json_extract(record,'$.metadata.background_main')=1""",
                     (reply_id(index, thread, turn),),
                 ).fetchone()
                 if row:
+                    if row[8]:
+                        frozen_probe = json.loads(row[8])
                     if index.settings["receipts_enabled"]:
                         stored = json.loads(row[1]) if row[1] else []
                         _merge_reports(result, [row[0], *stored])
@@ -481,6 +489,27 @@ def snapshot(
                 rollouts_enabled=index.settings["rollouts_enabled"],
             )
             if (
+                match
+                and (scores := match.get("catalog_shares"))
+                and index.settings.get("probe_context_enabled", True)
+            ):
+                from .probe_context import preview as preview_check
+
+                check = frozen_probe
+                if result["state"] == "active" and draft:
+                    check = preview_check(
+                        index.db,
+                        index.settings,
+                        result["started_at"],
+                        since,
+                        result,
+                        result.get("requested_models"),
+                        scores,
+                        match.get("weak"),
+                    )
+                if check:
+                    result["probe_check"] = check
+            if (
                 result.get("configured_model")
                 or result.get("selected_model")
                 or result.get("response_model")
@@ -504,6 +533,7 @@ def snapshot(
                                 "step_model",
                             )
                         ]
+                        + [(result.get("probe_check") or {}).get("model")]
                         + result.get("reported_models", [])
                         + result.get("requested_models", [])
                     )

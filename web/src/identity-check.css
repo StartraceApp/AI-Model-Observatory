@@ -65,6 +65,52 @@ dl.identity-check {
 .id-fingerprint summary:hover {
   color: var(--accent);
 }
+.identity-check > div.id-probe {
+  grid-column: 1 / -1;
+  border-left: none;
+  border-top: 1px solid var(--line);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 3px 18px;
+  margin-top: 14px;
+  padding: 14px 0 0;
+}
+.id-probe dd {
+  grid-column: 2;
+  padding-top: 0;
+}
+.id-probe strong {
+  color: var(--accent);
+  font-weight: 600;
+}
+.id-probe time {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+@media (min-width: 941px) {
+  .identity-check[data-compact="true"] > div.id-probe {
+    margin-top: 0;
+    grid-template-columns: minmax(78px, 31%) minmax(0, 1fr);
+    column-gap: 10px;
+  }
+  .identity-check[data-compact="true"] .id-probe time {
+    width: 100%;
+  }
+}
+@media (max-width: 940px) {
+  .identity-check > div.id-probe {
+    margin-top: 0;
+    grid-template-columns: 1fr;
+  }
+  .identity-check .id-probe dd {
+    grid-column: 1;
+  }
+  .id-probe time {
+    margin-left: 0;
+  }
+}
 .id-fingerprint code {
   display: block;
   font: 12px/1.55 var(--nums);

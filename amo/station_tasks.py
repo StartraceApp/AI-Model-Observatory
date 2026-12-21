@@ -145,6 +145,16 @@ def _summarize(kind, model, rows, reports, events, responses, weak_turns):
         else:
             complete = False
         result["support"] = sum(multiturn.winner(row) == top for row in rows)
+        # A majority can still depend on one decisive response. Require the
+        # same unambiguous leader after dropping any one turn. The full
+        # 34-way average remains visible, including on unstable runs.
+        if turns >= 3 and result["leader"]:
+            result["unstable"] = any(
+                math.fsum(r[top] - r[name] for r in subset) <= 1e-12
+                for subset in combinations(rows, turns - 1)
+                for name in means
+                if name != top
+            )
     if kind == "tools":
         failures = events.count("failed")
         recoveries = sum(
@@ -165,7 +175,10 @@ def _summarize(kind, model, rows, reports, events, responses, weak_turns):
         )
     # A repeated weak prediction is still one shared text classifier.
     result["weak"] = bool(
-        weak_turns or not full or result.get("support", 0) <= turns / 2
+        weak_turns
+        or not full
+        or result.get("support", 0) <= turns / 2
+        or result.get("unstable")
     )
     result["status"] = "ok" if complete else "insufficient"
     return result

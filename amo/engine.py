@@ -16,6 +16,7 @@ _MODEL_PART = (
 )
 _ID_PART = r"[\w.:/-]{1,128}(?:【灰测】)?"
 _COMPARISON_PART = re.compile(
+    rf"(?:(?:近期双测|近期数字|近期TraceOne|综合参考) {_ID_PART}|近期专测分歧)|"
     rf"(?:(?:选择|配置|请求|回报|本轮回报|步骤回报|响应体) {_ID_PART}(?:、{_ID_PART})*|"
     rf"(?:指纹 )?{_MODEL_PART}|难以区分|弱倾向|回报未捕获|重启 Codex 接收回执|回执已关闭|回执未接入|回执入口异常|待终稿回执|后台离线|"
     r"⚠ (?:回报冲突|多个回报|回报不符|响应标识不符|配置不符|请求不符|指纹连续偏离)|"
@@ -702,8 +703,27 @@ def ingest(
                     meta,
                     family,
                     background_epoch,
+                    probe_scope=None
+                    if conflicts
+                    else (
+                        settings,
+                        background_requests,
+                        {
+                            k: (response_receipt or {}).get(k)
+                            for k in (
+                                "system_fingerprint",
+                                "routing_conflict",
+                                "fingerprint_conflict",
+                            )
+                        },
+                    ),
                     text=text
                     if settings["features_enabled"] and "text" in event.model_fields_set
+                    else None,
+                    rank_body=body
+                    if event.client == "codex"
+                    and settings["features_enabled"]
+                    and "text" in event.model_fields_set
                     else None,
                 )
                 if check:

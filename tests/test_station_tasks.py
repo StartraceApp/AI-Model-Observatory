@@ -216,6 +216,24 @@ def server(monkeypatch):
     return actor
 
 
+@pytest.mark.parametrize("kind", ["conversation", "tools", "route"])
+def test_single_decisive_answer_cannot_make_a_stable_win(kind):
+    rows = [{SOL: 0.9, ASTRA: 0.1}, {SOL: 0.51, ASTRA: 0.49}, {SOL: 0.25, ASTRA: 0.75}]
+    for selected in (SOL, ASTRA):
+        report = tasks._summarize(
+            kind,
+            selected,
+            rows,
+            [selected] * 3,
+            ["failed", "completed", "completed"],
+            3,
+            0,
+        )
+        assert report["support"] == 2 and report["leader"] == SOL
+        assert report["unstable"] and report["weak"]
+        assert report["share"] == round(1.66 / 3, 6)
+
+
 def test_conversation_is_one_isolated_thread_and_independent_of_model(server):
     report = server.run("conversation")
     assert len(server.starts) == 1 and len(server.turns) == 3

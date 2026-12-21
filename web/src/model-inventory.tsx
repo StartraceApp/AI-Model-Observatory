@@ -69,6 +69,8 @@ type DailyAudit = AuditCounts & {
   short_context?: TrialCounts & { used: number };
   zh_offset?: (TrialCounts & { model: string })[];
   balanced?: BalancedTrial[];
+  signature?: BalancedTrial[];
+  recent?: BalancedTrial[];
 };
 
 type Inventory = {
@@ -111,9 +113,33 @@ function trialChanges(en: boolean, gained: number, lost: number) {
     : `改对 ${gained} 条 · 改错 ${lost} 条`;
 }
 
-function BalancedChecks({ rows }: { rows: BalancedTrial[] }) {
+function RankingChecks({
+  rows,
+  kind = "balanced",
+}: {
+  rows: BalancedTrial[];
+  kind?: "balanced" | "signature" | "recent";
+}) {
   const { locale } = useI18n();
   const en = locale === "en";
+  const samples = rows.filter((row) => row.n > 0);
+  if (!samples.length) return null;
+  const title = kind === "recent"
+    ? en ? "Did recent checks help?" : "近期专测有帮助吗？"
+    : kind === "signature"
+    ? en ? "34-model fingerprint ranking · Candidate" : "34 款指纹排名 · 候选版对照"
+    : en ? "Trial · Training balanced by language and length" : "按语种和长度平衡训练 · 实验";
+  const note = kind === "recent"
+    ? en
+      ? "Text alone → combined pick, grouped by final receipt. Includes all replies with two agreeing checks, even if the leader stayed the same. Several replies may share one checkup."
+      : "按终稿回执分组，对比同批回复的首位命中数（只看文字 → 加入专测）。两项专测一致的回复都计入，包括首位没变的。多条回复可能共用同一次体检。"
+    : kind === "signature"
+    ? en
+      ? "Top matches on the same replies, grouped by the model in the final response body (current → candidate). The candidate only runs for comparison and leaves the current ranking unchanged. Small samples are inconclusive."
+      : "按终稿响应体回报的型号分组，比较同批回复的首位命中数（正式版 → 候选版）。候选版只做对照，不改变正式排名。样本少时无法判断优劣。"
+    : en
+      ? "Top matches by final receipt, current → trial. Short Chinese replies are identified locally and included in all replies. The trial leaves the displayed ranking unchanged."
+      : "按终稿回执分组，对比首位命中数（正式版 → 实验版）。全部回复包含本机识别的中文短答。实验不影响即时结果。";
   const compare = (label: string, n: number, before: number, after: number) => (
     <span className="audit-comparison">
       {label}{" "}
@@ -130,14 +156,10 @@ function BalancedChecks({ rows }: { rows: BalancedTrial[] }) {
     </span>
   );
   return (
-    <div className="audit-balanced">
-      <h4>{en ? "Trial · Training balanced by language and length" : "按语种和长度平衡训练 · 实验"}</h4>
-      <p>
-        {en
-          ? "Top matches by final receipt, current → trial. Short Chinese replies are identified locally and included in all replies. The trial leaves the displayed ranking unchanged."
-          : "按终稿回执分组，对比首位命中数（正式版 → 实验版）。全部回复包含本机识别的中文短答。实验不影响即时结果。"}
-      </p>
-      {rows.map((r) => (
+    <div className="audit-balanced" data-trial={kind}>
+      <h4>{title}</h4>
+      <p>{note}</p>
+      {samples.map((r) => (
         <div className="audit-trial" key={r.model}>
           <strong>{r.model}</strong>
           {compare(en ? "All replies" : "全部回复", r.n, r.base_hits, r.hits)}
@@ -334,7 +356,9 @@ function AuditSummary({ audit }: { audit: DailyAudit }) {
             </div>
           )}
           {audit.short_context && <AuditTrial trial={audit.short_context} />}
-          {!!audit.balanced?.length && <BalancedChecks rows={audit.balanced} />}
+            {!!audit.recent?.length && <RankingChecks rows={audit.recent} kind="recent" />}
+            {!!audit.signature?.length && <RankingChecks rows={audit.signature} kind="signature" />}
+          {!!audit.balanced?.length && <RankingChecks rows={audit.balanced} />}
           {!!audit.zh_offset?.length && (
             <section className="audit-offset">
               <h4>{en ? "Chinese short replies · Fixed bias check" : "中文短回复 · 固定偏移核对"}</h4>

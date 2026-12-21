@@ -694,6 +694,14 @@ export function Preferences({
               ),
             )}
             {toggle(
+              "probe_context_enabled",
+              s("用近期体检辅助识别", "Use recent checkups"),
+              s(
+                "在回复旁显示同一型号 24 小时内的专测结果。只有数字指纹和 TraceOne 同组一致，才会辅助区分相近候选。不会发题或消耗额度。",
+                "Show this model’s last check within 24 hours. Both tests must agree in the same run to break a close tie. No requests or credits used.",
+              ),
+            )}
+            {toggle(
               "rollouts_enabled",
               t("检测 Codex 灰测线索"),
               s(

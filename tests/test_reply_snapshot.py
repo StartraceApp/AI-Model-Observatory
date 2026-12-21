@@ -42,6 +42,7 @@ def test_active_snapshot_uses_exact_turn_and_never_promotes_a_selected_model():
 
 def test_terminal_snapshot_uses_reported_duration_and_remains_bound_to_turn():
     data = event("task_started") + event("model_rerouted", to_model="resolved")
+    assert read(data)["reroute_count"] == 1
     data += event("task_complete", duration_ms=1450)
     data += event("task_started", OTHER) + event(
         "task_complete", OTHER, duration_ms=9999

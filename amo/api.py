@@ -577,6 +577,8 @@ def create_app(store=None, port=None):
                 (size, max(offset, 0)),
             ):
                 r = summary(row)
+                # The linked detail serves the check once, alongside its scores.
+                (r.get("text_check") or {}).pop("recent", None)
                 r["prefix_lengths"] = list(r.pop("prefix_features", {}))
                 r["features"] = {
                     k: r["features"].get(k)
@@ -767,7 +769,9 @@ def create_app(store=None, port=None):
                 from .reply_display import model_summary
 
                 index = SimpleNamespace(db=db, settings=store.settings(db))
-                if index.settings["inference_enabled"] and isinstance(catalog_evidence, dict):
+                if index.settings["inference_enabled"] and isinstance(
+                    catalog_evidence, dict
+                ):
                     mode = preference(store.root)["mode"]
                     if mode != "basic" and "auxiliary" in catalog_evidence:
                         record["review_mode"] = mode
@@ -783,6 +787,13 @@ def create_app(store=None, port=None):
                         k: v for k, v in reference.items() if k != "catalog_shares"
                     }
                 record["behavior_summary"] = behavior
+                recent = (record.get("text_check") or {}).pop("recent", None)
+                if (
+                    recent
+                    and index.settings.get("probe_context_enabled")
+                    and record.get("catalog_shares")
+                ):
+                    record["probe_check"] = recent
                 if record.get("catalog_shares"):
                     from .review_panel import panel
 

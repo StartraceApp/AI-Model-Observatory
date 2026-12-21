@@ -62,7 +62,19 @@ def test_only_own_footer_is_removed_before_terminal_citation(monkeypatch, newlin
 
 @pytest.mark.parametrize("newline", ["\n", "\r\n"])
 @pytest.mark.parametrize(
-    "mark", ["", " · 难 以区分", " · 难以　区分", " · 难以区\u00a0分", " · 弱 倾向"]
+    "mark",
+    [
+        "",
+        " · 难 以区分",
+        " · 难以　区分",
+        " · 难以区\u00a0分",
+        " · 弱 倾向",
+        " · 难以区分 · 近期双测 demo",
+        " · 弱倾向 · 综合参考 demo【灰测】",
+        " · 难以区分 · 近期TraceOne demo",
+        " · 难以区分 · 近期数字 demo",
+        " · 难以区分 · 近期专测分歧",
+    ],
 )
 def test_active_and_ingested_reply_have_identical_catalog_scores(
     tmp_path, monkeypatch, newline, mark
@@ -223,10 +235,17 @@ def test_weak_label_survives_without_becoming_part_of_scored_text(monkeypatch):
     assert without_monitor_footer(f"{BODY}\n[{model_caption(weak)}]{link}", rid) == BODY
     assert "难以区分" not in model_caption({**weak, "weak": False})
     tentative = behavior_summary(
-        {"catalog_shares": {"first": 0.79, "second": 0.21}, "weak": True, "tentative": True}
+        {
+            "catalog_shares": {"first": 0.79, "second": 0.21},
+            "weak": True,
+            "tentative": True,
+        }
     )
     assert model_caption(tentative) == "first（79%） · 弱倾向"
-    assert without_monitor_footer(f"{BODY}\n[{model_caption(tentative)}]{link}", rid) == BODY
+    assert (
+        without_monitor_footer(f"{BODY}\n[{model_caption(tentative)}]{link}", rid)
+        == BODY
+    )
 
 
 def test_stop_receipt_after_citation_checks_exact_reply(monkeypatch):

@@ -300,6 +300,19 @@ def comparison_caption(result):
         parts.append("指纹 " + model_caption(behavior))
     elif summary["source"] in ("inferred", "reference"):
         parts.append("指纹 " + model_caption(summary))
+    if recent := result.get("probe_check"):
+        if recent.get("kind") == "conflict":
+            parts.append("近期专测分歧")
+        elif recent.get("model"):
+            titles = {
+                "both": "近期双测",
+                "traceone": "近期TraceOne",
+                "digital": "近期数字",
+            }
+            if title := titles.get(recent.get("kind")):
+                if recent.get("changed"):
+                    title = "综合参考"
+                parts.append(title + " " + display(recent["model"]))
     if not reply_reminders_on(result):
         return " · ".join(parts)
     if result.get("routing_conflict") or (body and reports and body not in reports):

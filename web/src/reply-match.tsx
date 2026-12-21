@@ -597,7 +597,9 @@ export function MatchPanel({
                           {name}
                           {grayLabel(candidate)}
                         </span>
-                        {rank === "near" && <small>{t("接近")}</small>}
+                        {row.probe_check?.changed && row.probe_check.model === name
+                          ? <small>{locale === "en" ? "Combined" : "综合参考"}</small>
+                          : rank === "near" && <small>{t("接近")}</small>}
                       </span>
                       <b>{percent(100 * score)}</b>
                       <span className="match-track" aria-hidden="true">

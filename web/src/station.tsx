@@ -96,6 +96,7 @@ type Evidence = {
   evidence?: "typical" | "ambiguous" | "atypical" | "incomplete";
   weak?: boolean;
   weak_turns?: number;
+  unstable?: boolean;
   support?: number;
   groups?: Record<string, { correct: number; total: number }>;
   verdict?: string;
@@ -348,6 +349,8 @@ function describe(s: Say, k: ReportKey, r: Result) {
     bits.push(
       s("多款模型有相似偏好", "Several models share these preferences"),
     );
+  if (text && d.unstable)
+    bits.push(s("去掉其中一轮，首位会变化或并列", "Dropping one turn changes or ties the lead"));
   if (text && d.weak_turns)
     bits.push(
       d.weak_turns +

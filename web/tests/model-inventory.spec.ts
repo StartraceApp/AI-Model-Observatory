@@ -285,6 +285,10 @@ test("all 34 scored models stay selectable beside a receipt and in details", asy
     observed_at: new Date().toISOString(),
     metadata: { configured_model: "fixture-01" },
     response_model: "fixture-01",
+    probe_check: {
+      kind: "both", model: "fixture-01", at: new Date(Date.now() - 3600000).toISOString(),
+      automatic: false, changed: true, rank: 2, top: "fixture-01",
+    },
     features: {},
     tools: [],
     timing: {},
@@ -364,10 +368,15 @@ test("all 34 scored models stay selectable beside a receipt and in details", asy
     await expect(title).toContainText("5.7%");
     await expect(infoPanel).toContainText("fixture-01");
     await expect(page.locator(".match-cap")).toContainText("34 款参与排名");
+    await expect(page.locator(".id-probe")).toContainText("两项专测都支持第 2 名");
+    await expect(page.locator(".id-probe")).toContainText("fixture-01");
+    await expect(list.getByRole("button", { name: /fixture-01/ })).toContainText("综合参考");
+    await expect(list.locator("li").first()).toContainText("fixture-00");
     await page.locator(".go-reply").click();
     await expect(page.locator(".score-reason h3")).toContainText("5.7%");
     await expect(page.locator(".score-without-bias")).toContainText("5.3%，仍排第 1。");
     await expect(page.locator(".report-disagreement")).toContainText("fixture-01");
+    await expect(page.locator(".id-probe")).toContainText("数字指纹与 TraceOne");
     await page.locator(".reply-tools button").first().click();
     await expect(list.locator("li")).toHaveCount(34);
     expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(
@@ -426,6 +435,7 @@ test("all 34 scored models stay selectable beside a receipt and in details", asy
     await expect(why.locator("[data-dir=negative]")).toContainText("Phrasing and layout");
     await expect(why.locator(".score-without-bias")).toContainText("3.7% and move to #11.");
     await expect(method).toContainText("every candidate’s primary score");
+    await expect(page.locator(".id-probe")).toContainText("Both checks favor text candidate #2");
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth - innerWidth,
@@ -501,17 +511,20 @@ test("daily audit compares the same replies, including weak results, without a n
       },
     ],
   };
+  type RankingTrial = typeof trial & {
+    model: string;
+    short_n: number;
+    short_base_hits: number;
+    short_hits: number;
+  };
   let audit: Omit<typeof first, "lengths"> & {
     lengths?: typeof first.lengths;
     calibration?: typeof trial;
     short_context?: typeof short;
     zh_offset?: (typeof trial & { model: string })[];
-    balanced?: (typeof trial & {
-      model: string;
-      short_n: number;
-      short_base_hits: number;
-      short_hits: number;
-    })[];
+    balanced?: RankingTrial[];
+    signature?: RankingTrial[];
+    recent?: RankingTrial[];
   } = emptyAudit;
   let offline = false;
   const posts: string[] = [];
@@ -547,16 +560,26 @@ test("daily audit compares the same replies, including weak results, without a n
       });
     };
     await expect(panel).toContainText("暂时没有可核对的回复");
+    const signature = panel.locator('[data-trial="signature"]');
+    await expect(signature).toHaveCount(0);
     await expect(panel.locator("progress")).toHaveCount(0);
     await expect(history).toContainText("历史回放");
     await expect(history).toContainText("指纹首位命中 7 条");
     await expect(history).not.toContainText("二选一");
     audit = {
       ...first, calibration: trial, short_context: short,
+      recent: [{
+        model: first.rows[0].model, n: 5, base_hits: 2, hits: 3, gained: 2, lost: 1,
+        short_n: 3, short_base_hits: 1, short_hits: 2,
+      }],
       zh_offset: [{ model: first.rows[0].model, n: 2, base_hits: 0, hits: 1, gained: 1, lost: 0 }],
       balanced: [{
         model: first.rows[0].model, n: 9, base_hits: 6, hits: 5, gained: 1, lost: 2,
         short_n: 2, short_base_hits: 0, short_hits: 1,
+      }],
+      signature: [{
+        ...trial, model: first.rows[0].model, hits: 3, gained: 0, lost: 1,
+        short_n: 1, short_base_hits: 0, short_hits: 0,
       }],
     };
     await page.clock.fastForward(31000);
@@ -575,7 +598,8 @@ test("daily audit compares the same replies, including weak results, without a n
     const calibration = panel.locator(".audit-calibration");
     const context = panel.locator(".audit-short-context");
     const offset = panel.locator(".audit-offset");
-    const balanced = panel.locator(".audit-balanced");
+    const balanced = panel.locator('[data-trial="balanced"]');
+    await expect(signature).toBeHidden();
     await expect(balanced).toBeHidden();
     await expect(offset).toBeHidden();
     await expect(lengths).toBeHidden();
@@ -583,6 +607,19 @@ test("daily audit compares the same replies, including weak results, without a n
     await expect(context).toBeHidden();
     await panel.locator("summary").click();
     await expect(panel).toContainText("不影响即时结果");
+    await expect(signature).toContainText("34 款指纹排名 · 候选版对照");
+    const recent = panel.locator('[data-trial="recent"]');
+    await expect(recent).toContainText("近期专测有帮助吗？");
+    await expect(recent).toContainText("全部回复 2/5 → 3/5");
+    await expect(recent).toContainText("中文短答 1/3 → 2/3");
+    await expect(recent).toContainText("改对 2 条 · 改错 1 条");
+    await expect(signature).toContainText("按终稿响应体回报的型号分组");
+    await expect(signature).toContainText("只做对照，不改变正式排名");
+    await expect(signature).toContainText("样本少时无法判断优劣");
+    await expect(signature.locator("strong")).toHaveText(first.rows[0].model);
+    await expect(signature).toContainText("全部回复 4/7 → 3/7");
+    await expect(signature).toContainText("中文短答 0/1 → 0/1");
+    await expect(signature.locator("em")).toHaveText("少认对 1 条");
     await expect(balanced).toContainText("按语种和长度平衡训练 · 实验");
     await expect(balanced).toContainText("正式版 → 实验版");
     await expect(balanced.locator("strong")).toHaveText(first.rows[0].model);
@@ -632,6 +669,11 @@ test("daily audit compares the same replies, including weak results, without a n
     await page.getByLabel("语言").selectOption("en");
     await page.emulateMedia({ colorScheme: "dark" });
     await expect(panel).toContainText("Only one model reported");
+    await expect(signature).toContainText("final response body");
+    await expect(recent).toContainText("Did recent checks help?");
+    await expect(signature).toContainText("current → candidate");
+    await expect(signature).toContainText("All replies 4/7 → 3/7");
+    await expect(signature).toContainText("Short Chinese replies 0/1 → 0/1");
     await expect(context).toContainText("Short reply trial");
     await expect(balanced).toContainText("current → trial");
     await expect(balanced).toContainText("All replies 6/9 → 5/9");
@@ -670,6 +712,10 @@ test("daily audit compares the same replies, including weak results, without a n
       ...first,
       lengths: first.lengths.slice(1),
       balanced: [],
+      signature: [{
+        model: "no-valid-scores", n: 0, hits: 0, base_hits: 0, gained: 0, lost: 0,
+        short_n: 0, short_base_hits: 0, short_hits: 0,
+      }],
       calibration: { n: 0, hits: 0, base_hits: 0, gained: 0, lost: 0 },
       short_context: {
         n: 0,
@@ -682,6 +728,7 @@ test("daily audit compares the same replies, including weak results, without a n
     };
     await page.clock.fastForward(31000);
     await expect(lengths.locator("span")).toHaveCount(2);
+    await expect(signature).toHaveCount(0);
     await expect(offset).toHaveCount(0);
     await expect(balanced).toHaveCount(0);
     await expect(calibration).toContainText("Waiting for new replies");
@@ -699,6 +746,11 @@ test("daily audit compares the same replies, including weak results, without a n
       ...first,
       models: 2,
       lengths: undefined,
+      signature: [
+        { ...trial, model: "synthetic-a", short_n: 2, short_base_hits: 1, short_hits: 1 },
+        { model: "synthetic-b", n: 2, hits: 1, base_hits: 1, gained: 0, lost: 0,
+          short_n: 0, short_base_hits: 0, short_hits: 0 },
+      ],
       balanced: [
         {
           model: "synthetic-a", n: 7, base_hits: 4, hits: 5, gained: 2, lost: 1,
@@ -716,6 +768,9 @@ test("daily audit compares the same replies, including weak results, without a n
     };
     await page.clock.fastForward(31000);
     await expect(panel.locator("li")).toHaveCount(2);
+    await expect(signature.locator("strong")).toHaveText(["synthetic-a", "synthetic-b"]);
+    await expect(signature.locator(".audit-trial").last()).toContainText("No samples");
+    await expect(signature).not.toContainText("0/0");
     await expect(balanced.locator("strong")).toHaveText(["synthetic-a", "synthetic-b"]);
     await expect(balanced.locator(".audit-trial").first()).toContainText("All replies 4/7 → 5/7");
     await expect(balanced.locator(".audit-trial").first()).toContainText("Short Chinese replies 1/2 → 0/2");

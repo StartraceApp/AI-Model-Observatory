@@ -52,6 +52,13 @@ def test_new_turn_is_frozen_without_reading_receipt_or_preview(db_store, monkeyp
     monkeypatch.setattr(trial.codex_calibration, "REFERENCE", CAT)
     monkeypatch.setattr(trial.codex_calibration, "predict", lambda catalog, ev: B)
 
+    def signature(catalog, features, text, body):
+        assert "response_model" not in features and "configured_model" not in features
+        assert body.startswith("This is an invented") and text
+        return C
+
+    monkeypatch.setattr(trial.signature_trial, "predict", signature)
+
     def fake_attach(root, feat, text):
         feat["catalog_evidence"] = {"id": CAT, "values": [2, 1, 0]}
         return [A, B, C]
@@ -86,6 +93,11 @@ def test_new_turn_is_frozen_without_reading_receipt_or_preview(db_store, monkeyp
     missing = capture(3, None)
     assert first["text_check"] == second["text_check"] == missing["text_check"]
     assert first["text_check"]["top"] == [A, B, C]
+    assert first["text_check"]["signature"] == {
+        "version": trial.signature_trial.VERSION,
+        "top": C,
+        "zh": False,
+    }
     assert first["text_check"]["turns"] == 1  # duplicate vector
     assert first["text_check"]["weak"]
     assert "text_check" not in first["features"]
@@ -95,6 +107,9 @@ def test_new_turn_is_frozen_without_reading_receipt_or_preview(db_store, monkeyp
     assert stats["weak"] == 2 and stats["weak_hits"] == 1
     assert stats["models"] == 2 and stats["threads"] == 1
     assert stats["calibration"]["n"] == 2
+    assert len(stats["signature"]) == 2
+    assert sum(row["hits"] for row in stats["signature"]) == 0
+    assert sum(row["base_hits"] for row in stats["signature"]) == 1
     assert stats["calibration"]["gained"] == stats["calibration"]["lost"] == 1
     assert "pair" not in first["text_check"] and "pair_n" not in stats
     with db_store.db(True) as db:
@@ -108,7 +123,13 @@ def test_new_turn_is_frozen_without_reading_receipt_or_preview(db_store, monkeyp
     monkeypatch.setattr(
         trial.codex_calibration, "predict", lambda *_: pytest.fail("late prediction")
     )
+    monkeypatch.setattr(
+        trial.signature_trial, "predict", lambda *_: pytest.fail("late signature")
+    )
     refreshed = trial.audit(db_store)
+    assert sum(row["n"] for row in refreshed["signature"]) == 3
+    monkeypatch.setattr(trial.signature_trial, "VERSION", "changed")
+    assert trial.audit(db_store)["signature"] == []
     assert refreshed["calibration"]["hits"] == 2
     assert refreshed["calibration"]["base_hits"] == 1
     assert refreshed["n"] == 3 and refreshed["hits"] == 1 and refreshed["missing"] == 0
@@ -151,6 +172,45 @@ def test_missing_and_conflicting_labels_count_toward_coverage_not_hits():
     assert r["total"] == r["excluded"] + r["unscored"] + r["missing"] + r["n"] == 11
     assert r["missing"] == r["unscored"] == 1
     assert r["preview_n"] == 2 and r["preview_hits"] == 1
+
+
+def test_joint_probe_audit_counts_both_gains_and_regressions():
+    def item(label, *, kind="both", pick=B, **changes):
+        recent = {
+            "version": trial.probe_context.VERSION,
+            "kind": kind,
+            "top": pick,
+            "zh": True,
+        }
+        check = {
+            "top": [A, B, C],
+            "alt": B,
+            "weak": True,
+            "turns": 1,
+            "text_revision": trial.TEXT_REVISION,
+            "recent": recent,
+        }
+        return sample(check=check, body=label, header=label, tokens=68, **changes)
+
+    rows = [
+        item(A),
+        item(B),
+        item(A, pick=A),
+        item(B, kind="traceone"),
+        item(B, kind="digital"),
+        item(B, conflict=True),
+        item(None),
+    ]
+    stats = trial._summarize(rows, {A, B, C})
+    changed, gained = stats["recent"]
+    assert changed["model"] == A and changed["n"] == 2
+    assert (
+        changed["lost"] == 1
+        and changed["short_hits"] == 1
+        and changed["short_base_hits"] == 2
+    )
+    assert gained["model"] == B and gained["n"] == gained["gained"] == 1
+    assert stats["hits"] == 2 and stats["n"] == 5
 
 
 def test_new_chinese_short_bias_decisions_are_paired_by_receipt(db_store, monkeypatch):

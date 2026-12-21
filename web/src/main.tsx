@@ -49,6 +49,14 @@ export type Row = Dict & {
   caption_models?: ModelSummary["models"];
   caption_weak?: boolean;
   caption_tentative?: boolean;
+  probe_check?: {
+    kind: "traceone" | "digital" | "both" | "conflict";
+    model?: string;
+    at: string;
+    automatic: boolean;
+    rank?: number;
+    changed?: boolean;
+  };
 };
 type State = {
   records: Row[];

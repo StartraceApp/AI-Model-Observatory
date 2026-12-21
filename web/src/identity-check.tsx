@@ -31,6 +31,48 @@ function behaviorLead(row: Row): Identifier | undefined {
   return { name, percent: share * 100, gray: false };
 }
 
+function ProbeEvidence({ row }: { row: Row }) {
+  const { locale } = useI18n();
+  const en = locale === "en";
+  const check = row.probe_check;
+  if (!check) return null;
+  const time = new Date(check.at);
+  if (!Number.isFinite(time.getTime())) return null;
+  const methods = {
+    both: en ? "Numbers + TraceOne" : "数字指纹与 TraceOne",
+    digital: en ? "Number test" : "数字指纹",
+    traceone: "TraceOne",
+    conflict: en ? "Conflicting checks" : "专测结果有分歧",
+  };
+  const label = check.changed
+    ? (en ? "Combined pick" : "综合参考")
+    : (en ? "Recent check" : "近期专测");
+  const detail = check.kind === "conflict"
+    ? (en ? "The checks disagree. The text order is unchanged." : "各项线索不一致，保留文字排名。")
+    : check.changed
+      ? (en ? `Both checks favor text candidate #${check.rank} in a close match. Percentages still describe this reply only.`
+            : `文字候选接近，两项专测都支持第 ${check.rank} 名。百分比仍只看本条文字。`)
+      : check.kind === "both"
+        ? check.rank === 1
+          ? (en ? "Both checks support the text leader. They ran in a separate session." : "两项专测与文字首位一致，来自独立测试会话。")
+          : (en ? "Both checks agree, but this reply has no close tie to break." : "两项专测一致，与本条文字首位差距较大，未调整排名。")
+        : (en ? "A separate test. One signal alone cannot change the ranking." : "来自单独测试，单项结果不改变本条排名。");
+  return (
+    <div className="id-probe" data-source={check.kind}>
+      <dt>{label}</dt>
+      <dd data-warn={check.kind === "conflict"}>
+        {check.model && <strong>{check.model}</strong>}
+        <span>{methods[check.kind]}</span>
+        <time dateTime={check.at} title={time.toLocaleString(locale)}>
+          {check.automatic ? (en ? "Retest" : "自动复测") : (en ? "Manual" : "手动体检")}
+          {" · "}{time.toLocaleString(locale, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })}
+        </time>
+      </dd>
+      <dd className="id-detail">{detail}</dd>
+    </div>
+  );
+}
+
 export function IdentityCheck({
   row,
   summary,
@@ -218,6 +260,7 @@ export function IdentityCheck({
           </dd>
         ))}
       </div>
+      {!pending && !sentLead && <ProbeEvidence row={row} />}
     </dl>
   );
 }

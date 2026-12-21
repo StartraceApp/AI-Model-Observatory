@@ -268,7 +268,10 @@ class Probes:
 
     def open(self):
         # Do not silently resend a charged attempt after a crash or a restart.
+        from .probe_context import seal
+
         with self.store.db(True) as db:
+            cutoff = (datetime.now(UTC) - timedelta(hours=24)).isoformat()
             for job in q.jobs(db):
                 if job["status"] in q.BUSY:
                     job.update(status="failed", error="interrupted")
@@ -277,6 +280,18 @@ class Probes:
 
                         finish_pending(job)
                     q.save(db, job)
+                elif (
+                    job.get("status") == "complete"
+                    and not job.get("finished_at")
+                    and not job.get("daily_check")
+                    and (job.get("started") or "") >= cutoff
+                    and self.store.settings(db).get("probe_context_enabled")
+                ):
+                    # We can prove a legacy check had finished by *now*, never
+                    # assume that it was available at its earlier start time.
+                    seal(job, now(), legacy=True)
+                    if job.get("daily_check"):
+                        q.save(db, job)
             q.prime(db)
         self.thread = threading.Thread(
             target=self._work, name="startrace-probes", daemon=True
@@ -390,6 +405,10 @@ class Probes:
                     job["results"]["continuity"].update(status=status, data=data)
                 else:
                     job["continuity"] = data
+            if job.get("status") in ("complete", "partial"):
+                from .probe_context import seal
+
+                seal(job, now())
             q.save(db, job)
 
     def execute(self, job):
@@ -447,7 +466,9 @@ class Probes:
                         job["traceone"] = {"status": "unsupported"}
                     else:
                         answer, _ = call(info["prompt"], trace=True)
-                        job["traceone"] = traceone.analyze(answer)
+                        from .station_verdict import analyze_trace
+
+                        job["traceone"] = analyze_trace(answer)
                         from .same_name import feature
 
                         observations = [
