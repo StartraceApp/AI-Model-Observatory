@@ -141,6 +141,8 @@ test("Startrace closed-book assessment and update controls", async ({
     await expect(weekly).toHaveAttribute("aria-checked", "false");
     await page.route("**/api/gray-lab/weekly", async (route) => {
       const { automatic } = route.request().postDataJSON();
+      await expect(weekly).toBeDisabled();
+      await expect(page.locator(".lab-weekly")).toContainText("保存中…");
       await route.fulfill({ json: {
         automatic, published: "2026-12-21", due: "2026-12-28", updating: false, failed: false,
       } });

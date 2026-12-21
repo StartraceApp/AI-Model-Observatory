@@ -49,40 +49,80 @@ export function InferenceSettings({
   const { s, title } = useCopy();
   const [config, set] = useState<Config>();
   const [busy, lock] = useState(false);
+  const [changed, mark] = useState<"score" | "review">();
   const [failure, fail] = useState(false);
   const [tries, retry] = useState(0);
   useEffect(() => {
     let active = true;
+    mark(undefined);
+    lock(true);
     fail(false);
     api("inference").then(
       (state: Config) => {
-        if (active) set(state);
+        if (active) {
+          set(state);
+          lock(false);
+        }
       },
       () => {
-        if (active) fail(true);
+        if (active) {
+          fail(true);
+          lock(false);
+        }
       },
     );
     return () => {
       active = false;
     };
   }, [api, tries]);
+  useEffect(() => {
+    if (busy || !changed) return;
+    const timer = window.setTimeout(() => mark(undefined), 2400);
+    return () => clearTimeout(timer);
+  }, [busy, changed]);
   async function save(mode: Mode, codex_model: string, enhanced: boolean) {
-    if (busy || !config) return;
+    if (busy || !config || failure) return;
     const previous = config;
+    mark(
+      mode === previous.mode && codex_model === previous.codex_model
+        ? "score"
+        : "review",
+    );
     set({ ...previous, mode, codex_model, enhanced });
     lock(true);
     fail(false);
     try {
-      set(
-        await api("inference/config", "POST", { mode, codex_model, enhanced }),
-      );
+      const next: Config = await api("inference/config", "POST", {
+        mode,
+        codex_model,
+        enhanced,
+      });
+      if (
+        next.mode !== mode ||
+        next.codex_model !== codex_model ||
+        next.enhanced !== enhanced
+      )
+        throw Error();
+      set(next);
     } catch {
+      mark(undefined);
       set(previous);
       fail(true);
     } finally {
       lock(false);
     }
   }
+  const feedback = (section: "score" | "review") => (
+    <small className="inference-feedback" role="status">
+      {changed === section
+        ? busy
+          ? s("保存中…", "Saving…")
+          : s("已保存", "Saved")
+        : section === "score" && config && busy && !changed
+          ? s("正在读取…", "Loading…")
+          : ""}
+    </small>
+  );
   const enhanced = config?.enhanced ?? config?.mode === "local";
   const offline = s("本地排名复核可用", "Offline ranking check available");
   const ready = config?.reader === "configured";
@@ -131,7 +171,10 @@ export function InferenceSettings({
   ] as const;
   return (
     <section className="inference-panel" aria-labelledby="inference-title">
-      <h2 id="inference-title">{s("每条回复自动评分", "Automatic scoring")}</h2>
+      <h2 id="inference-title">
+        {s("每条回复自动评分", "Automatic scoring")}
+        {feedback("score")}
+      </h2>
       <p>
         {s(
           "自动评分只在本机运行，不占用额度。",
@@ -143,7 +186,7 @@ export function InferenceSettings({
         <>
           <fieldset
             className="inference-options"
-            disabled={busy}
+            disabled={busy || failure}
             aria-labelledby="inference-title"
           >
             {scorer.map(([key, name, help]) => (
@@ -197,6 +240,7 @@ export function InferenceSettings({
           )}
           <h2 className="pref-subhead" id="review-title">
             {s("手动复核一次", "Review on demand")}
+            {feedback("review")}
           </h2>
           <p>
             {s(
@@ -206,7 +250,7 @@ export function InferenceSettings({
           </p>
           <fieldset
             className="inference-options"
-            disabled={busy}
+            disabled={busy || failure}
             aria-labelledby="review-title"
           >
             {options.map(([key, name, help]) => (
@@ -232,7 +276,7 @@ export function InferenceSettings({
               {s("复核模型", "Review model")}
               <select
                 value={config.codex_model}
-                disabled={busy}
+                disabled={busy || failure}
                 onChange={(e) => void save("codex", e.target.value, enhanced)}
               >
                 {config.codex_models.map((name) => (
@@ -379,7 +423,12 @@ export function InferenceReview({
           </p>
         </div>
         {!preview && !result && (
-          <button type="button" disabled={busy} onClick={() => void run()}>
+          <button
+            type="button"
+            disabled={busy}
+            aria-busy={busy}
+            onClick={() => void run()}
+          >
             {busy
               ? s("处理中…", "Working…")
               : local
@@ -430,6 +479,7 @@ export function InferenceReview({
               type="button"
               className="inference-submit"
               disabled={busy}
+              aria-busy={busy}
               onClick={() => void run()}
             >
               {busy

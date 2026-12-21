@@ -73,9 +73,15 @@ test("automatic fingerprints score three local or website answers without copy a
             },
           ];
         } else if (path === "/api/probes/station/stop") {
+          await expect(button("正在停止…")).toBeDisabled();
           station.jobs[0].status = "cancelled";
           station.config.busy = false;
         } else if (path === "/api/probes/web/run") {
+          if (body.mode === "models") {
+            await expect(button("正在读取…")).toBeDisabled();
+            await expect(button("开始检测")).toBeDisabled();
+            await expect(button("提交中…")).toHaveCount(0);
+          }
           remote.job = {
             ...body,
             id: body.request_id,
@@ -325,9 +331,17 @@ test("number challenges, explicit consent and independent tokenizer retests", as
         if (action === "challenges")
           return route.fulfill({ json: { ticket, questions } });
         if (action === "score") return route.fulfill({ json: digital });
-        if (action === "config")
+        if (action === "config") {
+          await expect(
+            page.locator(".probe-access button[aria-busy=true]"),
+          ).toBeDisabled();
           Object.assign(config, body, { remaining: body.limit - config.used });
+        }
         if (action === "run") {
+          const area = body.job_id ? ".probe-jobs" : ".probe-manual-run";
+          await expect(
+            page.locator(area + " button[aria-busy=true]"),
+          ).toBeDisabled();
           if (body.job_id) job.status = "scheduled";
         }
       }
@@ -556,6 +570,7 @@ test("bundled bank generates and scores three prompts offline without any reques
     await page.locator("#trace-response").fill("[]");
     await trace.getByRole("button", { name: "本机比对 TraceOne" }).click();
     await expect(trace.getByRole("status")).toContainText("无法解析答卷");
+    await expect(trace).not.toContainText("已完成比对");
     await trace.getByRole("button", { name: "清空答卷" }).click();
     await expect(page.locator("#trace-response")).toHaveValue("");
     for (const width of [320, 1280]) {

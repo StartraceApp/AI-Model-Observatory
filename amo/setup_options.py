@@ -1,4 +1,4 @@
-"""Opt-in Windows setup. Only the paired local dashboard may change one component."""
+"""Explicit local setup for individual integrations or the monitoring preset."""
 
 import json
 import os
@@ -12,7 +12,7 @@ from typing import Literal
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, ConfigDict, StrictBool
 
-from . import codex_hook, receipt_setup, recovery
+from . import codex_hook, probe_queue, receipt_setup, recovery
 from .storage import Store, home
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,6 +22,25 @@ OPTIONS = {
     "receipts": "用普通图标接收 Codex 回执",
     "hook": "在回复旁显示指标链接",
     "terminal": "在终稿后提示型号",
+}
+# Do not expand this from DEFAULTS. Remote calls, raw storage, import, branches,
+# update preferences and data retention are never part of the local preset.
+RECOMMENDED = {
+    "monitor_enabled": True,
+    "recovery_enabled": True,
+    "capture_enabled": True,
+    "codex_enabled": True,
+    "features_enabled": True,
+    "receipts_enabled": True,
+    "rollouts_enabled": True,
+    "inference_enabled": True,
+    "probe_context_enabled": True,
+    "drift_enabled": True,
+    "reminders_enabled": True,
+    "desktop_reminders": True,
+    "reply_reminders": True,
+    "save_raw": False,
+    "store_vectors": False,
 }
 _lock = Lock()
 _errors = (
@@ -40,6 +59,18 @@ class ComponentChange(BaseModel):
     component: Literal["startup", "notifications", "receipts", "hook", "terminal"]
     enabled: StrictBool
     confirm: StrictBool
+
+
+class HookReview(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    confirm: StrictBool
+
+
+class RecommendedSetup(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    confirm: StrictBool
+    stop_storage: StrictBool = False
+    resume_retests: StrictBool = False
 
 
 def _supported():
@@ -135,9 +166,16 @@ def _component(name, enabled=None):
 
 def _state(store):
     info = dict.fromkeys(OPTIONS, "unavailable")
-    info.update(windows=os.name == "nt", connection="unattached", supervised=False)
-    if not _supported():
+    info.update(
+        windows=os.name == "nt",
+        supported=_supported(),
+        connection="unattached",
+        supervised=False,
+    )
+    if not info["supported"]:
         return info
+    with store.db() as db:
+        info["auto_retest"] = probe_queue.options(db)["auto"]
     record = recovery.registered(store.root)
     worker = record.get("worker") if record else None
     info["supervised"] = isinstance(worker, list) and worker[:1] == [os.getpid()]
@@ -159,6 +197,64 @@ def _state(store):
     return info
 
 
+def _supervise(store):
+    from . import cli
+
+    if os.name != "nt" or store.root != home():
+        return
+    with recovery.lifecycle(store.root):
+        worker = cli.managed()
+        if worker and worker.pid == os.getpid():
+            recovery.attach(store.root, worker)
+
+
+def _recommended(store, body):
+    from .background import configure
+
+    before = _state(store)
+    with store.db(True) as db:
+        old = store.settings(db)
+        if (old["save_raw"] or old["store_vectors"]) and not body.stop_storage:
+            raise HTTPException(409, "请先核对原文和语义向量的保存方式。")
+        if probe_queue.options(db)["auto"] and not body.resume_retests:
+            raise HTTPException(409, "请先核对已授权的自动复测。")
+        updates = {k: v for k, v in RECOMMENDED.items() if old[k] != v}
+        if updates:
+            configure(db, updates)
+
+    # A conflict in one Windows integration must not prevent independent work.
+    issues = {}
+    for name in OPTIONS:
+        if before[name] in ("absent", "repair"):
+            try:
+                _component(name, True)
+            except receipt_setup.SetupError as exc:
+                # These are the same operator-facing messages used for single changes.
+                issues[name] = str(exc)
+            except PermissionError:
+                issues[name] = "系统拒绝访问。请检查本机权限或联系设备管理员。"
+            except subprocess.TimeoutExpired:
+                issues[name] = "启动检查超时，请在「启动与接入」核对。"
+            except _errors:
+                issues[name] = "未能完成设置，请在「启动与接入」检查此项。"
+    if not before["supervised"]:
+        try:
+            _supervise(store)
+        except (OSError, SystemExit, ValueError):
+            pass
+    after = _state(store)
+    with store.db() as db:
+        settings = store.settings(db)
+    return {
+        "settings": settings,
+        "setup": after,
+        "issues": issues,
+        "changed": [
+            k for k in OPTIONS if after[k] == "installed" and before[k] != "installed"
+        ],
+    }
+
+
 def register_setup(app, store, origin):
     """Use create_app's local host, dashboard pairing and extension restrictions."""
 
@@ -166,10 +262,9 @@ def register_setup(app, store, origin):
     def get_setup():
         return _state(store)
 
-    @app.post("/api/setup/options")
-    def set_setup(request: Request, body: ComponentChange):
+    def require_local(request, confirm):
         if (
-            not body.confirm
+            not confirm
             or request.headers.get("origin") != origin
             or not request.client
             or request.client.host != "127.0.0.1"
@@ -177,6 +272,24 @@ def register_setup(app, store, origin):
             raise HTTPException(403, "请在本机设置页确认此项操作。")
         if not _supported():
             raise HTTPException(409, "仅支持当前 Windows 安装目录。")
+
+    @app.post("/api/setup/hook-review")
+    def check_hook_review(request: Request, body: HookReview):
+        from .hook_review import review
+
+        require_local(request, body.confirm)
+        with _lock:
+            return review()
+
+    @app.post("/api/setup/recommended")
+    def enable_setup(request: Request, body: RecommendedSetup):
+        require_local(request, body.confirm)
+        with _lock:
+            return _recommended(store, body)
+
+    @app.post("/api/setup/options")
+    def set_setup(request: Request, body: ComponentChange):
+        require_local(request, body.confirm)
         with _lock:
             try:
                 state = _component(body.component, body.enabled)
@@ -192,13 +305,11 @@ def register_setup(app, store, origin):
             return _state(store)
 
 
-def _open_panel(store):
+def _open_panel(store, *, review_hooks=False):
     from . import cli
 
     cli.start(store)
-    print("首次连接请在本机面板输入以下一次性配对码，五分钟内有效。", flush=True)
-    print(store.pairing(), flush=True)
-    cli.webbrowser.open(cli.URL)
+    cli.open_panel(store, review_hooks=review_hooks)
 
 
 def first_run():
@@ -219,7 +330,7 @@ def first_run():
     )
     print("  桌面诊断流可能含对话内容，仅在内存处理，保留型号、服务端指纹和关联摘要。")
     print(
-        "· 在当前用户的 hooks.json 添加回复指标链接，可在本机分析最终答复。需要在 Codex 审核。"
+        "· 在当前用户的 hooks.json 添加回复指标链接和终稿型号，可在本机分析最终答复。需要在 Codex 审核。"
     )
     try:
         accepted = input(
@@ -238,25 +349,31 @@ def first_run():
         if db.execute("SELECT 1 FROM settings WHERE name != 'salt' LIMIT 1").fetchone():
             print("检测到设置已更改，已保留用户选择。")
             return 0
-        configure(db, {"monitor_enabled": True})
+        configure(db, RECOMMENDED)
     print("已启用本机监控。")
-    for name in ("startup", "notifications", "receipts", "hook"):
+    review_hooks = False
+    for name, label in OPTIONS.items():
         try:
+            new_hook = name in ("hook", "terminal") and _component(name) == "absent"
             state = _component(name, True)
         except _errors:
             state = "unavailable"
         if state == "legacy":
-            print(OPTIONS[name], "· 已有旧版配置，已保留。请在 Codex 核对审核状态。")
+            print(label, "· 已有旧版配置，已保留。请在 Codex 核对审核状态。")
         elif state != "installed":
-            print(OPTIONS[name], "· 未完成，请在「数据与设置」核对。")
+            print(label, "· 未完成，请在「数据与设置」核对。")
         elif name == "receipts":
             print("原图标回执已配置。请完全退出 Codex（包括托盘）后重新打开。")
-        elif name == "hook":
-            print("请在 Codex 的 Hooks 或 /hooks 中审核星鉴的 UserPromptSubmit。")
+        elif name in ("hook", "terminal"):
+            review_hooks |= new_hook
+            print(
+                "请在 Codex 的 Hooks 或 /hooks 中审核星鉴的",
+                "Stop" if name == "terminal" else "UserPromptSubmit",
+            )
         else:
-            print(OPTIONS[name], "· 已启用")
+            print(label, "· 已启用")
     try:
-        _open_panel(store)
+        _open_panel(store, review_hooks=review_hooks)
     except (OSError, sqlite3.Error, SystemExit):
         print("未能自动打开星鉴，请稍后双击 Start.cmd。")
     return 0

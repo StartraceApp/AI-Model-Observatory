@@ -105,35 +105,52 @@ def observed(index, ids, since, until, *, final, witnessed=False):
         if not epoch or since < datetime.fromisoformat(epoch):
             return {}
         key = PREFIX + index.key("receipt", epoch, ids[-1])
-        row = db.execute("SELECT state FROM cursors WHERE id=?", (key,)).fetchone()
-        if not row:
-            return {}
-        data = json.loads(row[0])
-        at = datetime.fromisoformat(data["updated"])
-        # The writes of the native usage record and the receipt run independently.
-        if (
-            at < since - timedelta(seconds=1)
-            or at > until + timedelta(seconds=20)
-            or datetime.now(UTC) - at > TTL
-        ):
-            return {}
-        if data.get("conflict"):
-            return {"routing_conflict": True}
-        model = _name(data.get("model"))
-        header = _name(data.get("header"))
-        if not final:
-            return {"step_model": header or model} if header or model else {}
-        if not data.get("terminal") or not (data.get("final") or witnessed):
-            return {}
-        result = {
-            k: v
-            for k, v in (("response_model", model), ("response_header_model", header))
-            if v
-        }
-        merge_fingerprints(result, data)
-        return result
+        return _read_receipt(db, key, since, until, final=final, witnessed=witnessed)
     except (OSError, ValueError, KeyError, AttributeError, TypeError, sqlite3.Error):
         return {}
+
+
+def _read_receipt(db, key, since, until, *, final, witnessed=False):
+    row = db.execute("SELECT state FROM cursors WHERE id=?", (key,)).fetchone()
+    if not row:
+        return {}
+    data = json.loads(row[0])
+    at = datetime.fromisoformat(data["updated"])
+    # The writes of the native usage record and the receipt run independently.
+    if (
+        at < since - timedelta(seconds=1)
+        or at > until + timedelta(seconds=20)
+        or datetime.now(UTC) - at > TTL
+    ):
+        return {}
+    if data.get("conflict"):
+        return {"routing_conflict": True}
+    model = _name(data.get("model"))
+    header = _name(data.get("header"))
+    if not final:
+        return {"step_model": header or model} if header or model else {}
+    if not data.get("terminal") or not (data.get("final") or witnessed):
+        return {}
+    result = {
+        k: v
+        for k, v in (("response_model", model), ("response_header_model", header))
+        if v
+    }
+    merge_fingerprints(result, data)
+    return result
+
+
+def preview_step(index, key, since, until):
+    """Join the last observed request even when its receipt arrived after the scan."""
+    if not isinstance(key, str) or not key.startswith(PREFIX):
+        return {}
+    try:
+        epoch = enabled(index.db)
+        if epoch and since >= datetime.fromisoformat(epoch):
+            return _read_receipt(index.db, key, since, until, final=False)
+    except (OSError, ValueError, KeyError, AttributeError, TypeError, sqlite3.Error):
+        pass
+    return {}
 
 
 def merge_fingerprints(result, other):

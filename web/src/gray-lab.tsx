@@ -105,7 +105,9 @@ function useQuickTest(api: LocalApi, visible: boolean) {
   const [sending, setSending] = useState(false);
   const [failed, setFailed] = useState(false);
   const [attempt, refresh] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
   const generation = useRef(0);
+  const submitting = useRef(false);
   useEffect(() => {
     if (!visible || sending) return;
     let timer: number;
@@ -121,6 +123,8 @@ function useQuickTest(api: LocalApi, visible: boolean) {
         if (pending(state.job) || state.reason === "busy") wait = 1800;
       } catch {
         if (version === generation.current) setOffline(true);
+      } finally {
+        if (version === generation.current) setRefreshing(false);
       }
       if (version === generation.current) timer = window.setTimeout(read, wait);
     }
@@ -132,6 +136,8 @@ function useQuickTest(api: LocalApi, visible: boolean) {
   }, [api, visible, sending, attempt]);
 
   async function run(pack_id: string, model: string) {
+    if (submitting.current || offline || pending(data?.job)) return;
+    submitting.current = true;
     generation.current++;
     setSending(true);
     setFailed(false);
@@ -143,11 +149,12 @@ function useQuickTest(api: LocalApi, visible: boolean) {
       setData(state);
       setOffline(false);
     } catch {
-      // A lost response may already have consumed the daily reservation.
+      // A lost response may already have consumed a subscription request.
       // Refresh status only, never repeat the submission.
       setOffline(true);
       setFailed(true);
     } finally {
+      submitting.current = false;
       setSending(false);
     }
   }
@@ -157,7 +164,11 @@ function useQuickTest(api: LocalApi, visible: boolean) {
     sending,
     failed,
     run,
-    refresh: () => refresh((n) => n + 1),
+    refreshing,
+    refresh: () => {
+      setRefreshing(true);
+      refresh((n) => n + 1);
+    },
   };
 }
 
@@ -196,8 +207,13 @@ function QuickTest({
       return (
         <>
           {t("灰测状态暂不可用。")}
-          <button type="button" onClick={test.refresh}>
-            {t("刷新")}
+          <button
+            type="button"
+            disabled={test.refreshing}
+            aria-busy={test.refreshing}
+            onClick={test.refresh}
+          >
+            {test.refreshing ? t("正在刷新…") : t("刷新")}
           </button>
         </>
       );
@@ -725,6 +741,7 @@ export function GrayLab({ api, mode }: { api: LocalApi; mode: Mode }) {
                     {t("题库版本")}
                     <select
                       value={pack.id}
+                      disabled={test.sending || pending(test.data?.job)}
                       onChange={(e) => setActive(e.target.value)}
                     >
                       {packs.map((p) => (
@@ -742,20 +759,23 @@ export function GrayLab({ api, mode }: { api: LocalApi; mode: Mode }) {
                 {weekly && (
                   <div className="lab-weekly">
                     <span role="status">
-                      {saveError
-                        ? t("设置未保存，请重试。")
-                        : !weekly.automatic
-                          ? t("更新只读取公开资料，不调用模型。")
-                          : weekly.updating
-                            ? t("正在核对新题…")
-                            : weekly.failed
-                              ? t("新题暂不可用，保留原题并稍后重试。")
-                              : t("下次更新 {date}", { date: weekly.due })}
+                      {changing
+                        ? t("保存中…")
+                        : saveError
+                          ? t("设置未保存，请重试。")
+                          : !weekly.automatic
+                            ? t("更新只读取公开资料，不调用模型。")
+                            : weekly.updating
+                              ? t("正在核对新题…")
+                              : weekly.failed
+                                ? t("新题暂不可用，保留原题并稍后重试。")
+                                : t("下次更新 {date}", { date: weekly.due })}
                     </span>
                     <button
                       type="button"
                       role="switch"
                       aria-checked={weekly.automatic}
+                      aria-busy={changing}
                       disabled={changing}
                       onClick={toggleWeekly}
                     >

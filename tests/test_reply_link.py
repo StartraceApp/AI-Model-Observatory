@@ -175,6 +175,7 @@ def test_footer_uses_one_clickable_line_for_this_turn(monitored_chat):
         assert "耗时" not in text and "用时" not in text
         assert text.count("http://") == 1
         assert f"amo.reply_snapshot {turn} --thread {thread}" in text
+        assert "--preview" in text and "--transcript" not in text
         assert "Markdown 链接时原样输出" in text
         assert "成功但无输出时省略指标行" in text
         assert "纯代码、结构化输出" in text
@@ -363,8 +364,18 @@ def test_caption_service_scores_active_draft_without_saving_it(
                 )
                 + "\n"
             )
-    monkeypatch.setattr("amo.reply_snapshot.rollout_path", lambda root, tid: path)
-    monkeypatch.setattr("amo.reply_snapshot.logged_models", lambda *args: [])
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("draft scoring accessed Codex session data")
+
+    for name in (
+        "session_root",
+        "rollout_path",
+        "snapshot",
+        "logged_models",
+        "receipts",
+    ):
+        monkeypatch.setattr("amo.reply_snapshot." + name, forbidden)
     draft = "这是一个本地测试，统计这段内容的结构特征。每一份样本都有独立的标识。\n\n另外两段也已记录。"
     features = extract(draft)
     with store.db(True) as db:
@@ -408,6 +419,22 @@ def test_caption_service_scores_active_draft_without_saving_it(
         client.post(CAPTION_PATH, headers=headers, content="a" * 500001).status_code
         == 413
     )
+    from amo.monitor_capture import MainTail
+
+    with store.db() as db:
+        settings = store.settings(db)
+    epoch = (start - timedelta(hours=1)).isoformat()
+    header, *events = path.read_text(encoding="utf8").splitlines()
+    path.write_text(
+        json.dumps(dict(json.loads(header), timestamp=epoch))
+        + "\n"
+        + "\n".join(events)
+        + "\n",
+        encoding="utf8",
+    )
+    tail = MainTail(store, path, epoch)
+    tail.read(settings, datetime.now(UTC))
+    assert client.post(CAPTION_PATH, headers=headers, content="   ").text == ""
     response = client.post(CAPTION_PATH, headers=headers, content=draft)
     assert (
         response.status_code == 200 and response.headers["cache-control"] == "no-store"
@@ -416,7 +443,22 @@ def test_caption_service_scores_active_draft_without_saving_it(
         response.text
         == f"[配置 selected · 回报未捕获 · 指纹 fixture-a（100%） · fixture-b（100%）]({url})"
     )
-    monkeypatch.setattr("amo.reply_snapshot.logged_models", lambda *args: ["reported"])
+    with path.open("a", encoding="utf8") as stream:
+        stream.write(
+            json.dumps(
+                {
+                    "type": "event_msg",
+                    "timestamp": datetime.now(UTC).isoformat(),
+                    "payload": {
+                        "type": "model_rerouted",
+                        "turn_id": turn,
+                        "to_model": "reported",
+                    },
+                }
+            )
+            + "\n"
+        )
+    tail.read(settings, datetime.now(UTC))
     assert (
         client.post(CAPTION_PATH, headers=headers, content=draft).text
         == f"[配置 selected · 本轮回报 reported · ⚠ 回报不符]({url})"

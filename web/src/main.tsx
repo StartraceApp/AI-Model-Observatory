@@ -10,7 +10,8 @@ import { CodexStudy } from "./codex-study";
 import { CodexMonitor, type MonitorReport } from "./codex-monitor";
 import { DashboardBar, MonitorHome } from "./monitor-home";
 import { GrayLab, labMode } from "./gray-lab";
-import { Preferences } from "./preferences";
+import { Preferences, QuickSetup } from "./preferences";
+import { usePanelConnection } from "./connection";
 import { InferenceReview } from "./inference";
 import { Glyph, modelView, monitorHash, recordSummary, type ModelSummary } from "./reply-match";
 import { IdentityCheck } from "./identity-check";
@@ -29,6 +30,22 @@ import "./dubias-lab.css";
 import "./station.css";
 import "./model-inventory.css";
 import "./preferences.css";
+
+// Native activation covers mouse, touch, Enter and Space. A brief ink pulse
+// acknowledges the press, independent of the operation's eventual outcome.
+document.addEventListener("click", (event) => {
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+  const control = target.closest(
+    'button:enabled, a[href], summary, [role="button"], input:is([type="checkbox"],[type="radio"]):enabled',
+  );
+  if (!control || control.closest('[inert],[aria-disabled="true"],:disabled')) return;
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  control.animate?.([
+    { boxShadow: "inset 0 0 0 2px color-mix(in srgb, var(--accent) 55%, currentColor 45%)" },
+    { boxShadow: "inset 0 0 0 2px transparent" },
+  ], { duration: reduced ? 120 : 340, easing: "ease-out" });
+}, true);
 
 // The local monitor, pairing and per-reply views don't use ECharts.
 const Trends = React.lazy(() => import("./plots").then(m => ({ default: m.Trends })));
@@ -152,6 +169,7 @@ function WebAudit() {
       <h2>{t("网页采集核查")}</h2>
       <button
         disabled={result?.pending}
+        aria-busy={result?.pending}
         onClick={() => {
           set({ pending: true });
           api("web-audit")
@@ -159,7 +177,7 @@ function WebAudit() {
             .catch(() => set({ error: true }));
         }}
       >
-        {t("核查最近24小时")}
+        {t(result?.pending ? "正在核查…" : "核查最近24小时")}
       </button>
       {result?.error && <p role="alert">{t("核查失败")}</p>}
       {result?.messages === 0 && <p>{t("没有在线样本，网页链路待验证。")}</p>}
@@ -273,6 +291,16 @@ function Catalog({ revision }: { revision: string }) {
   );
 }
 
+// Consume the launch fragment before mounting any route. Never keep an invite
+// in history, persistent storage, a deep link or an HTTP request URL.
+function takeInvite() {
+  if (!location.hash.startsWith("#connect=")) return "";
+  const match = /^#connect=(panel-[0-9a-f]{40})(&review=hooks)?$/.exec(location.hash);
+  const landing = match?.[2] ? "#analysis-settings?section=system&review=hooks" : "";
+  history.replaceState(null, "", location.pathname + landing);
+  return match?.[1] ?? "";
+}
+let invite = takeInvite();
 let token = localStorage.getItem("amo") || "";
 async function request(
   path: string,
@@ -280,18 +308,29 @@ async function request(
   body?: unknown,
   signal?: AbortSignal,
 ) {
+  // A timeout does not cancel work already accepted by the local service.
+  // Never resubmit on the user's behalf. Allow extra time for Windows setup.
+  const wait = path.startsWith("setup/") && method !== "GET" ? 180_000
+    : method !== "GET" || path.startsWith("export/") ? 120_000 : 35_000;
+  const timeout = AbortSignal.timeout(wait);
   const response = await fetch("/api/" + path, {
-    signal,
+    signal: signal && AbortSignal.any ? AbortSignal.any([signal, timeout]) : signal ?? timeout,
     method,
+    redirect: "error",
     headers: {
       Authorization: "Bearer " + token,
       ...(body ? { "Content-Type": "application/json" } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
+  }).catch((error) => {
+    if (error?.name === "AbortError") throw error;
+    throw new Error(method === "GET"
+      ? "未能读取星鉴状态，请检查后台连接。"
+      : "暂时无法确认结果，请先刷新状态，避免重复提交。");
   });
   if (!response.ok) {
     if (response.status === 401 && path !== "pair") {
-      localStorage.removeItem("amo");
+      if (localStorage.getItem("amo") === token) localStorage.removeItem("amo");
       location.reload();
     }
     throw Object.assign(new Error(
@@ -304,9 +343,27 @@ async function request(
 async function api(path: string, method = "GET", body?: unknown) {
   return (await request(path, method, body)).json();
 }
-function Login() {
+async function pairPanel(code: string) {
+  const response = await request("pair", "POST", { code }, AbortSignal.timeout(12000));
+  const data = await response.json();
+  if (!data.token || typeof data.token !== "string") throw new Error();
+  localStorage.setItem("amo", data.token);
+  token = data.token;
+}
+
+function Login({ failed }: { failed: boolean }) {
   const { t, message } = useI18n();
   const [error, setError] = useState("");
+  const [pairing, setPairing] = useState(false);
+  useEffect(() => {
+    // Start.cmd may have paired the same browser in a separate tab.
+    const resume = (e: StorageEvent) => {
+      if (e.storageArea === localStorage && e.key === "amo" && e.newValue) location.reload();
+    };
+    window.addEventListener("storage", resume);
+    if (localStorage.getItem("amo")) location.reload();
+    return () => window.removeEventListener("storage", resume);
+  }, []);
   return (
     <main className="login pair-stage">
       <div className="pair-bar"><OrbitBrand/><LanguagePicker /></div>
@@ -315,18 +372,24 @@ function Login() {
         <section>
         <h1>{t("连接本地观测台")}</h1>
         <p>
-          {t("在 Windows 中双击项目目录里的 Pair.cmd，或在项目终端运行 amo pair。将五分钟内有效的配对码填在下方。")}
+          {t(failed ? "自动连接未完成。请重新打开 Start.cmd，或在下方手动连接。" : "双击星鉴目录里的 Start.cmd，默认浏览器会自动连接。")}
+        </p>
+        <p>
+          {t("手动连接时，双击 Pair.cmd 或运行 amo pair，输入五分钟内有效的配对码。")}
         </p>
         <form
           onSubmit={async (e) => {
             e.preventDefault();
+            if (pairing) return;
+            const code = String(new FormData(e.currentTarget).get("code") || "").trim();
+            setPairing(true);
+            setError("");
             try {
-              const code = new FormData(e.currentTarget).get("code");
-              token = (await api("pair", "POST", { code })).token;
-              localStorage.setItem("amo", token);
+              await pairPanel(code);
               location.reload();
-            } catch (err) {
-              setError(errorMessage(err));
+            } catch {
+              setError("连接未完成。请确认星鉴正在运行，用 Pair.cmd 获取新配对码。");
+              setPairing(false);
             }
           }}
         >
@@ -334,13 +397,16 @@ function Login() {
             {t("配对码")}
             <input
               name="code"
+              disabled={pairing}
               autoFocus
               required
               autoComplete="off"
               type="password"
             />
           </label>
-          <button className="primary">{t("连接观测台")}</button>
+          <button className="primary" disabled={pairing} aria-busy={pairing}>
+            {t(pairing ? "正在连接本机星鉴…" : "连接观测台")}
+          </button>
         </form>
         <p role="alert">{message(error)}</p>
       </section>
@@ -622,6 +688,7 @@ function Details({
   feedback,
   close,
   action,
+  pending = "",
   standalone = false,
   candidate = "",
   finalScores = false,
@@ -630,6 +697,7 @@ function Details({
   feedback: React.ReactNode;
   close: () => void;
   action?: (path: string, method: string, body?: unknown) => Promise<void>;
+  pending?: string;
   standalone?: boolean;
   candidate?: string;
   finalScores?: boolean;
@@ -713,13 +781,17 @@ function Details({
         {action && r.phase === "final" && (
           <div className="actions">
             <button
+              disabled={!!pending}
+              aria-busy={pending.endsWith("decision=approved")}
               onClick={() =>
                 action("records/" + r.id + "/review?decision=approved", "POST")
               }
             >
-              {t("审核纳入候选")}
+              {t(pending.endsWith("decision=approved") ? "正在处理…" : "审核纳入候选")}
             </button>
             <button
+              disabled={!!pending}
+              aria-busy={pending.endsWith("decision=quarantined")}
               onClick={() =>
                 action(
                   "records/" + r.id + "/review?decision=quarantined",
@@ -727,10 +799,10 @@ function Details({
                 )
               }
             >
-              {t("隔离")}
+              {t(pending.endsWith("decision=quarantined") ? "正在处理…" : "隔离")}
             </button>
-            <button onClick={() => action("baselines/" + r.profile, "POST")}>
-              {t("冻结同层基线")}
+            <button disabled={!!pending} aria-busy={pending.startsWith("baselines/")} onClick={() => action("baselines/" + r.profile, "POST")}>
+              {t(pending.startsWith("baselines/") ? "正在处理…" : "冻结同层基线")}
             </button>
           </div>
         )}
@@ -765,12 +837,14 @@ function Details({
         </p>
         {action && <button
           className="danger"
+          disabled={!!pending}
+          aria-busy={pending === "records/" + r.id}
           onClick={() => {
             if (confirm(t("删除这条回复并移除相关画像基线？")))
               void action("records/" + r.id, "DELETE");
           }}
         >
-          {t("删除记录")}
+          {t(pending === "records/" + r.id ? "正在处理…" : "删除记录")}
         </button>}
         </ReplyBreakdown>
       </aside>
@@ -797,6 +871,7 @@ function Diagnostics({
   initialClient: string;
 }) {
   const { t, label, dimensions, message } = useI18n();
+  const [pending, lock] = useState("");
   const [q, setQ] = useState({
     dimension: "math",
     difficulty: 2,
@@ -823,7 +898,7 @@ function Diagnostics({
       <section>
         <h2>{t("手动能力诊断")}</h2>
         <p>{t("提交题目可能消耗客户端额度。编程题需在命令行隔离评分。")}</p>
-        <div className="actions">
+        <div className="actions" inert={!!pending}>
           <select
             aria-label={t("能力维度")}
             value={q.dimension}
@@ -857,17 +932,22 @@ function Diagnostics({
             </label>
           ))}
           <button
-            disabled={!data.settings.active_enabled}
+            disabled={!data.settings.active_enabled || !!pending}
+            aria-busy={pending === "preview"}
             className="primary"
             onClick={async () => {
+              lock("preview");
+              setResult("");
               try {
                 setPreview(await api("diagnostics/preview", "POST", q));
               } catch (e) {
                 setResult(errorMessage(e));
+              } finally {
+                lock("");
               }
             }}
           >
-            {t("生成题目")}
+            {t(pending === "preview" ? "正在生成…" : "生成题目")}
           </button>
         </div>
         {!data.settings.active_enabled && (
@@ -880,7 +960,7 @@ function Diagnostics({
               <summary>{t("请求预算")}</summary>
               <pre>{JSON.stringify(preview.budget, null, 2)}</pre>
             </details>
-            <div className="actions">
+            <div className="actions" inert={!!pending}>
               <select
                 aria-label={t("诊断客户端")}
                 value={client}
@@ -908,13 +988,17 @@ function Diagnostics({
               </label>
             </div>
             <textarea
+              disabled={!!pending}
               placeholder={t("粘贴本次回答")}
               value={answer}
               onChange={(e) => setAnswer(e.target.value)}
             />
             <button
-              disabled={!answer || !target}
+              disabled={!answer || !target || !!pending}
+              aria-busy={pending === "score"}
               onClick={async () => {
+                lock("score");
+                setResult("");
                 try {
                   const res = await api("diagnostics/score", "POST", {
                     item: q,
@@ -933,10 +1017,12 @@ function Diagnostics({
                   reload();
                 } catch (e) {
                   setResult(errorMessage(e));
+                } finally {
+                  lock("");
                 }
               }}
             >
-              {t("本地评分")}
+              {t(pending === "score" ? "评分中…" : "本地评分")}
             </button>
           </>
         )}
@@ -979,9 +1065,13 @@ function Diagnostics({
                   : t("证据不足")}
             </p>
             <button
+              disabled={!!pending}
+              aria-busy={pending === r.profile}
               onClick={async () => {
                 if (!confirm(t("确认该组历史验证样本适合作为稳定基线？")))
                   return;
+                lock(r.profile);
+                setResult("");
                 try {
                   const b = await api("baselines/" + r.profile, "POST");
                   setResult(
@@ -990,10 +1080,12 @@ function Diagnostics({
                   reload();
                 } catch (e) {
                   setResult(errorMessage(e));
+                } finally {
+                  lock("");
                 }
               }}
             >
-              {t("审核并冻结该组基线")}
+              {t(pending === r.profile ? "正在处理…" : "审核并冻结该组基线")}
             </button>
             {r.drift && <pre>{JSON.stringify(r.drift, null, 2)}</pre>}
           </div>
@@ -1022,9 +1114,16 @@ function App({ hash, query }: { hash: string; query: URLSearchParams }) {
   const page = hash === "#analysis-monitor" ? 0 : viewHashes.indexOf(hash);
   const lab = labMode(hash);
   const [data, setData] = useState<State>(),
-    [connected, setConnected] = useState(false),
     [notice, setNotice] = useState(""),
     [detail, setDetail] = useState<Row>();
+  const [pending, lock] = useState("");
+  const latestDetail = React.useRef(0);
+  const [opening, setOpening] = useState(false);
+  function closeDetail() {
+    latestDetail.current++;
+    setOpening(false);
+    setDetail(undefined);
+  }
   // Timeline filters belong to that tab. They must never hide records in analysis.
   const [timeline, setTimeline] = useState({ client: "codex", source: "", model: "", offset: 0 });
   const [analysis, setAnalysis] = useState({ client: "", source: "", model: "", offset: 0 });
@@ -1034,67 +1133,66 @@ function App({ hash, query }: { hash: string; query: URLSearchParams }) {
   const offset = page < 0 ? 0 : filters.offset;
   const setOffset = (offset: number) => setFilters({ ...filters, offset });
   React.useLayoutEffect(() => {
-    setDetail(undefined);
+    closeDetail();
     setNotice("");
     window.scrollTo(0, 0);
   }, [hash]);
-  const reload = () =>
-    api("state?offset=" + offset)
-      .then(setData)
-      .catch((e) => setNotice(errorMessage(e)));
-  useEffect(() => {
-    let done = false,
-      ws: WebSocket,
-      timer: number;
-    function connect() {
-      ws = new WebSocket("ws://" + location.host + "/api/live");
-      ws.onopen = () => ws.send(token);
-      ws.onmessage = (e) => {
-        setConnected(true);
-        if (JSON.parse(e.data).changed) void reload();
-      };
-      ws.onclose = () => {
-        setConnected(false);
-        if (!done) timer = window.setTimeout(connect, 2500);
-      };
-    }
-    void reload();
-    connect();
-    return () => {
-      done = true;
-      clearTimeout(timer);
-      ws.close();
-    };
-  }, [offset]);
+  const latestRead = React.useRef(0);
+  const readState = async () => {
+    const id = ++latestRead.current;
+    const response = await request("state?offset=" + offset, "GET", undefined, AbortSignal.timeout(12000));
+    const state = await response.json();
+    if (latestRead.current === id) setData(state);
+  };
+  const reload = () => readState().catch((e) => setNotice(errorMessage(e)));
+  const { connected, polling, notice: connectionNotice } = usePanelConnection(token, offset, readState);
+  const configured = (settings: State["settings"]) => {
+    latestRead.current++;
+    setData(current => current && ({ ...current, settings }));
+  };
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setDetail(undefined);
+      if (e.key === "Escape") closeDetail();
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, []);
-  const open = (id: string) =>
-    api("records/" + id + "?explain=")
-      .then(setDetail)
-      .catch((e) => setNotice(errorMessage(e)));
+  const open = async (id: string) => {
+    const current = ++latestDetail.current;
+    setOpening(true);
+    try {
+      const next = await api("records/" + id + "?explain=");
+      if (current === latestDetail.current) setDetail(next);
+    } catch (e) {
+      if (current === latestDetail.current) setNotice(errorMessage(e));
+    } finally {
+      if (current === latestDetail.current) setOpening(false);
+    }
+  };
   async function action(path: string, method: string, body?: unknown) {
+    if (pending) return;
+    const current = latestDetail.current;
+    lock(path);
+    setNotice("");
     try {
       const result = await api(path, method, body);
       setNotice(
         result.calibrated === false ? "基线已冻结，校准证据不足。" : "已保存",
       );
-      if (detail) {
-        if (method === "DELETE") setDetail(undefined);
+      if (detail && latestDetail.current === current) {
+        if (method === "DELETE") closeDetail();
         else await open(detail.id);
       }
       await reload();
     } catch (e) {
       setNotice(errorMessage(e));
+    } finally {
+      lock("");
     }
   }
   if (!data)
     return (
-      <main className="login">{message(notice) || t("正在连接本地服务…")}</main>
+      <main className="login">{connectionNotice || message(notice) || t("正在连接本地服务…")}</main>
     );
   const rows = data.records.filter(
     (r) =>
@@ -1106,21 +1204,19 @@ function App({ hash, query }: { hash: string; query: URLSearchParams }) {
     ids = new Set(rows.map((r) => r.id)),
     events = data.changes.filter((c) => ids.has(c.reply_id));
   async function download(kind: string) {
-    try {
-      const res = await request(
-        "export/" + kind + "?" + new URLSearchParams({ client, source, model }),
-      );
-      const url = URL.createObjectURL(await res.blob());
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "amo." + kind;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch (e) {
-      setNotice(errorMessage(e));
-    }
+    const res = await request(
+      "export/" + kind + "?" + new URLSearchParams({ client, source, model }),
+    );
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "amo." + kind;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  const feedback = notice ? (
+  const feedback = opening ? (
+    <div role="status" className="notice opening-record">{t("正在读取…")}</div>
+  ) : notice ? (
     <div role="status" className="notice">
       {message(notice)}
       <button onClick={() => setNotice("")}>{t("关闭")}</button>
@@ -1137,15 +1233,19 @@ function App({ hash, query }: { hash: string; query: URLSearchParams }) {
         active={lab ? "lab" : page < 0 ? "overview" : page === 1 ? "timeline" : page === 6 ? "settings" : "analysis"}
         inert={!!detail}
       />
-      {lab ? <GrayLab api={api} mode={lab} /> : page < 0 ? (
+      {connectionNotice}
+      {lab ? <GrayLab api={api} mode={lab} /> : page < 0 ? (<>
+        {!query.has("reply") && <QuickSetup home api={api} settings={data.settings}
+          connected={connected} onConfigured={configured} />}
         <MonitorHome
+          key={String(data.settings.monitor_enabled)}
           query={query}
           load={loadCodexMonitor}
           loadRecord={loadRecord}
           records={data.records}
           total={data.total}
           connected={connected}
-          refreshRecords={() => void reload()}
+          refreshRecords={readState}
           remindersEnabled={data.settings.reminders_enabled !== false}
           desktopReminders={data.settings.desktop_reminders !== false}
           replyReminders={data.settings.reply_reminders !== false}
@@ -1157,7 +1257,7 @@ function App({ hash, query }: { hash: string; query: URLSearchParams }) {
             }));
           }}
         />
-      ) : (
+      </>) : (
     <div className="shell">
       {page !== 1 && page !== 6 && (
         <nav className="analysis-nav" aria-label={t("详细分析")} inert={!!detail}>
@@ -1180,7 +1280,7 @@ function App({ hash, query }: { hash: string; query: URLSearchParams }) {
           <div className="instance-line">
             <small>{t("本地实例")} · v{data.version}</small>
             <span className={connected ? "online" : ""}>
-              {connected ? t("实时连接") : t("等待重连")}
+              {polling ? t("定时刷新") : connected ? t("实时连接") : t("等待重连")}
             </span>
           </div>
         </header>
@@ -1387,6 +1487,8 @@ function App({ hash, query }: { hash: string; query: URLSearchParams }) {
                   <p key={b.profile + b.version}>
                     {b.profile.slice(0, 12)} · v{b.version} · {date(b.created)}{" "}
                     <button
+                      disabled={!!pending}
+                      aria-busy={pending === "baselines/" + b.profile + "?restore=" + b.version}
                       onClick={() =>
                         action(
                           "baselines/" + b.profile + "?restore=" + b.version,
@@ -1394,7 +1496,7 @@ function App({ hash, query }: { hash: string; query: URLSearchParams }) {
                         )
                       }
                     >
-                      {t("恢复为新版本")}
+                      {t(pending === "baselines/" + b.profile + "?restore=" + b.version ? "正在处理…" : "恢复为新版本")}
                     </button>
                   </p>
                 ))
@@ -1435,10 +1537,14 @@ function App({ hash, query }: { hash: string; query: URLSearchParams }) {
         {page === 6 && (
           <Preferences
             api={api}
+            onConfigured={configured}
             settings={data.settings}
             connected={connected}
             download={download}
-            clear={() => action("data?confirm=CLEAR", "DELETE")}
+            clear={async () => {
+              await api("data?confirm=CLEAR", "DELETE");
+              await reload();
+            }}
             save={async (patch) => {
               await api("settings", "POST", patch);
               setData((current) => current && ({
@@ -1468,7 +1574,8 @@ function App({ hash, query }: { hash: string; query: URLSearchParams }) {
           key={detail.id}
           r={detail}
           feedback={feedback}
-          close={() => setDetail(undefined)}
+          close={closeDetail}
+          pending={pending}
           action={action}
         />
       )}
@@ -1505,7 +1612,7 @@ function ReplyPage({ id, candidate, finalScores }: { id: string; candidate: stri
   </section></main>;
 }
 
-function DashboardRoute() {
+function DashboardRoute({ failed }: { failed: boolean }) {
   const [hash, setHash] = useState(location.hash);
   React.useLayoutEffect(() => {
     if (hash.startsWith("#reply/")) window.scrollTo(0, 0);
@@ -1515,7 +1622,7 @@ function DashboardRoute() {
     window.addEventListener("hashchange", update);
     return () => window.removeEventListener("hashchange", update);
   }, []);
-  if (!token) return <Login />;
+  if (!token) return <Login failed={failed} />;
   const [path, params] = hash.split("?", 2);
   const query = new URLSearchParams(params);
   // Bare #reply links are embedded in old and new chat footers. Only an
@@ -1531,6 +1638,26 @@ function DashboardRoute() {
   return <App hash={path || "#codex-monitor"} query={query} />;
 }
 
+function Panel() {
+  const { t } = useI18n();
+  const [state, setState] = useState(invite ? "connecting" : "ready");
+  useEffect(() => {
+    if (!invite) return;
+    const code = invite;
+    invite = "";
+    pairPanel(code).then(() => setState("ready"), () => setState("failed"));
+  }, []);
+  if (state === "connecting") {
+    return <main className="login pair-stage">
+      <div className="pair-bar"><OrbitBrand /></div>
+      <div className="pair-body"><OrbitArt /><section>
+        <h1 role="status">{t("正在连接本机星鉴…")}</h1>
+      </section></div>
+    </main>;
+  }
+  return <DashboardRoute failed={state === "failed"} />;
+}
+
 createRoot(document.getElementById("root")!).render(
-  <LanguageProvider><ThemeProvider><DashboardRoute /></ThemeProvider></LanguageProvider>,
+  <LanguageProvider><ThemeProvider><Panel /></ThemeProvider></LanguageProvider>,
 );

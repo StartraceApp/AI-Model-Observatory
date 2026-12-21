@@ -10,6 +10,13 @@
   margin: 0;
   border: 0;
 }
+.inference-panel .inference-feedback:not(:empty) {
+  margin-inline-start: 10px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--accent);
+  white-space: nowrap;
+}
 .inference-panel .inference-option {
   display: flex;
   align-items: center;

@@ -1,8 +1,12 @@
 """Exercise user opt-in without ever touching the real registry or desktop."""
 
+import io
+import json
 import os
 import sys
+from contextlib import nullcontext
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -55,6 +59,86 @@ def test_explicit_enable_idempotent_and_reversible(profile, monkeypatch):
     # forwards to Codex without diagnostics until the next Windows sign-in.
     assert binary.is_file() and not binary.with_name("enabled").exists()
     assert env.read() is None and len(env.changes) == 2
+
+
+@pytest.mark.parametrize("scenario", ["ok", "rpc_error", "fallback", "timeout"])
+def test_real_entry_requires_isolated_handshake(tmp_path, monkeypatch, scenario):
+    for name in (setup.KEY, *setup.OTHER):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "user"))
+    monkeypatch.setenv("OPENAI_API_KEY", "fixture")
+    root = tmp_path / "windows" / "DesktopReceipt"
+    env = Environment()
+    monkeypatch.setattr(observed, "locate", lambda: (None, tmp_path / "codex.exe"))
+
+    def build(folder):
+        path = folder / setup.APP
+        path.write_bytes(b"stub")
+        return path
+
+    def version(cmd, *, env, cwd, **kwargs):
+        assert cmd[1:] == ["--version"]
+        assert "OPENAI_API_KEY" not in env
+        assert Path(env["CODEX_HOME"]) == cwd / "codex"
+        return SimpleNamespace(returncode=0, stdout=b"codex-cli 1.2.3")
+
+    sent, killed, work = [], [], []
+
+    class Pipe(io.BytesIO):
+        def write(self, data):
+            sent.append(json.loads(data)["method"])
+            return super().write(data)
+
+    def launch(cmd, *, env, cwd, **kwargs):
+        work.append(cwd)
+        assert Path(cmd[0]).with_name("enabled").is_file()
+        assert Path(env["AMO_HOME"]) == cwd / "amo"
+        assert Path(env["USERPROFILE"]) == cwd
+        assert "OPENAI_API_KEY" not in env
+        assert "analytics.enabled=false" in cmd and "app-server" in cmd
+        reply = {"result": {"userAgent": "test-cli"}}
+        if scenario == "rpc_error":
+            reply = {"error": {"message": "private fixture"}}
+        source = b'{"method":"notification"}\n'
+        source += json.dumps({"id": 1, **reply}).encode() + b"\n"
+
+        def wait(timeout):
+            if scenario == "timeout":
+                raise setup.psutil.TimeoutExpired(timeout)
+            return 0
+
+        return nullcontext(
+            SimpleNamespace(
+                stdin=Pipe(),
+                stdout=io.BytesIO(source),
+                wait=wait,
+                poll=lambda: 0 if scenario == "ok" else None,
+                children=lambda recursive: [],
+                kill=lambda: killed.append(True),
+            )
+        )
+
+    monkeypatch.setattr(setup, "_build", build)
+    monkeypatch.setattr(setup.subprocess, "run", version)
+    monkeypatch.setattr(setup.psutil, "Popen", launch)
+    monkeypatch.setattr(
+        receipt_bridge, "bridge_active", lambda _: scenario != "fallback"
+    )
+    if scenario == "ok":
+        assert setup.configure("enable", env, root) == "enabled"
+        assert len(env.changes) == 1 and not killed
+    else:
+        with pytest.raises(setup.SetupError) as error:
+            setup.configure("enable", env, root)
+        assert "private fixture" not in str(error.value)
+        assert not env.changes and not list(root.glob("*/enabled"))
+        assert killed
+    assert sent == (
+        ["initialize", "initialized"]
+        if scenario in ("ok", "timeout")
+        else ["initialize"]
+    )
+    assert len(work) == 1 and not work[0].exists()
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows desktop process")

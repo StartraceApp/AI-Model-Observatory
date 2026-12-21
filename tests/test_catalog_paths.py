@@ -14,7 +14,7 @@ from amo.background import configure
 from amo.ml.features import extract
 from amo.monitor_capture import SessionTails
 from amo.reply_link import reply_id, reply_url
-from amo.reply_snapshot import format_snapshot, snapshot
+from amo.reply_snapshot import draft_snapshot, format_snapshot, snapshot
 from amo.reply_terms import term_counts
 from amo.storage import Store, dump
 
@@ -189,6 +189,12 @@ def test_resumed_desktop_footer_uses_only_the_live_attempt(
         "elapsed_ms": active["elapsed_ms"]
     }
 
+    tails = SessionTails(store, sessions, epoch)
+    assert tails.scan(settings, Event()) == (1, 0)
+    assert (
+        format_snapshot(draft_snapshot(thread, old, draft=BODY, desktop_preview=True))
+        == line
+    )
     if os.name == "nt":
         from amo.reply_snapshot import main
 
@@ -196,7 +202,10 @@ def test_resumed_desktop_footer_uses_only_the_live_attempt(
             cli.setattr(
                 "amo.reply_snapshot._read_console_line", lambda _: BODY.encode()
             )
-            cli.setattr("amo.reply_snapshot.rollout_path", lambda *_: path)
+            cli.setattr(
+                "amo.reply_snapshot.rollout_path",
+                lambda *_: pytest.fail("transcript lookup"),
+            )
             cli.setattr(sys.stdin, "isatty", lambda: True)
             cli.setattr(
                 sys,
@@ -230,7 +239,7 @@ def test_resumed_desktop_footer_uses_only_the_live_attempt(
         turn_id=new,
         last_agent_message=BODY.rstrip() + "\n\n" + line,
     )
-    assert SessionTails(store, sessions, epoch).scan(settings, Event()) == (2, 0)
+    assert tails.scan(settings, Event()) == (1, 0)
     assert (
         snapshot(thread, old, path, draft=BODY, desktop_preview=True)["state"]
         == "cancelled"
@@ -292,6 +301,24 @@ def test_catalog_follows_one_turn_across_caption_and_dashboard(
     append("turn_context", model="server", turn_id=turn)
     active = snapshot(thread, turn, path, draft=BODY)
     caption = format_snapshot(active)
+    assert SessionTails(store, sessions, epoch).scan(settings, Event()) == (0, 0)
+    with monkeypatch.context() as guard:
+
+        def forbidden(*args, **kwargs):
+            pytest.fail("draft scoring accessed Codex session data")
+
+        for name in (
+            "session_root",
+            "rollout_path",
+            "logged_models",
+            "receipts",
+            "snapshot",
+        ):
+            guard.setattr("amo.reply_snapshot." + name, forbidden)
+        isolated = draft_snapshot(thread, turn, draft=BODY)
+        assert isolated["behavior_summary"] == active["behavior_summary"]
+        assert isolated["detail_url"] == active["detail_url"]
+        assert not isolated.get("reported_model")
     assert active["state"] == "active"
     if not reported:
         assert active["prediction"]["label"] == "personal"
@@ -352,6 +379,6 @@ def test_catalog_follows_one_turn_across_caption_and_dashboard(
         score = info["score"]
         assert score["classes"] == len(WIDE)
         assert score["share"] == shares[model]
-        assert score["baseline"] + sum(p["delta"] for p in score["parts"]) == pytest.approx(
-            shares[model]
-        )
+        assert score["baseline"] + sum(
+            p["delta"] for p in score["parts"]
+        ) == pytest.approx(shares[model])

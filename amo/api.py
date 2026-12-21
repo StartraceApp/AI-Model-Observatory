@@ -293,7 +293,7 @@ def create_app(store=None, port=None):
             limit = 32768 if path == "/api/gray-lab/score" else 4000000
             if path.startswith("/api/probes/") or path == "/api/gray-lab/run":
                 limit = 150000 if path.endswith("/score") else 2048
-            if path.startswith("/api/inference/") or path == "/api/setup/options":
+            if path.startswith(("/api/inference/", "/api/setup/")):
                 limit = 512
             if not length.isdigit() or len(length) > 10 or int(length) > limit:
                 return Response(status_code=413)
@@ -480,7 +480,7 @@ def create_app(store=None, port=None):
     @app.post(CAPTION_PATH)
     async def reply_caption(request: Request):
         """Score the pending reply in memory using the same read-only path as the CLI."""
-        from .reply_snapshot import format_snapshot, snapshot
+        from .reply_snapshot import draft_snapshot, format_snapshot
 
         if (
             request.headers.get("content-type", "").split(";")[0].strip()
@@ -496,16 +496,30 @@ def create_app(store=None, port=None):
         if len(draft) > 500_000:
             return Response(status_code=413)
         result = await asyncio.to_thread(
-            snapshot,
+            draft_snapshot,
             *request.state.caption_target,
-            draft=draft or None,
+            draft=draft,
             data_root=store.root,
         )
         return Response(format_snapshot(result), media_type="text/plain")
 
     @app.post("/api/pair")
     def pair(body: Pair, request: Request):
-        token = store.pair(body.code.strip(), request.headers.get("origin", origin))
+        code = body.code.strip()
+        existing = ""
+        if code.startswith("panel-"):
+            if (
+                request.headers.get("origin") != origin
+                or not request.client
+                or request.client.host != "127.0.0.1"
+            ):
+                raise HTTPException(403)
+            auth = request.headers.get("authorization", "")
+            if auth.startswith("Bearer "):
+                existing = auth[7:]
+        token = store.pair(
+            code, request.headers.get("origin", origin), existing=existing
+        )
         if not token:
             raise HTTPException(401, "配对码无效或已过期")
         return {"token": token}

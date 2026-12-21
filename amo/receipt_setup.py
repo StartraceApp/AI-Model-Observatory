@@ -13,7 +13,11 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
+from contextlib import suppress
 from pathlib import Path
+
+import psutil
 
 KEY = "CODEX_CLI_PATH"
 OTHER = ("CODEX_APP_SERVER_WS_URL", "AMO_RECEIPT_CLI", "CODEX_APP_RUNTIME_CLI_PATH")
@@ -127,9 +131,34 @@ def _is_enabled(path):
     return data.get("sha256") == _sha(path)
 
 
-def _verify(binary):
+def _isolated(work):
+    # Never inherit a real home, provider credentials, login or CLI overrides.
+    env = {
+        k: os.environ[k] for k in ("SystemRoot", "WINDIR", "COMSPEC") if k in os.environ
+    }
+    env.update(
+        dict.fromkeys(
+            ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TMP", "TEMP"), str(work)
+        )
+    )
+    (work / "codex").mkdir()
+    env.update(
+        CODEX_HOME=str(work / "codex"),
+        AMO_HOME=str(work / "amo"),
+        OTEL_SDK_DISABLED="true",
+        CODEX_SANDBOX_NETWORK_DISABLED="1",
+        HTTP_PROXY="http://127.0.0.1:1",
+        HTTPS_PROXY="http://127.0.0.1:1",
+        ALL_PROXY="http://127.0.0.1:1",
+    )
+    return env
+
+
+def _verify(binary, work, env):
     info = subprocess.run(
         [str(binary), "--version"],
+        cwd=work,
+        env=env,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
@@ -142,6 +171,106 @@ def _verify(binary):
     ):
         raise SetupError("未验证到配套的官方 CLI。普通启动方式保持不变。")
     return info.stdout.strip()
+
+
+def _initialize(process, root):
+    from .receipt_bridge import bridge_active
+
+    def send(message):
+        process.stdin.write(json.dumps(message).encode() + b"\n")
+        process.stdin.flush()
+
+    send(
+        {
+            "id": 1,
+            "method": "initialize",
+            "params": {"clientInfo": {"name": "startrace_check", "version": "1.0.0"}},
+        }
+    )
+    for _ in range(32):
+        line = process.stdout.readline(65537)
+        if not line or len(line) > 65536:
+            break
+        response = json.loads(line)
+        if not isinstance(response, dict):
+            break
+        if "id" not in response and "method" in response:
+            continue
+        if (
+            type(response.get("id")) is not int
+            or response["id"] != 1
+            or "error" in response
+            or not isinstance(response.get("result"), dict)
+            or not isinstance(response["result"].get("userAgent"), str)
+            or not response["result"]["userAgent"].strip()
+        ):
+            break
+        if not bridge_active(root):
+            raise SetupError("回执入口未加载星鉴。请检查安装目录或重新安装。")
+        send({"method": "initialized", "params": {}})
+        return
+    raise SetupError("Codex 未完成本机连接。请检查桌面版及星鉴版本。")
+
+
+def _preflight(binary, work, env):
+    from .storage import Store
+
+    # Exercise the real desktop branch, including its readiness gate. The CLI's
+    # desktop default is overridden explicitly. No account/thread RPC is sent.
+    store = Store(env["AMO_HOME"])
+    with store.db(True) as db:
+        db.execute("INSERT INTO settings VALUES ('monitor_enabled','true')")
+    args = [str(binary)]
+    for option in (
+        "analytics.enabled=false",
+        "feedback.enabled=false",
+        "check_for_update_on_startup=false",
+        'cli_auth_credentials_store="file"',
+        "mcp_servers={}",
+        'web_search="disabled"',
+        'sandbox_mode="read-only"',
+    ):
+        args.extend(("-c", option))
+    args.extend(("app-server", "--analytics-default-enabled"))
+    marker = binary.with_name("enabled")
+    marker.touch(exist_ok=False)
+    try:
+        with psutil.Popen(
+            args,
+            cwd=work,
+            env=env,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        ) as process:
+
+            def stop_tree():
+                # Restrict cleanup to our own short-lived launcher and its children.
+                children = []
+                with suppress(psutil.Error):
+                    children = process.children(recursive=True)
+                with suppress(psutil.NoSuchProcess):
+                    process.kill()
+                for child in reversed(children):
+                    with suppress(psutil.NoSuchProcess):
+                        child.kill()
+                psutil.wait_procs(children, timeout=2)
+
+            timer = threading.Timer(18, stop_tree)
+            timer.start()
+            try:
+                _initialize(process, store.root)
+                process.stdin.close()
+                if process.wait(timeout=5):
+                    raise SetupError("回执入口异常退出。请检查 Codex 桌面版。")
+            finally:
+                timer.cancel()
+                timer.join()
+                if process.poll() is None:
+                    stop_tree()
+    finally:
+        marker.unlink(missing_ok=True)
 
 
 def _build(folder):
@@ -195,10 +324,27 @@ def _prepare(folder):
     pair = locate()
     if not pair:
         raise SetupError("未找到受支持的本机 Windows 桌面版。")
-    expected = _verify(pair[1])
-    binary = _build(folder)
-    if expected != _verify(binary):
-        raise SetupError("官方程序和新入口的版本不一致。")
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp).resolve()
+            env = _isolated(work)
+            expected = _verify(pair[1], work, env)
+            binary = _build(folder)
+            if expected != _verify(binary, work, env):
+                raise SetupError("官方程序和新入口的版本不一致。")
+            _preflight(binary, work, env)
+    except (subprocess.TimeoutExpired, psutil.TimeoutExpired):
+        raise SetupError("本机连接检查超时，原入口已保留。") from None
+    except (
+        OSError,
+        ValueError,
+        subprocess.SubprocessError,
+        psutil.Error,
+        RecursionError,
+    ):
+        raise SetupError(
+            "本机回执连接检查失败。请检查安装和权限，原入口已保留。"
+        ) from None
     return binary
 
 
@@ -346,7 +492,7 @@ def main():
         if action == "check":
             with tempfile.TemporaryDirectory() as temp:
                 _prepare(Path(temp))
-            print("已验证原版 CLI 直通。未设置用户环境。")
+            print("已验证原版 CLI 和本机回执连接。未设置用户环境。")
             return 0
         env = WindowsEnvironment()
         root = _root()

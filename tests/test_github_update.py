@@ -113,6 +113,28 @@ def test_repository_rename_preserves_installed_identity(local, monkeypatch):
     assert up.unpack(payload, NEXT, up.digest(data)) == files
 
 
+@pytest.mark.parametrize("failure", [OSError(), gh.subprocess.TimeoutExpired("gh", 15)])
+def test_public_release_feed_when_cli_unusable(local, monkeypatch, failure):
+    def failed(*args, **kwargs):
+        raise failure
+
+    def public(request):
+        assert request.url.host == "api.github.com"
+        assert request.url.path == "/repos/StartraceApp/Startrace/releases"
+        assert "Authorization" not in request.headers
+        return gh.httpx.Response(200, json=[metadata(b"zip")])
+
+    client = gh.httpx.Client
+    monkeypatch.setattr(gh.shutil, "which", lambda _: "gh")
+    monkeypatch.setattr(gh.subprocess, "run", failed)
+    monkeypatch.setattr(
+        gh.httpx,
+        "Client",
+        lambda **kwargs: client(transport=gh.httpx.MockTransport(public), **kwargs),
+    )
+    assert local.check()["state"] == "available"
+
+
 def test_background_schedule_and_rollback(local, monkeypatch):
     data = archive(release())
     calls = []

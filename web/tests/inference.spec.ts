@@ -109,9 +109,28 @@ test("inference choices persist; review is explicit, scoped and separate from th
     await checkLayout("settings", 1450);
     await choice("local").check();
     await expect(choice("local")).toBeEnabled();
+    await expect(panel.locator("#inference-title [role=status]")).toHaveText(
+      "已保存",
+    );
     await expect(panel).toContainText("本地排名复核可用");
     await page.reload();
     await expect(choice("local")).toBeChecked();
+    await page.route(
+      "**/api/inference/config",
+      async (route) => {
+        await expect(panel.locator("#review-title [role=status]")).toHaveText(
+          "保存中…",
+        );
+        await expect(choice("local")).toBeDisabled();
+        await route.fulfill({ status: 503, json: {} });
+      },
+      { times: 1 },
+    );
+    await choice("api").click();
+    await expect(panel.getByRole("alert")).toContainText("设置未同步");
+    await expect(choice("api")).not.toBeChecked();
+    await panel.getByRole("button", { name: "重新读取" }).click();
+    await expect(choice("api")).toBeEnabled();
     await choice("api").check();
     await expect(choice("api")).toBeEnabled();
     await expect(panel).toContainText("gpt-5-mini");

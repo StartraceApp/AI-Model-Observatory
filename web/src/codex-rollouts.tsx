@@ -196,8 +196,8 @@ export function CodexRollouts({
     <div className="rollout-panel">
       <div className="study-heading">
         <h3>{t("灰测线索")}</h3>
-        <button onClick={() => setRequest((n) => n + 1)} disabled={loading}>
-          {t("刷新线索")}
+        <button onClick={() => setRequest((n) => n + 1)} disabled={loading} aria-busy={loading}>
+          {loading ? t("正在刷新…") : t("刷新线索")}
         </button>
       </div>
       {loading && <p role="status">{t("正在读取灰测线索…")}</p>}

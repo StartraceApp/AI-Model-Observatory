@@ -25,6 +25,7 @@ def sandbox(monkeypatch, tmp_path):
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "test-codex"))
     monkeypatch.setattr(setup, "_supported", lambda: True)
     monkeypatch.setattr(setup.recovery, "registered", lambda _: None)
+    monkeypatch.setattr(setup, "_supervise", lambda _: None)
     monkeypatch.setattr(setup.receipt_setup, "connection_state", lambda _: "unattached")
     rows, actions = dict.fromkeys(setup.OPTIONS, "absent"), []
 
@@ -39,7 +40,11 @@ def sandbox(monkeypatch, tmp_path):
     monkeypatch.setattr(
         setup, "_shell", lambda: {k: rows[k] for k in ("startup", "notifications")}
     )
-    monkeypatch.setattr(setup, "_open_panel", lambda _: actions.append("open"))
+
+    def opened(_, *, review_hooks):
+        actions.append("review" if review_hooks else "open")
+
+    monkeypatch.setattr(setup, "_open_panel", opened)
     return root, rows, actions
 
 
@@ -63,7 +68,7 @@ def test_source_install_builds_before_first_run(sandbox, monkeypatch, interactiv
         with pytest.raises(SystemExit) as exited:
             cli.main()
         assert exited.value.code == 0
-        assert actions[-1] == "open"
+        assert actions[-1] == "review"
     else:
         cli.main()
         assert len(actions) == 5
@@ -92,9 +97,10 @@ def test_first_install_single_confirmation_then_no_reconfiguration(
         ("notifications", True),
         ("receipts", True),
         ("hook", True),
-        "open",
+        ("terminal", True),
+        "review",
     ]
-    assert states["receipts"] == "conflict" and states["terminal"] == "absent"
+    assert states["receipts"] == "conflict" and states["terminal"] == "installed"
     store = Store(root)
     with store.db(True) as db:
         prefs = store.settings(db)
@@ -110,6 +116,14 @@ def test_first_install_single_confirmation_then_no_reconfiguration(
     with store.db() as db:
         prefs = store.settings(db)
         assert not prefs["monitor_enabled"] and not prefs["recovery_enabled"]
+
+
+@pytest.mark.parametrize("state", ["installed", "conflict"])
+def test_source_install_only_prompts_for_new_hooks(sandbox, monkeypatch, state):
+    _, states, actions = sandbox
+    states.update(hook=state, terminal=state)
+    monkeypatch.setattr("builtins.input", lambda _: "Y")
+    assert setup.first_run() == 0 and actions[-1] == "open"
 
 
 @pytest.mark.parametrize("answer", ["", "N", "yes", None])
@@ -152,6 +166,100 @@ def paired(store, peer="127.0.0.1"):
         {"authorization": "Bearer " + store.pair(store.pairing(), URL), "origin": URL}
     )
     return client
+
+
+def test_panel_launch_is_one_time_and_dashboard_only(sandbox):
+    root, _, _ = sandbox
+    store = Store(root)
+    local = TestClient(
+        create_app(store, 18765), base_url=URL, client=("127.0.0.1", 51001)
+    )
+    remote = TestClient(
+        create_app(store, 18765), base_url=URL, client=("192.0.2.1", 51001)
+    )
+    extension = "chrome-extension://" + "a" * 32
+    manual = store.pairing()
+    with store.panel_launch(URL) as (invite, pending):
+        body = {"code": invite}
+        for client, headers in (
+            (local, {}),
+            (local, {"origin": extension}),
+            (local, {"origin": "https://example.org"}),
+            (remote, {"origin": URL}),
+        ):
+            assert (
+                client.post("/api/pair", json=body, headers=headers).status_code == 403
+            )
+        assert store.pair(invite, URL + "0") is None
+        assert pending()
+        with store.db() as db:
+            assert not db.execute("SELECT 1 FROM sessions").fetchone()
+        first = local.post("/api/pair", json=body, headers={"origin": URL})
+        assert first.status_code == 200 and not pending()
+        assert (
+            local.post("/api/pair", json=body, headers={"origin": URL}).status_code
+            == 401
+        )
+        assert store.authorized(first.json()["token"], URL)
+    assert store.pair(manual, extension)
+
+
+def test_panel_launch_expires_or_is_cancelled(sandbox):
+    store = Store(sandbox[0])
+    with store.panel_launch(URL) as (unused, pending):
+        assert pending()
+    assert not pending() and store.pair(unused, URL) is None
+    with store.panel_launch(URL) as (expired, pending):
+        with store.db(True) as db:
+            db.execute("UPDATE pairing SET expires=0")
+        assert not pending() and store.pair(expired, URL) is None
+
+
+def test_open_failure_cleans_up_and_preserves_manual_entry(
+    sandbox, monkeypatch, capsys
+):
+    from amo import cli
+
+    root, _, _ = sandbox
+    store = Store(root)
+    history = []
+    monkeypatch.setattr(
+        cli.webbrowser, "open", lambda url: history.append(url) or False
+    )
+    assert cli.open_panel(store) is False
+    assert len(history) == 2 and history[-1] == cli.URL
+    assert history[0].endswith("Startrace.html") and "#connect" not in history[0]
+    assert not list(root.glob("panel-*"))
+    with store.db() as db:
+        assert not db.execute("SELECT 1 FROM pairing").fetchone()
+        assert not db.execute("SELECT 1 FROM sessions").fetchone()
+    output = capsys.readouterr().out
+    assert "Pair.cmd" in output and "panel-" not in output
+
+
+def test_open_and_first_install_share_launch_but_start_is_silent(tmp_path, monkeypatch):
+    from amo import cli
+
+    monkeypatch.setenv("AMO_HOME", str(tmp_path))
+    called = []
+    monkeypatch.setattr(cli, "start", lambda _: called.append("start"))
+
+    def opened(_, *, review_hooks=False):
+        called.append("review" if review_hooks else "open")
+        return True
+
+    monkeypatch.setattr(cli, "open_panel", opened)
+    monkeypatch.setattr(sys, "argv", ["amo", "start"])
+    cli.main()
+    assert called == ["start"]
+    monkeypatch.setattr(sys, "argv", ["amo", "open"])
+    cli.main()
+    setup._open_panel(Store(), review_hooks=True)
+    assert called == ["start", "start", "open", "start", "review"]
+    monkeypatch.setattr(cli, "open_panel", lambda _: False)
+    with pytest.raises(SystemExit) as failed:
+        cli.main()
+    assert failed.value.code == 2
 
 
 def test_local_paired_component_changes_only(sandbox, monkeypatch):
@@ -206,6 +314,114 @@ def test_reject_conflicts_invalid_input_and_non_dashboard_requests(sandbox):
 def test_existing_startrace_pair_is_not_an_unrelated_conflict(monkeypatch):
     monkeypatch.setattr(setup.codex_hook, "manage", lambda *a, **kw: "existing")
     assert setup._component("hook") == "legacy"
+
+
+RECOMMEND = "/api/setup/recommended"
+
+
+def test_recommended_scope_and_conflicts(sandbox, monkeypatch):
+    root, states, actions = sandbox
+    states.update(startup="installed", hook="legacy", receipts="conflict")
+    store = Store(root)
+    client = paired(store)
+    with store.db(True) as db:
+        configure(
+            db,
+            {
+                "recovery_enabled": False,
+                "retention_days": 17,
+                "capture_enabled": False,
+                "desktop_reminders": False,
+            },
+        )
+    for body, code in [
+        ({"confirm": False}, 403),
+        ({"confirm": True, "active_enabled": True}, 422),
+        ({"confirm": 1}, 422),
+    ]:
+        assert client.post(RECOMMEND, json=body).status_code == code
+    agreed = {"confirm": True}
+    assert paired(store, "192.0.2.3").post(RECOMMEND, json=agreed).status_code == 403
+    assert (
+        client.post(
+            RECOMMEND, json=agreed, headers={"origin": "https://example.org"}
+        ).status_code
+        == 403
+    )
+    assert not actions
+    with store.db() as db:
+        assert not store.settings(db)["monitor_enabled"]
+    first = client.post(RECOMMEND, json=agreed).json()
+    assert first["changed"] == ["notifications", "terminal"]
+    assert first["setup"]["receipts"] == "conflict"
+    assert first["setup"]["hook"] == "legacy"
+    assert first["settings"].items() >= setup.RECOMMENDED.items()
+    assert first["settings"]["retention_days"] == 17
+    for k in ("active_enabled", "save_raw", "store_vectors", "monitor_new_branches"):
+        assert not first["settings"][k]
+    assert actions == [("notifications", True), ("terminal", True)]
+    actions.clear()
+    with store.db() as db:
+        since = db.execute(
+            "SELECT value FROM settings WHERE name='monitor_since'"
+        ).fetchone()[0]
+    assert client.post(RECOMMEND, json=agreed).json()["changed"] == []
+    assert not actions
+    with store.db() as db:
+        assert (
+            db.execute(
+                "SELECT value FROM settings WHERE name='monitor_since'"
+            ).fetchone()[0]
+            == since
+        )
+        assert not setup.probe_queue.options(db)["auto"]
+
+
+def test_recommended_preserves_quota_consent_and_privacy(sandbox):
+    root, _, actions = sandbox
+    store = Store(root)
+    client = paired(store)
+    with store.db(True) as db:
+        configure(db, {"store_vectors": True})
+        setup.probe_queue.configure(db, enabled=True, auto=True, limit=2)
+    assert client.get(PATH).json()["auto_retest"]
+    for body in (
+        {"confirm": True, "resume_retests": True},
+        {"confirm": True, "stop_storage": True},
+    ):
+        assert client.post(RECOMMEND, json=body).status_code == 409
+        assert not actions
+    with store.db() as db:
+        assert (
+            store.settings(db)["store_vectors"]
+            and not store.settings(db)["monitor_enabled"]
+        )
+    body = {"confirm": True, "stop_storage": True, "resume_retests": True}
+    assert client.post(RECOMMEND, json=body).status_code == 200
+    with store.db() as db:
+        assert (
+            not store.settings(db)["store_vectors"]
+            and store.settings(db)["monitor_enabled"]
+        )
+        assert setup.probe_queue.options(db)["limit"] == 2
+
+
+def test_recommended_keeps_local_monitor_if_receipt_startup_fails(sandbox, monkeypatch):
+    root, _, _ = sandbox
+    orig = setup._component
+
+    def fail_one(name, enabled=None):
+        if name == "receipts" and enabled:
+            raise setup.receipt_setup.SetupError("未检测到配套的 Codex。")
+        return orig(name, enabled)
+
+    monkeypatch.setattr(setup, "_component", fail_one)
+    result = paired(Store(root)).post(RECOMMEND, json={"confirm": True}).json()
+    assert result["settings"]["monitor_enabled"]
+    assert result["setup"]["receipts"] == "absent"
+    assert "receipts" not in result["changed"]
+    assert result["setup"]["terminal"] == "installed"
+    assert "Codex" in result["issues"]["receipts"]
 
 
 def test_session_hook_and_terminal_are_separate(tmp_path, monkeypatch):

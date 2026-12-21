@@ -19,6 +19,7 @@ from .monitor_policy import (
     session_root,
 )
 from .reply_display import model_caption, model_summary
+from .schema import safe_name
 from .storage import home
 
 CAPTION_PATH = "/api/reply-caption"
@@ -31,7 +32,10 @@ def reply_id(index, session_id, turn_id):
 
 
 def reply_url(index, session_id, turn_id):
-    record_id = reply_id(index, session_id, turn_id)
+    return record_url(reply_id(index, session_id, turn_id))
+
+
+def record_url(record_id):
     port = int(os.environ.get("AMO_PORT", "18765"))
     return f"http://127.0.0.1:{port}/#reply/{record_id}"
 
@@ -98,7 +102,7 @@ def _console_instructions(command):
         "只输出指标行，不打印原始结果。\n"
         f"const cmd={cmd};"
         "let r=await tools.exec_command({cmd:cmd+' --draft-stdin --console-json',tty:true,"
-        "sandbox_permissions:'require_escalated',justification:'允许 AMO 本机分析这条公开答复吗？不回显、不保存正文。',yield_time_ms:1500});"
+        "sandbox_permissions:'require_escalated',justification:'允许星鉴仅用本条公开答复和本机指标计算指纹吗？不读取会话文件，不保存正文。',yield_time_ms:1500});"
         "const s=r.session_id,io=(chars='')=>tools.write_stdin({session_id:s,chars,yield_time_ms:10000});"
         "if(!s||!(r.output+(r.output.includes('AMO_READY')?'':(await io()).output)).includes('AMO_READY'))throw Error('AMO 未就绪');"
         # Raw console input can drop even BMP characters such as U+00B7.
@@ -147,7 +151,12 @@ def reply_context(event):
                 can_infer = has_history(index)
     model = event.get("model") or ""
     label = "模型未知"
-    if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,95}", model):
+    valid_model = (
+        isinstance(model, str)
+        and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,95}", model)
+        and safe_name(model)
+    )
+    if valid_model:
         label = model_caption(
             model_summary(
                 {"configured_model": model},
@@ -165,7 +174,10 @@ def reply_context(event):
         turn,
         "--thread",
         thread,
+        "--preview",
     ]
+    if valid_model:
+        args.extend(["--configured", model])
     draft_context = ""
     if os.name == "nt":
         command = "& '" + args[0].replace("'", "''") + "' " + " ".join(args[1:])

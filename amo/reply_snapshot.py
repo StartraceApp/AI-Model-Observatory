@@ -32,7 +32,7 @@ from .reply_compare import (
 )
 from .reply_display import model_caption, model_summary
 from .reply_evidence import MODEL_IDENTIFIER, logged_models
-from .reply_link import reply_id, reply_url
+from .reply_link import record_url, reply_id, reply_url
 from .reply_transport import receipts
 from .schema import safe_name
 from .storage import home
@@ -455,115 +455,221 @@ def snapshot(
                         models = set(result.get("requested_models", []))
                         models.update(n for n in json.loads(row[5]) if _valid_model(n))
                         result["requested_models"] = sorted(models)
-            reported = result.get("reported_model") or result.get("reported_models")
-            prediction = match = None
-            if not reported:
-                from .reply_prediction import reply_prediction
-
-                prediction = reply_prediction(index, thread, turn, result, draft=draft)
-                if prediction is not None:
-                    result["prediction"] = prediction
-            if (
-                index.settings["inference_enabled"]
-                and (draft or result["state"] == "final")
-                and (prediction or {}).get("reason") != "disabled"
-            ):
-                from .reply_similarity import historical_match
-
-                # Do not pass service labels or an existing classifier's guess
-                # into the content-only scorer.
-                neutral = {k: result[k] for k in ("state", "started_at")}
-                candidate = historical_match(index, thread, turn, neutral, draft=draft)
-                if reported:
-                    if candidate and candidate.get("pool") == "controlled_reference":
-                        match = candidate
-                elif candidate and not prefer_prediction(candidate, prediction):
-                    match = candidate
-                    result["historical_match"] = match
-            result["model_summary"] = model_summary(
-                result, rollouts_enabled=index.settings["rollouts_enabled"]
+            return _decorate(
+                index,
+                thread,
+                turn,
+                reply_id(index, thread, turn),
+                result,
+                draft,
+                since,
+                data_root,
+                branch=bool(header["payload"].get("forked_from_id")),
+                frozen_probe=frozen_probe,
             )
-            result["behavior_summary"] = behavior_summary(
-                match,
-                result.get("prediction"),
-                rollouts_enabled=index.settings["rollouts_enabled"],
+        return None
+
+
+def draft_snapshot(
+    thread, turn, *, draft=None, data_root=None, desktop_preview=False, configured=None
+):
+    """Compute a footer from submitted text and AMO metadata, never a Codex transcript."""
+    from .preview_context import read
+
+    thread, turn = str(UUID(thread)), str(UUID(turn))
+    data_root = data_root if data_root is not None else home()
+    with ExitStack() as stack:
+        index = ReadOnlyIndex(stack, data_root)
+        if (
+            not index.db
+            or not index.settings["monitor_enabled"]
+            or pause_reason(index.settings)
+        ):
+            return None
+        if draft is not None and (
+            not isinstance(draft, str)
+            or not draft.strip()
+            or len(draft) > 500_000
+            or not index.settings["inference_enabled"]
+        ):
+            return None
+        epoch = index.db.execute(
+            "SELECT value FROM settings WHERE name='monitor_since'"
+        ).fetchone()
+        if not epoch:
+            return None
+        since, now = datetime.fromisoformat(json.loads(epoch[0])), datetime.now(UTC)
+        if since.tzinfo is None or since > now:
+            return None
+        if days := index.settings["retention_days"]:
+            since = max(since, now - timedelta(days=days))
+        context = read(index, thread, turn, since, now, desktop_preview=desktop_preview)
+        if context:
+            result, record_id, branch = context
+        else:
+            # A short response can precede the first scan. Do not borrow evidence
+            # from the previous request, or make a drift claim without a start time.
+            record_id = reply_id(index, thread, turn)
+            branch = False
+            result = {
+                "state": "active",
+                "started_at": now.isoformat(),
+                "configured_model": configured if _valid_model(configured) else None,
+                "reported_model": None,
+            }
+        result["detail_url"] = record_url(record_id)
+        if (
+            desktop_preview
+            and index.settings["receipts_enabled"]
+            and not any(
+                result.get(k)
+                for k in ("reported_model", "reported_models", "step_model")
             )
-            if (
-                match
-                and (scores := match.get("catalog_shares"))
-                and index.settings.get("probe_context_enabled", True)
-            ):
-                from .probe_context import preview as preview_check
+        ):
+            from .receipt_setup import connection_state
 
-                check = frozen_probe
-                if result["state"] == "active" and draft:
-                    check = preview_check(
-                        index.db,
-                        index.settings,
-                        result["started_at"],
-                        since,
-                        result,
-                        result.get("requested_models"),
-                        scores,
-                        match.get("weak"),
-                    )
-                if check:
-                    result["probe_check"] = check
-            if (
-                result.get("configured_model")
-                or result.get("selected_model")
-                or result.get("response_model")
-                or result.get("step_model")
-                or (reported and (match or {}).get("catalog_shares"))
-            ):
-                from .reply_display import gray_names
+            result["receipt_connection"] = connection_state(data_root)
+        return _decorate(
+            index,
+            thread,
+            turn,
+            record_id,
+            result,
+            draft,
+            since,
+            data_root,
+            branch=branch,
+            unbound=context is None,
+        )
 
-                result["show_comparison"] = True
-                if not index.settings["receipts_enabled"]:
-                    result["receipt_connection"] = "disabled"
-                if index.settings["rollouts_enabled"]:
-                    result["gray_names"] = gray_names(
-                        [
-                            result.get(k)
-                            for k in (
-                                "configured_model",
-                                "selected_model",
-                                "reported_model",
-                                "response_model",
-                                "step_model",
-                            )
-                        ]
-                        + [(result.get("probe_check") or {}).get("model")]
-                        + result.get("reported_models", [])
-                        + result.get("requested_models", [])
-                    )
-                if not reply_reminders_on(index.settings):
-                    result["reminders_enabled"] = False
-                    return result
-                if not header["payload"].get("forked_from_id") and (
-                    warning := preview(
-                        index, thread, reply_id(index, thread, turn), result, draft
-                    )
-                ):
-                    result[warning] = True
-                if draft and result["state"] == "active":
-                    from .reply_compare import catalog_hint, previous_warning
 
-                    hints = catalog_hint(index, result["started_at"])
-                    if hints:
-                        result["catalog_hints"] = hints
+def _decorate(
+    index,
+    thread,
+    turn,
+    record_id,
+    result,
+    draft,
+    since,
+    data_root,
+    *,
+    branch,
+    frozen_probe=None,
+    unbound=False,
+):
+    reported = result.get("reported_model") or result.get("reported_models")
+    prediction = match = None
+    if not reported:
+        from .reply_prediction import reply_prediction
 
-                    warning = previous_warning(
-                        index,
-                        thread,
-                        reply_id(index, thread, turn),
-                        result["started_at"],
+        prediction = reply_prediction(
+            index, thread, turn, result, draft=draft, record_id=record_id
+        )
+        if prediction is not None:
+            result["prediction"] = prediction
+    if (
+        index.settings["inference_enabled"]
+        and (draft or result["state"] == "final")
+        and (prediction or {}).get("reason") != "disabled"
+    ):
+        from .reply_similarity import historical_match
+
+        # Do not pass service labels or an existing classifier's guess
+        # into the content-only scorer.
+        neutral = {k: result[k] for k in ("state", "started_at")}
+        candidate = historical_match(
+            index, thread, turn, neutral, draft=draft, record_id=record_id
+        )
+        if reported:
+            if candidate and candidate.get("pool") == "controlled_reference":
+                match = candidate
+        elif candidate and not prefer_prediction(candidate, prediction):
+            match = candidate
+            result["historical_match"] = match
+    result["model_summary"] = model_summary(
+        result, rollouts_enabled=index.settings["rollouts_enabled"]
+    )
+    result["behavior_summary"] = behavior_summary(
+        match,
+        result.get("prediction"),
+        rollouts_enabled=index.settings["rollouts_enabled"],
+    )
+    if (
+        match
+        and (scores := match.get("catalog_shares"))
+        and index.settings.get("probe_context_enabled", True)
+    ):
+        from .probe_context import preview as preview_check
+
+        check = frozen_probe
+        if result["state"] == "active" and draft and not unbound:
+            check = preview_check(
+                index.db,
+                index.settings,
+                result["started_at"],
+                since,
+                result,
+                result.get("requested_models"),
+                scores,
+                match.get("weak"),
+            )
+        if check:
+            result["probe_check"] = check
+    if (
+        result.get("configured_model")
+        or result.get("selected_model")
+        or result.get("response_model")
+        or result.get("step_model")
+        or (match or {}).get("catalog_shares")
+    ):
+        from .reply_display import gray_names
+
+        result["show_comparison"] = True
+        if not index.settings["receipts_enabled"]:
+            result["receipt_connection"] = "disabled"
+        if index.settings["rollouts_enabled"]:
+            result["gray_names"] = gray_names(
+                [
+                    result.get(k)
+                    for k in (
+                        "configured_model",
+                        "selected_model",
+                        "reported_model",
+                        "response_model",
+                        "step_model",
                     )
-                    if warning:
-                        result["previous_warning"] = warning
-                if stale_monitor(data_root if data_root is not None else home()):
-                    result["monitor_offline"] = True
-        return result
+                ]
+                + [(result.get("probe_check") or {}).get("model")]
+                + result.get("reported_models", [])
+                + result.get("requested_models", [])
+            )
+        if not reply_reminders_on(index.settings):
+            result["reminders_enabled"] = False
+            return result
+        if (
+            not branch
+            and not unbound
+            and (warning := preview(index, thread, record_id, result, draft))
+        ):
+            result[warning] = True
+        if draft and result["state"] == "active" and not unbound:
+            from .reply_compare import catalog_hint, previous_warning
+
+            hints = catalog_hint(index, result["started_at"])
+            if hints:
+                result["catalog_hints"] = hints
+
+            warning = previous_warning(
+                index,
+                thread,
+                record_id,
+                result["started_at"],
+            )
+            if warning:
+                result["previous_warning"] = warning
+        if stale_monitor(data_root if data_root is not None else home()):
+            result["monitor_offline"] = True
+    return result
 
 
 def format_snapshot(result):
@@ -646,6 +752,10 @@ def main():
     )
     parser.add_argument("--transcript", type=Path)
     parser.add_argument(
+        "--preview", action="store_true", help="只读星鉴本机指标，不查会话文件"
+    )
+    parser.add_argument("--configured", help="钩子提供的配置型号，仅用于显示")
+    parser.add_argument(
         "--draft-stdin",
         action="store_true",
         help="从 UTF-8 标准输入读取本轮拟发送正文，仅在内存中提取行为特征",
@@ -657,6 +767,8 @@ def main():
     )
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
+    if args.transcript and (args.preview or args.draft_stdin):
+        parser.error("正文评分不接受会话文件")
     if args.console_json and not (
         args.draft_stdin and os.name == "nt" and sys.stdin.isatty()
     ):
@@ -682,15 +794,20 @@ def main():
                     text = ""
                 if 0 < len(text) <= 500_000:
                     draft = text
-        result = snapshot(
-            str(args.thread),
-            str(args.turn_id),
-            args.transcript,
-            draft=draft,
-            desktop_preview=args.console_json
-            and not args.json
-            and os.environ.get("CODEX_THREAD_ID") == str(args.thread),
-        )
+        if args.draft_stdin and not draft:
+            result = None
+        elif args.draft_stdin or args.preview:
+            result = draft_snapshot(
+                str(args.thread),
+                str(args.turn_id),
+                draft=draft,
+                configured=args.configured,
+                desktop_preview=args.console_json
+                and not args.json
+                and os.environ.get("CODEX_THREAD_ID") == str(args.thread),
+            )
+        else:
+            result = snapshot(str(args.thread), str(args.turn_id), args.transcript)
     except (OSError, sqlite3.Error, ValueError, TypeError, KeyError, AttributeError):
         result = None
     line = (

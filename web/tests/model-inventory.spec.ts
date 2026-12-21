@@ -132,6 +132,7 @@ test("a changed send-time preview stays separate from the final ranking", async 
     await chat.click();
     await expectCaption();
   } finally {
+    await page.unrouteAll({ behavior: "wait" });
     await stop();
   }
 });
@@ -261,6 +262,7 @@ test("same model keeps the chat percentage until final ranking is selected", asy
     await page.getByLabel("语言").selectOption("en");
     await expect(report).toContainText("Tentative. The scoring methods");
   } finally {
+    await page.unrouteAll({ behavior: "wait" });
     await stop();
   }
 });
@@ -447,6 +449,7 @@ test("all 34 scored models stay selectable beside a receipt and in details", asy
     await expect(title).toContainText("5.5%");
     await expect(page.locator(".score-reason, .reply-reference")).toHaveCount(0);
   } finally {
+    await page.unrouteAll({ behavior: "wait" });
     await stop();
   }
 });
@@ -787,6 +790,7 @@ test("daily audit compares the same replies, including weak results, without a n
     await capture(960, "audit-two-models");
     expect(posts).toEqual([]);
   } finally {
+    await page.unrouteAll({ behavior: "wait" });
     await stop();
   }
 });
@@ -988,6 +992,7 @@ test("catalog coverage, independent ranking and unscored replies", async ({
     await expect(catalog.locator("thead th")).toHaveCount(2);
     await checkLayout(390, "drawer");
   } finally {
+    await page.unrouteAll({ behavior: "wait" });
     await stop();
   }
 });

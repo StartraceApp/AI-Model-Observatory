@@ -42,14 +42,14 @@ FILES = {
     "amo": """__init__.py __main__.py api.py background.py capability.py catalog.py
         catalog_explanation.py catalog_traits.json balanced_trial.py balanced22.npz
         rank_text.py signature_trial.py signature34.npz
-        cli.py codex.py codex_context.py codex_history.py codex_hook.py codex_study.py
+        cli.py codex.py codex_context.py codex_history.py codex_hook.py hook_review.py codex_study.py
         github_update.py update_package.py gray_lab.py gray_weekly.py gray_sources.py receipt_setup.py receipt_launcher.cs model_inventory.py daily_accuracy.py
         fingerprint_trend.py reply_pair.py trajectory_evidence.py multiturn.py paired19.json traceone.py review_panel.py
         dubias.py dubias_tokenizer.py probes.py probe_queue.py probe_transport.py probe_context.py
         health_station.py station_session.py station_tasks.py station_verdict.py live_audit.py codex_calibration.py
         same_name.py same_history.py web_probe.py web_chat.py setup_options.py
         codex_test.py engine.py field_audit.py imports.py monitor_alerts.py
-        monitor_capture.py monitor_catalog.py monitor_notify.py monitor_policy.py
+        monitor_capture.py preview_context.py monitor_catalog.py monitor_notify.py monitor_policy.py
         monitor_signals.py observed.py reader.py reader_proxy.py reader_runtime.py inference.py
         receipt_bridge.py receipt_cache.py recovery.py
         reference_setup.py reply_compare.py reply_display.py reply_ensemble.py
@@ -75,9 +75,9 @@ FILES = {
         open-set-next.md privacy.md reply-reporting.md research.md rollout-behavior.md
         rollout-fields.md routing.md windows-monitor.md wsl.md""",
     "web": "index.html package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json",
-    "web/src": """codex-monitor.css codex-monitor.tsx codex-rollouts.tsx model-inventory.tsx model-inventory.css
+    "web/src": """codex-monitor.css codex-monitor.tsx codex-rollouts.tsx connection.tsx model-inventory.tsx model-inventory.css
         codex-study.css codex-study.tsx evaluation.tsx i18n.tsx identity-check.css
-        gray-lab.tsx gray-lab.css lab-copy.ts release-settings.tsx
+        gray-lab.tsx gray-lab.css lab-copy.ts release-settings.tsx hook-review.tsx
         dubias-lab.tsx dubias-copy.ts dubias-lab.css web-probe.tsx station.tsx station.css
         identity-check.tsx inference.tsx inference.css main.tsx match-report.css match-report.tsx monitor-copy.ts
         monitor-home.css monitor-home.tsx orbit.tsx plots.tsx preferences.css preferences.tsx reply-match.tsx

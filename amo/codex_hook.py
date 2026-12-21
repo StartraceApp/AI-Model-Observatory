@@ -266,12 +266,7 @@ def _existing_windows_group(group, python):
     )
 
 
-def manage(action="status", *, stop=False):
-    root = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
-    if not root.is_absolute():
-        raise Conflict("CODEX_HOME 必须为绝对路径。")
-    path = root / "hooks.json"
-    before = _read(path)
+def current_definition(*, stop=False):
     # The login shortcut runs pythonw. Hooks still need the console interpreter
     # for the JSON pipes and must match entries installed by Install-AMO.cmd.
     python = Path(sys.executable)
@@ -284,6 +279,16 @@ def manage(action="status", *, stop=False):
         handler["command"] += " --receipt"
         handler["statusMessage"] = "AMO · 终稿回执"
         handler["timeout"] = 4
+    return python, event, expected
+
+
+def manage(action="status", *, stop=False):
+    root = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    if not root.is_absolute():
+        raise Conflict("CODEX_HOME 必须为绝对路径。")
+    path = root / "hooks.json"
+    before = _read(path)
+    python, event, expected = current_definition(stop=stop)
     text = before.decode("utf-8") if before is not None else "{}"
     doc = json.loads(text, object_pairs_hook=_unique, parse_constant=_invalid_constant)
     if not isinstance(doc, dict) or not isinstance(doc.get("hooks", {}), dict):

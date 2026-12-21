@@ -7,6 +7,7 @@ import {
 } from "react";
 import { useI18n } from "./i18n";
 import { Glyph } from "./reply-match";
+import { availableHooks, HookReview, useHookGuide } from "./hook-review";
 import { InferenceSettings } from "./inference";
 import { ReceiptHelp, ReleaseSettings } from "./release-settings";
 import { ThemeRules } from "./theme";
@@ -19,6 +20,8 @@ type State =
   "installed" | "absent" | "conflict" | "legacy" | "repair" | "unavailable";
 type Setup = Record<Component, State> & {
   windows: boolean;
+  supported?: boolean;
+  auto_retest?: boolean;
   supervised: boolean;
   connection: "listening" | "unattached" | "repair" | "restart";
 };
@@ -34,6 +37,7 @@ type Props = {
   connected: boolean;
   settings: Fields;
   save: (patch: Fields) => Promise<void>;
+  onConfigured: (settings: Fields) => void;
   download: (kind: string) => Promise<void>;
   clear: () => Promise<void>;
 };
@@ -79,7 +83,7 @@ function Switch({
   );
 }
 
-function useResource<T>(api: LocalApi, path: string) {
+function useResource<T>(api: LocalApi, path: string, enabled = true) {
   const [data, set] = useState<T>();
   const [failed, fail] = useState(false);
   const rev = useRef(0);
@@ -93,17 +97,388 @@ function useResource<T>(api: LocalApi, path: string) {
     try {
       const fresh = await api<T>(path);
       if (id === rev.current) update(fresh);
+      return true;
     } catch {
       if (id === rev.current) fail(true);
+      return false;
     }
   }, [api, path, update]);
   useEffect(() => {
-    void read();
+    if (enabled) void read();
     return () => {
       rev.current++;
     };
-  }, [read]);
+  }, [read, enabled]);
   return { data, read, update, failed };
+}
+
+type SetupResult = {
+  setup: Setup;
+  settings: Fields;
+  changed: Component[];
+  issues?: Partial<Record<Component, string>>;
+};
+const localFeatures = [
+  "monitor_enabled",
+  "recovery_enabled",
+  "capture_enabled",
+  "codex_enabled",
+  "features_enabled",
+  "receipts_enabled",
+  "rollouts_enabled",
+  "inference_enabled",
+  "probe_context_enabled",
+  "drift_enabled",
+  "reminders_enabled",
+  "desktop_reminders",
+  "reply_reminders",
+];
+
+export function QuickSetup({
+  api,
+  settings,
+  connected,
+  onConfigured,
+  system,
+  guide,
+  home = false,
+  onBusy,
+}: Pick<Props, "api" | "settings" | "connected" | "onConfigured"> & {
+  system?: ReturnType<typeof useResource<Setup>>;
+  guide?: ReturnType<typeof useHookGuide>;
+  home?: boolean;
+  onBusy?: (active: boolean) => void;
+}) {
+  const { locale } = useI18n();
+  const s = (zh: string, en: string) => (locale === "en" ? en : zh);
+  const storing = !!(settings.save_raw || settings.store_vectors);
+  const paused =
+    storing ||
+    !settings.capture_enabled ||
+    !settings.codex_enabled ||
+    !settings.features_enabled;
+  const offer = !settings.monitor_enabled || paused;
+  const localGuide = useHookGuide();
+  const review = guide ?? localGuide;
+  const local = useResource<Setup>(
+    api,
+    "setup/options",
+    home && (offer || review.pending),
+  );
+  const service = system ?? local;
+  const sys = service.data;
+  const [running, setRunning] = useState(false);
+  const [done, setDone] = useState<SetupResult>();
+  const [error, setError] = useState(false);
+  const [hidden, hide] = useState(false);
+  if (home && !sys && local.failed && connected && (offer || review.pending))
+    return (
+      <div className="panel-connection" role="alert">
+        <span>
+          {s(
+            "暂时无法读取启动设置。可以重试，已有配置会保留。",
+            "Could not load startup options. Retry without changing existing settings.",
+          )}
+        </span>
+        <button
+          disabled={running}
+          aria-busy={running}
+          onClick={async () => {
+            setRunning(true);
+            try {
+              await local.read();
+            } finally {
+              setRunning(false);
+            }
+          }}
+        >
+          {running ? s("正在刷新…", "Refreshing…") : s("重试", "Retry")}
+        </button>
+      </div>
+    );
+  if (!sys?.windows || !sys.supported) return null;
+  const hooks = availableHooks(sys);
+  const needsReview = review.pending && hooks.length > 0;
+  const needsRestart =
+    sys.receipts === "installed" && sys.connection !== "listening";
+  const dialog =
+    review.showing && hooks.length > 0 ? (
+      <HookReview
+        api={api}
+        hooks={hooks}
+        guide={review}
+        refresh={async () => {
+          await service.read();
+        }}
+        restart={needsRestart && sys.connection !== "repair"}
+      />
+    ) : null;
+  const components: [Component, string][] = [
+    ["startup", s("登录自启", "Start at sign-in")],
+    ["notifications", s("桌面通知", "Desktop alerts")],
+    ["receipts", s("型号回执", "Model receipts")],
+    ["hook", s("回复链接", "Reply links")],
+    ["terminal", s("终稿提示", "Final model notices")],
+  ];
+  const missing = components
+    .filter(([key]) => !["installed", "legacy"].includes(sys[key]))
+    .map(([, name]) => name);
+  if (!sys.supervised) missing.push(s("异常重启", "Crash recovery"));
+  const incomplete =
+    !!missing.length || storing || localFeatures.some((k) => !settings[k]);
+  if (hidden || (!done && !running && (home ? !offer : !incomplete))) {
+    if (home && needsReview && !hidden)
+      return (
+        <>
+          <div className="panel-connection hg-resume">
+            <span>
+              {s(
+                "已创建回复钩子，请在 Codex 核对授权。",
+                "Reply hooks installed. Check approval in Codex.",
+              )}
+            </span>
+            <button onClick={() => review.show(true)}>
+              {s("继续授权", "Continue review")}
+            </button>
+          </div>
+          {dialog}
+        </>
+      );
+    return dialog;
+  }
+  const blocked = components.some(([key]) => sys[key] === "conflict");
+  const enable = async () => {
+    if (running || !connected) return;
+    setRunning(true);
+    onBusy?.(true);
+    setError(false);
+    try {
+      const result = await api<SetupResult>("setup/recommended", "POST", {
+        confirm: true,
+        stop_storage: storing,
+        resume_retests: !!sys.auto_retest,
+      });
+      service.update(result.setup);
+      onConfigured(result.settings);
+      setDone(result);
+      if (
+        availableHooks(result.setup).some((k) => result.changed.includes(k))
+      ) {
+        review.remember(true);
+        review.show(true);
+      }
+    } catch {
+      setError(true);
+      void service.read();
+    } finally {
+      setRunning(false);
+      onBusy?.(false);
+    }
+  };
+  return (
+    <>
+      {dialog}
+      <div
+        className={home ? "quick-setup qs-home" : "quick-setup"}
+        aria-busy={running}
+      >
+        <span className="qs-icon">
+          <Glyph name={done && !incomplete ? "check" : "monitor"} size={24} />
+        </span>
+        <div className="qs-copy" aria-live="polite">
+          <h2>
+            {running
+              ? s("正在配置星鉴…", "Setting up Startrace…")
+              : done
+                ? incomplete
+                  ? s("部分功能未就绪", "Some features need attention")
+                  : s("本机监控已配置", "Local monitoring is set up")
+                : home
+                  ? s("让星鉴在后台自动运行", "Run Startrace in the background")
+                  : s("一次配好日常监控", "Set up everyday monitoring")}
+          </h2>
+          {running ? (
+            <p>
+              {s(
+                "正在检查启动、通知和 Codex 接入，请稍候。",
+                "Checking startup, notifications and Codex integration.",
+              )}
+            </p>
+          ) : done ? (
+            <>
+              {!!missing.length && (
+                <p>
+                  {s("待处理", "Needs attention")} ·{" "}
+                  {missing.join(s("、", ", "))}
+                </p>
+              )}
+              {components.map(
+                ([key, name]) =>
+                  done.issues?.[key] && (
+                    <p key={key}>
+                      {name} ·{" "}
+                      {s(
+                        done.issues[key]!,
+                        "Setup failed. Check access and installation in Integrations.",
+                      )}
+                    </p>
+                  ),
+              )}
+              {done.issues?.receipts && (
+                <p>
+                  {s(
+                    "已保留原来的 Codex 启动方式。日常监控可独立运行。",
+                    "Your existing Codex launcher was kept. Monitoring can run independently.",
+                  )}
+                </p>
+              )}
+              {blocked && (
+                <p>
+                  {s(
+                    "已保留冲突的配置。可在「启动与接入」查看。",
+                    "Conflicting settings were left intact. See Integrations.",
+                  )}
+                </p>
+              )}
+              {!sys.supervised && (
+                <p>
+                  {s(
+                    "双击 Start.cmd 连接后台守护。",
+                    "Open Start.cmd to connect crash recovery.",
+                  )}
+                </p>
+              )}
+              {needsRestart && (
+                <p>
+                  {s(
+                    "请保存工作，完全退出并重启 Codex，让型号回执生效。",
+                    "Save your work, fully quit and restart Codex to receive model reports.",
+                  )}
+                </p>
+              )}
+              {needsReview && (
+                <p>
+                  {s(
+                    "回复钩子已创建，还需在 Codex 中审核。",
+                    "Reply hooks installed. Review them in Codex.",
+                  )}
+                </p>
+              )}
+              {sys.receipts === "installed" && (
+                <p className="qs-note">
+                  {s(
+                    "重启后如果 Codex 提示连接中断，请在「启动与接入」选择「恢复 Codex 默认启动」。",
+                    "If Codex disconnects after restarting, choose Restore Codex startup in Integrations.",
+                  )}
+                </p>
+              )}
+              {!incomplete && !needsRestart && !needsReview && (
+                <p>
+                  {s(
+                    "可以关闭面板。下次登录 Windows 后星鉴会自动运行。",
+                    "You can close this panel. Startrace will start at Windows sign-in.",
+                  )}
+                </p>
+              )}
+            </>
+          ) : (
+            <>
+              <p>
+                {s(
+                  "登录 Windows 后自动启动，异常退出时自动重启。记录新回复的型号和指纹，发现变化时在桌面和回复旁提醒。",
+                  "Start at Windows sign-in, recover from crashes and track new replies. Get alerts on the desktop and beside replies.",
+                )}
+              </p>
+              <p className="qs-note">
+                {s(
+                  "只在本机分析 Codex 主会话，不保存原文和语义向量。先检查回执连接，通过后才设置启动入口。回复钩子需在 Codex 审核。",
+                  "Analyze Codex main threads locally without saving text or vectors. A local connection check runs before changing the launcher. Review reply hooks in Codex.",
+                )}
+              </p>
+              {storing && (
+                <p>
+                  {s(
+                    "将停止保存原文和语义向量，已有记录保留。",
+                    "New text and vector storage will stop. Existing records are kept.",
+                  )}
+                </p>
+              )}
+              <p className="qs-cost">
+                {sys.auto_retest
+                  ? s(
+                      "之前授权的自动复测可能恢复，发题会消耗订阅额度。",
+                      "Previously authorized automatic retests may resume and use quota.",
+                    )
+                  : s(
+                      "日常监控不耗额度，不自动发题。",
+                      "Monitoring uses no quota. No automatic tests.",
+                    )}
+              </p>
+              <details>
+                <summary>
+                  {s("查看权限与影响", "Permissions and changes")}
+                </summary>
+                <p>
+                  {s(
+                    "仅更改当前用户的自启、通知、CODEX_CLI_PATH 和 hooks.json。诊断流可能含对话，仅在本机内存处理。开启回执、指纹、灰测线索与变化提醒。不会代替你批准 Codex 权限。",
+                    "Changes sign-in, notifications, CODEX_CLI_PATH and hooks.json for your user. Diagnostics may contain messages and are processed in memory. Enables receipts, fingerprints, rollout checks and alerts. Codex permissions remain yours to approve.",
+                  )}
+                </p>
+              </details>
+            </>
+          )}
+          {error && (
+            <p role="alert">
+              {s(
+                "未能确认设置。请检查服务连接和权限，再试一次。",
+                "Could not verify setup. Check service access and retry.",
+              )}
+            </p>
+          )}
+        </div>
+        <div className="qs-actions">
+          {!done ? (
+            <button
+              className="qs-start"
+              disabled={!connected || running}
+              aria-busy={running}
+              onClick={enable}
+            >
+              {running
+                ? s("配置中…", "Setting up…")
+                : s("一键启用", "Enable all")}{" "}
+              <Glyph name="arrow" size={16} />
+            </button>
+          ) : needsReview ? (
+            <button className="qs-start" onClick={() => review.show(true)}>
+              {s("继续授权", "Continue review")}
+            </button>
+          ) : (
+            <button
+              className="qs-start"
+              onClick={() => {
+                setDone(undefined);
+                if (home) hide(true);
+              }}
+            >
+              {s("知道了", "Got it")}
+            </button>
+          )}
+          {home &&
+            !running &&
+            (done ? (
+              <a href="#analysis-settings?section=system">
+                {s("查看设置", "View settings")}
+              </a>
+            ) : (
+              <button onClick={() => hide(true)}>
+                {s("暂不启用", "Not now")}
+              </button>
+            ))}
+        </div>
+      </div>
+    </>
+  );
 }
 
 export function Preferences({
@@ -111,12 +486,14 @@ export function Preferences({
   connected,
   settings: f,
   save,
+  onConfigured,
   download,
   clear,
 }: Props) {
   const { t, locale, date } = useI18n();
   const s = (zh: string, en: string) => (locale === "en" ? en : zh);
   const windows = useResource<Setup>(api, "setup/options");
+  const guide = useHookGuide();
   const monitor = useResource<MonitorReport>(api, "codex-monitor");
   const probes = useResource<Probes>(api, "probes");
   const weekly = useResource<{ weekly?: Weekly }>(api, "gray-lab");
@@ -146,12 +523,24 @@ export function Preferences({
     element.focus({ preventScroll: true });
   };
   useEffect(() => {
-    const target = new URLSearchParams(location.hash.split("?")[1]).get(
-      "section",
-    );
-    const frame = requestAnimationFrame(() => {
-      if (target) openSection(target, false);
-    });
+    let frame = 0;
+    const followSection = () => {
+      const [path, query] = location.hash.split("?", 2);
+      if (path !== "#analysis-settings") return;
+      const params = new URLSearchParams(query);
+      const target = params.get("section");
+      if (!target) return;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => openSection(target, false));
+      if (target === "system" && params.get("review") === "hooks") {
+        // A shared link can open the instructions, never perform a check.
+        params.delete("review");
+        history.replaceState(history.state, "", path + "?" + params);
+        guide.show(true);
+      }
+    };
+    followSection();
+    window.addEventListener("hashchange", followSection);
     let queued = 0;
     const update = () => {
       queued = 0;
@@ -177,9 +566,10 @@ export function Preferences({
     return () => {
       cancelAnimationFrame(frame);
       cancelAnimationFrame(queued);
+      window.removeEventListener("hashchange", followSection);
       window.removeEventListener("scroll", scroll);
     };
-  }, []);
+  }, [guide.show]);
   useEffect(() => setDays(String(f.retention_days)), [f.retention_days]);
   useEffect(() => {
     if (!feedback || feedback.error) return;
@@ -201,16 +591,36 @@ export function Preferences({
     }, 15000);
     return () => clearInterval(timer);
   }, [connected, pending, monitor.read, probes.read]);
+  async function readAll() {
+    const statuses = await Promise.all([
+      monitor.read(),
+      probes.read(),
+      windows.read(),
+      weekly.read(),
+    ]);
+    return statuses.every(Boolean);
+  }
   function refresh() {
-    void monitor.read();
-    void probes.read();
-    void windows.read();
-    void weekly.read();
+    void apply(
+      "refresh",
+      async () => {
+        if (!(await readAll())) throw Error();
+      },
+      t("已刷新"),
+      s(
+        "部分状态未更新。请检查后台连接。",
+        "Some statuses could not be refreshed. Check the local service.",
+      ),
+    );
   }
   async function apply(
     key: string,
     work: () => Promise<void>,
     success = t("已保存"),
+    failure = s(
+      "无法确认更改。请先刷新状态，再核对连接及本机权限。",
+      "Could not verify changes. Refresh the status and check the connection and local permissions.",
+    ),
   ) {
     if (busy) return false;
     lock(key);
@@ -222,10 +632,7 @@ export function Preferences({
     } catch {
       notify({
         error: true,
-        message: s(
-          "没有保存。请刷新状态，检查连接及本机权限。",
-          "Could not save. Refresh and check the connection and local permissions.",
-        ),
+        message: failure,
       });
       return false;
     } finally {
@@ -391,10 +798,15 @@ export function Preferences({
     [
       "receipts",
       s("从原图标接入 Codex", "Connect the regular Codex shortcut"),
-      s(
-        "让星鉴收到服务端型号。更改后请完全退出 Codex 再打开，必要时重新登录 Windows。",
-        "Receive model reports. Fully restart Codex, then sign back into Windows if needed.",
-      ),
+      sys?.receipts === "installed" || sys?.receipts === "repair"
+        ? s(
+            "接入后若 Codex 提示连接中断，可恢复原启动方式。日常监控继续运行，部分型号回执可能缺失。",
+            "If Codex disconnects after setup, restore its default startup. Monitoring continues, but model receipts may be unavailable.",
+          )
+        : s(
+            "先验证本机连接，通过后才更改启动入口。请完全退出 Codex 再打开，必要时重新登录 Windows。",
+            "Checks the local connection before changing how Codex starts. Fully restart Codex and sign back into Windows if needed.",
+          ),
       s(
         "这会更改当前用户的 CODEX_CLI_PATH。启用后，可能含正文的诊断流会经过本机内存，不保存原报文。",
         "Changes your CODEX_CLI_PATH. When enabled, diagnostics may contain text and are processed in memory without saving raw traffic.",
@@ -463,45 +875,66 @@ export function Preferences({
       : state === "repair"
         ? s("修复", "Repair")
         : s("启用", "Enable");
+    const action = (remove: boolean) => {
+      const restore = component === "receipts" && remove;
+      const caption = restore
+        ? s("恢复 Codex 默认启动", "Restore Codex startup")
+        : label;
+      return (
+        <button
+          aria-label={restore ? caption : label + " " + name}
+          disabled={busy}
+          onClick={() => {
+            const question = restore
+              ? s(
+                  "恢复 Codex 默认启动？只撤销星鉴设置的当前用户启动入口。监控和记录保留。请保存工作后完全退出并重启 Codex。",
+                  "Restore Codex startup? Only the launcher set by Startrace will be removed. Your monitoring and records stay intact. Save your work and restart Codex.",
+                )
+              : label + " " + name + "？\n" + detail + "\n" + help;
+            if (!confirm(question)) return;
+            void apply(
+              component,
+              async () => {
+                const next = await api<Setup>("setup/options", "POST", {
+                  component,
+                  enabled: !remove,
+                  confirm: true,
+                });
+                windows.update(next);
+                void probes.read();
+                if (next[component] !== (remove ? "absent" : "installed"))
+                  throw Error();
+                if (component === "hook" || component === "terminal") {
+                  if (!remove) {
+                    guide.remember(true);
+                    guide.show(true);
+                  } else if (!availableHooks(next).length) {
+                    guide.remember(false);
+                  }
+                }
+              },
+              component === "receipts"
+                ? s(
+                    "已保存。请完全退出 Codex 再打开，必要时重新登录 Windows。",
+                    "Restart Codex. Sign back into Windows if needed.",
+                  )
+                : t("已保存"),
+            );
+          }}
+        >
+          {pending === component ? s("处理中…", "Working…") : caption}
+        </button>
+      );
+    };
     return (
       <div className="pref-integration" key={component}>
         <div>
           <b>{name}</b>
           <small>{help}</small>
+          {component === "receipts" && state === "repair" && action(true)}
         </div>
         <span data-ok={installed}>{labels[state]}</span>
-        {!disabled && (
-          <button
-            aria-label={label + " " + name}
-            disabled={busy}
-            onClick={() => {
-              if (!confirm(label + " " + name + "？\n" + detail + "\n" + help))
-                return;
-              void apply(
-                component,
-                async () => {
-                  const next = await api<Setup>("setup/options", "POST", {
-                    component,
-                    enabled: !installed,
-                    confirm: true,
-                  });
-                  windows.update(next);
-                  void probes.read();
-                  if (next[component] !== (installed ? "absent" : "installed"))
-                    throw Error();
-                },
-                component === "receipts"
-                  ? s(
-                      "已保存。请完全退出 Codex 再打开，必要时重新登录 Windows。",
-                      "Restart Codex. Sign back into Windows if needed.",
-                    )
-                  : t("已保存"),
-              );
-            }}
-          >
-            {pending === component ? s("处理中…", "Working…") : label}
-          </button>
-        )}
+        {!disabled && action(installed)}
       </div>
     );
   }
@@ -529,7 +962,9 @@ export function Preferences({
       <aside className="pref-sidebar">
         <div className="pref-mobile">
           <label htmlFor="pref-jump">{s("设置分区", "Sections")}</label>
-          <span role="status">{saved ? t("已保存") : ""}</span>
+          <span role="status">
+            {pending ? t("正在处理…") : saved ? t("已保存") : ""}
+          </span>
           <select
             id="pref-jump"
             value={active}
@@ -555,13 +990,28 @@ export function Preferences({
           ))}
         </nav>
         <div className="pref-aside-foot" role="status">
-          <Glyph name="check" size={15} />
-          {saved
-            ? t("已保存")
-            : s("日常监控不消耗额度", "Monitoring uses no quota")}
+          <Glyph name={pending ? "refresh" : "check"} size={15} />
+          {pending
+            ? t("正在处理…")
+            : saved
+              ? t("已保存")
+              : s("日常监控不消耗额度", "Monitoring uses no quota")}
         </div>
       </aside>
       <div className="pref-panels">
+        <QuickSetup
+          api={api}
+          system={windows}
+          guide={guide}
+          settings={f}
+          connected={connected && !pending}
+          onBusy={(v) => lock(v ? "preset" : "")}
+          onConfigured={(settings) => {
+            onConfigured(settings);
+            void monitor.read();
+            void probes.read();
+          }}
+        />
         <div className="pref-health">
           {panels.map(([id, glyph, label, value, good, warn]) => (
             <button
@@ -582,6 +1032,7 @@ export function Preferences({
           ))}
           <button
             className="pref-sync"
+            aria-busy={pending === "refresh"}
             aria-label={s("刷新运行状态", "Refresh status")}
             title={s("刷新运行状态", "Refresh status")}
             disabled={busy}
@@ -596,7 +1047,9 @@ export function Preferences({
               "部分状态无法读取。若刚刚升级，请重新启动星鉴。",
               "Some statuses are unavailable. Restart Startrace if you just upgraded.",
             )}
-            <button onClick={refresh}>{s("重试", "Retry")}</button>
+            <button disabled={busy} onClick={refresh}>
+              {pending === "refresh" ? t("正在刷新…") : s("重试", "Retry")}
+            </button>
           </div>
         )}
         {block(
@@ -1053,11 +1506,24 @@ export function Preferences({
             <div className="actions">
               {["json", "csv", "parquet"].map((k) => (
                 <button
-                  disabled={!connected}
+                  disabled={busy}
                   key={k}
-                  onClick={() => void download(k)}
+                  aria-busy={pending === k}
+                  onClick={() =>
+                    void apply(
+                      k,
+                      () => download(k),
+                      s("已交给浏览器下载", "Download sent to your browser"),
+                      s(
+                        "导出未完成。请检查后台连接，再重新导出。",
+                        "Export failed. Check the local service and export again.",
+                      ),
+                    )
+                  }
                 >
-                  {k.toUpperCase()}
+                  {pending === k
+                    ? s("正在导出…", "Exporting…")
+                    : k.toUpperCase()}
                 </button>
               ))}
             </div>
@@ -1070,6 +1536,7 @@ export function Preferences({
               </span>
               <button
                 disabled={busy}
+                aria-busy={pending === "clear"}
                 className="danger"
                 onClick={() => {
                   if (
@@ -1079,10 +1546,17 @@ export function Preferences({
                       ),
                     ) === "CLEAR"
                   )
-                    void clear().then(refresh);
+                    void apply(
+                      "clear",
+                      async () => {
+                        await clear();
+                        await readAll();
+                      },
+                      t("已清空观测记录"),
+                    );
                 }}
               >
-                {t("清空观测数据库")}
+                {pending === "clear" ? t("正在处理…") : t("清空观测数据库")}
               </button>
             </div>
           </section>,
@@ -1117,7 +1591,23 @@ export function Preferences({
                         )),
                   { defaultOn: true },
                 )}
-                {sysItems.slice(1).map(integration)}
+                {sysItems.slice(1, 4).map(integration)}
+                {sys.supported && availableHooks(sys).length > 0 && (
+                  <div className="hg-settings">
+                    <span>
+                      {s(
+                        "钩子创建后，需由你在 Codex 中确认信任。",
+                        "You must trust installed hooks in Codex.",
+                      )}
+                    </span>
+                    <button disabled={busy} onClick={() => guide.show(true)}>
+                      {guide.pending
+                        ? s("继续授权", "Continue review")
+                        : s("查看授权指引", "Review hook access")}
+                    </button>
+                  </div>
+                )}
+                {integration(sysItems[4])}
               </>
             ) : (
               <p>
@@ -1143,8 +1633,8 @@ export function Preferences({
                 <b>{t("实例管理")}</b>
                 <small>
                   {s(
-                    "退出后需要重新配对，不会停止后台监控。",
-                    "You will need to pair again. Monitoring keeps running.",
+                    "退出不会停止后台监控。双击 Start.cmd 可重新连接默认浏览器。",
+                    "Monitoring continues after you sign out. Double-click Start.cmd to reconnect your default browser.",
                   )}
                 </small>
               </div>

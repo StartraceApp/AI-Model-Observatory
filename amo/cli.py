@@ -7,6 +7,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import time
 import webbrowser
 from contextlib import nullcontext
@@ -139,6 +140,46 @@ def start(store):
 
             attach(store.root, worker)
     print(URL)
+
+
+def open_panel(store, *, review_hooks=False):
+    """Hand off a single-use invite without passing it to a browser command line."""
+    # The file lives in the same private user directory as the local database.
+    # Its name contains no credentials. Fragments never enter HTTP request URLs.
+    opened = False
+    try:
+        with (
+            tempfile.TemporaryDirectory(dir=store.root, prefix="panel-") as tmp,
+            store.panel_launch(URL) as (code, pending),
+        ):
+            page = Path(tmp) / "Startrace.html"
+            if page.drive.startswith("\\\\"):
+                raise OSError("Requires a local data directory")
+            review = "&review=hooks" if review_hooks else ""
+            page.write_text(
+                '<!doctype html><meta charset="utf-8">'
+                '<meta name="referrer" content="no-referrer">'
+                "<title>星鉴 · Startrace</title>正在连接星鉴…"
+                f'<script>location.replace("{URL}/#connect={code}{review}")</script>',
+                encoding="utf-8",
+            )
+            opened = webbrowser.open(page.as_uri())
+            if opened:
+                deadline = time.monotonic() + 20
+                while time.monotonic() < deadline:
+                    if not pending():
+                        return True
+                    time.sleep(0.2)
+    except (OSError, webbrowser.Error, sqlite3.Error):
+        pass
+    print("星鉴已启动，但未能确认浏览器连接。若面板已打开并连接，可以关闭此窗口。")
+    print(f"可双击 Start.cmd 重试，或在浏览器打开 {URL} 后双击 Pair.cmd 手动配对。")
+    if not opened:
+        try:
+            webbrowser.open(URL)
+        except (OSError, webbrowser.Error):
+            pass
+    return False
 
 
 def stop():
@@ -350,8 +391,10 @@ def main():
             stop()
         start(store)
         if a.cmd == "open":
-            print("五分钟内有效的一次性配对码", store.pairing(), flush=True)
-            webbrowser.open(URL)
+            print("正在连接默认浏览器…", flush=True)
+            if open_panel(store) is False:
+                # The service is healthy. Keep the manual connection instructions visible.
+                raise SystemExit(2)
     elif a.cmd == "stop":
         stop()
     elif a.cmd == "pair":

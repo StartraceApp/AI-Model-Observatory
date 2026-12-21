@@ -61,7 +61,12 @@ test("station keeps manual runs separate, estimates calls, stops, and reopens re
       if (req.method() === "POST") {
         const body = req.postDataJSON();
         posts.push(body);
+        if (posts.length === 4) return route.fulfill({ status: 503, json: {} });
         if (req.url().endsWith("/run")) {
+          await expect(page.locator(".st-cta[aria-busy=true]")).toBeDisabled();
+          await expect(page.getByLabel("选择型号")).toBeDisabled();
+          await expect(button("手动输入")).toBeDisabled();
+          await expect(page.locator(".st-text")).toBeDisabled();
           const results = Object.fromEntries(
             body.items.map((k: string) => [k, { status: "pending", calls: 0 }]),
           );
@@ -82,6 +87,7 @@ test("station keeps manual runs separate, estimates calls, stops, and reopens re
           });
           state.config.busy = true;
         } else if (req.url().endsWith("/stop")) {
+          await expect(button("正在停止…")).toBeDisabled();
           state.config.busy = false;
           state.jobs[0].status = "cancelled";
           for (const k of state.jobs[0].items)
@@ -168,6 +174,7 @@ test("station keeps manual runs separate, estimates calls, stops, and reopens re
     await expect(page.locator(".st-list")).not.toContainText("6.2 双模型辨别");
     await button("清空选择").click();
     await expect(button("检测所选")).toBeDisabled();
+    await expect(page.locator(".st-note")).toContainText("先勾选");
     await button("只选路由稳定性").click();
     await expect(page.locator(".st-estimate")).toContainText("3 轮");
     await page.getByRole("checkbox", { name: "多轮对话" }).check();
@@ -238,6 +245,16 @@ test("station keeps manual runs separate, estimates calls, stops, and reopens re
     await button("Select all").click();
     await expect(button("Run all checks")).toBeEnabled();
     expect(posts).toHaveLength(3);
+    const refreshed = page.waitForResponse(
+      (r) =>
+        r.url() === url + "/api/probes/station" &&
+        r.request().method() === "GET",
+    );
+    await button("Run all checks").click();
+    await expect(page.locator(".st-error")).toContainText("Unconfirmed");
+    await refreshed;
+    await expect(button("Run all checks")).toBeEnabled();
+    expect(posts).toHaveLength(4);
     expect(errors).toEqual([]);
   } finally {
     await stop();

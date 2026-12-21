@@ -86,6 +86,24 @@ button:disabled {
   opacity: 0.55;
   cursor: default;
 }
+:is(button:enabled, a[href], summary, [role="button"]):active {
+  filter: brightness(.91);
+}
+:root[data-theme="dark"] :is(button:enabled, a[href], summary, [role="button"]):active {
+  filter: brightness(1.18);
+}
+button[aria-busy="true"], button[aria-busy="true"]:disabled {
+  cursor: progress;
+  opacity: .82;
+}
+.shell .notice.opening-record {
+  position: fixed;
+  z-index: 20;
+  inset: auto auto 2rem 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  width: max-content;
+}
 button.primary {
   background: var(--emphasis);
   color: var(--on-emphasis);

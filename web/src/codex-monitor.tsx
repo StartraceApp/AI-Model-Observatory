@@ -136,7 +136,7 @@ export function useReport(load: Loader) {
   const [report, setReport] = useState<MonitorReport>();
   const [failed, setFailed] = useState(false);
   const [checking, setChecking] = useState(false);
-  const refresh = useRef<() => void>(() => {});
+  const refresh = useRef<() => Promise<boolean | undefined>>(async () => undefined);
   useEffect(() => {
     let active = true,
       timer = 0,
@@ -170,8 +170,10 @@ export function useReport(load: Loader) {
         }
         setFailed(false);
         delay = Math.max(30, Math.min(120, next.interval_seconds || 60)) * 1000;
+        return true;
       } catch {
         if (active) setFailed(true);
+        return false;
       } finally {
         flight = undefined;
         window.clearTimeout(timeout);
@@ -182,7 +184,7 @@ export function useReport(load: Loader) {
         }
       }
     }
-    refresh.current = () => void read(true);
+    refresh.current = () => read(true);
     document.addEventListener("visibilitychange", schedule);
     void read(true);
     return () => {
@@ -379,8 +381,8 @@ export const CodexMonitor = memo(function CodexMonitor({
             </strong>
           )}
         </div>
-        <button onClick={refresh} disabled={checking}>
-          {t("检查后台状态")}
+        <button onClick={refresh} disabled={checking} aria-busy={checking}>
+          {t(checking ? "正在刷新…" : "检查后台状态")}
         </button>
       </div>
       {failed ? (

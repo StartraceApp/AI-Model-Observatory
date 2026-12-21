@@ -350,7 +350,12 @@ function describe(s: Say, k: ReportKey, r: Result) {
       s("多款模型有相似偏好", "Several models share these preferences"),
     );
   if (text && d.unstable)
-    bits.push(s("去掉其中一轮，首位会变化或并列", "Dropping one turn changes or ties the lead"));
+    bits.push(
+      s(
+        "去掉其中一轮，首位会变化或并列",
+        "Dropping one turn changes or ties the lead",
+      ),
+    );
   if (text && d.weak_turns)
     bits.push(
       d.weak_turns +
@@ -694,7 +699,12 @@ export function Station({ api }: { api: LocalApi }) {
         {offline ? (
           <>
             {s("体检站暂不可用", "Checkup unavailable")}
-            <button onClick={() => refresh((n) => n + 1)}>
+            <button
+              onClick={() => {
+                lost(false);
+                refresh((n) => n + 1);
+              }}
+            >
               {s("刷新", "Refresh")}
             </button>
           </>
@@ -794,6 +804,9 @@ export function Station({ api }: { api: LocalApi }) {
       show(stop ?? v.jobs[0]?.id);
       lost(false);
     } catch {
+      // A missing response is not proof of rejection. Hold new runs until
+      // the next read-only status refresh, never repeat the POST.
+      lost(true);
       failed(true);
     } finally {
       block.current = false;
@@ -819,6 +832,7 @@ export function Station({ api }: { api: LocalApi }) {
               ) : (
                 <button
                   className="st-minor"
+                  disabled={sending}
                   onClick={() => {
                     edit(!custom);
                     setDraft(undefined);
@@ -835,6 +849,7 @@ export function Station({ api }: { api: LocalApi }) {
             ) : custom ? (
               <input
                 className="st-model"
+                disabled={sending}
                 autoComplete="off"
                 spellCheck={false}
                 maxLength={54}
@@ -846,6 +861,7 @@ export function Station({ api }: { api: LocalApi }) {
             ) : (
               <select
                 className="st-model"
+                disabled={sending}
                 aria-label={s("选择型号", "Target model")}
                 value={model}
                 onChange={(e) => setDraft(e.target.value)}
@@ -894,15 +910,19 @@ export function Station({ api }: { api: LocalApi }) {
               <button
                 className="st-cta"
                 disabled={sending}
+                aria-busy={sending}
                 onClick={() => request(running.id)}
               >
-                {s("停止体检", "Stop checkup")}
+                {sending
+                  ? s("正在停止…", "Stopping…")
+                  : s("停止体检", "Stop checkup")}
               </button>
             ) : current ? (
               <button
                 className="st-cta"
                 onClick={() => {
                   show(undefined);
+                  failed(false);
                   scroll();
                 }}
               >
@@ -912,6 +932,7 @@ export function Station({ api }: { api: LocalApi }) {
               <button
                 className="st-cta"
                 disabled={!!problem || !selected.length || sending}
+                aria-busy={sending}
                 onClick={() => request()}
               >
                 {sending
@@ -933,10 +954,15 @@ export function Station({ api }: { api: LocalApi }) {
                       "体检结果无法确认之前的回复由哪款模型生成。",
                       "This check cannot identify which model wrote an earlier reply.",
                     )
-                  : s(
-                      "体检会使用 Codex 订阅额度。只发送测试题，不发送聊天记录。",
-                      "Uses your Codex subscription. Only test prompts are sent. Your chats stay private.",
-                    )}
+                  : !selected.length
+                    ? s(
+                        "先勾选要检测的项目，再开始体检。",
+                        "Select one or more checks to start.",
+                      )
+                    : s(
+                        "体检会使用 Codex 订阅额度。只发送测试题，不发送聊天记录。",
+                        "Uses your Codex subscription. Only test prompts are sent. Your chats stay private.",
+                      )}
             </p>
           </div>
           {(error || offline || (!current && problem)) && (
@@ -974,6 +1000,7 @@ export function Station({ api }: { api: LocalApi }) {
                 <h2>{s("检测项目", "Checks")}</h2>
                 <button
                   className="st-text"
+                  disabled={sending || !available.length}
                   onClick={() => choose(all ? [] : null)}
                 >
                   {all
@@ -1058,7 +1085,7 @@ export function Station({ api }: { api: LocalApi }) {
                     {!disabled && (
                       <button
                         className="st-only"
-                        disabled={sending}
+                        disabled={sending || (checked && selected.length === 1)}
                         aria-label={s("只选", "Only ") + title}
                         onClick={() => choose([k])}
                       >
@@ -1078,9 +1105,10 @@ export function Station({ api }: { api: LocalApi }) {
           {jobs.map((j) => (
             <button
               key={j.id}
-              disabled={!!running || current?.id === j.id}
+              disabled={sending || !!running || current?.id === j.id}
               onClick={() => {
                 show(j.id);
+                failed(false);
                 scroll();
               }}
             >

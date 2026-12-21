@@ -400,7 +400,7 @@ def reference_match(index, features):
         return None
 
 
-def historical_match(index, thread, turn, snapshot, *, draft=None):
+def historical_match(index, thread, turn, snapshot, *, draft=None, record_id=None):
     """Return the nearest historical configuration label(s), never an identity probability."""
     if not snapshot or snapshot.get("state") not in {"active", "final"}:
         return None
@@ -409,7 +409,7 @@ def historical_match(index, thread, turn, snapshot, *, draft=None):
     if (snapshot.get("prediction") or {}).get("status") == "known":
         return None
     try:
-        record_id = reply_id(index, str(thread), str(turn))
+        record_id = record_id or reply_id(index, str(thread), str(turn))
     except (TypeError, ValueError, AttributeError):
         return None
     return _score(index, record_id, snapshot, draft)

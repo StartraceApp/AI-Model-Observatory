@@ -220,6 +220,12 @@ function TracePanel({ api, bank }: { api: LocalApi; bank: TraceBank }) {
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
   const prompt = useRef<HTMLTextAreaElement>(null);
+  const compared = result?.status === "ok" && !!result.label;
+  useEffect(() => {
+    if (copy !== "copied") return;
+    const timer = window.setTimeout(() => setCopy(undefined), 2300);
+    return () => clearTimeout(timer);
+  }, [copy]);
   async function copyPrompt() {
     try {
       await navigator.clipboard.writeText(bank.prompt);
@@ -259,7 +265,7 @@ function TracePanel({ api, bank }: { api: LocalApi; bank: TraceBank }) {
         <div>
           <div className="lab-row">
             <label htmlFor="trace-prompt">{t("固定题面")}</label>
-            <button type="button" onClick={copyPrompt}>
+            <button type="button" onClick={copyPrompt} aria-live="polite">
               <Glyph name={copy === "copied" ? "check" : "copy"} size={15} />
               {copy === "copied" ? t("已复制题面") : t("复制题面")}
             </button>
@@ -294,10 +300,15 @@ function TracePanel({ api, bank }: { api: LocalApi; bank: TraceBank }) {
             <button
               className="primary"
               type="button"
-              disabled={!answer.trim() || pending}
+              disabled={!answer.trim() || pending || compared}
+              aria-busy={pending}
               onClick={score}
             >
-              {t("本机比对 TraceOne")}
+              {pending
+                ? t("核对中…")
+                : compared
+                  ? t("已完成比对")
+                  : t("本机比对 TraceOne")}
             </button>
             <button
               type="button"
@@ -390,7 +401,8 @@ function NumberChallenge({ api }: { api: LocalApi }) {
   const [challenge, setChallenge] = useState<Challenge>();
   const [answers, setAnswers] = useState(["", "", ""]);
   const [result, setResult] = useState<Digital>();
-  const [pending, setPending] = useState(false);
+  const [working, setWorking] = useState<"load" | "score">();
+  const pending = !!working;
   const [round, nextRound] = useState(0);
   const [failure, setFailure] = useState<"load" | "score" | null>(null);
   const [copied, setCopied] = useState<number>();
@@ -412,13 +424,13 @@ function NumberChallenge({ api }: { api: LocalApi }) {
           setResult(undefined);
           setCopied(undefined);
           setBlocked(undefined);
-          setPending(false);
+          setWorking(undefined);
         }
       })
       .catch(() => {
         if (live) {
           setFailure("load");
-          setPending(false);
+          setWorking(undefined);
         }
       });
     return () => {
@@ -445,15 +457,16 @@ function NumberChallenge({ api }: { api: LocalApi }) {
     }
   }
   function reset() {
+    if (pending) return;
     if (filled && !window.confirm(t("换题会清空这三组回答。确认换题吗？")))
       return;
-    setPending(true);
+    setWorking("load");
     nextRound((n) => n + 1);
   }
   async function score() {
-    if (!challenge || filled !== 3 || pending) return;
+    if (!challenge || filled !== 3 || pending || result) return;
     setFailure(null);
-    setPending(true);
+    setWorking("score");
     try {
       setResult(
         await api<Digital>("probes/score", "POST", {
@@ -465,7 +478,7 @@ function NumberChallenge({ api }: { api: LocalApi }) {
     } catch {
       setFailure("score");
     } finally {
-      setPending(false);
+      setWorking(undefined);
     }
   }
   if (!challenge)
@@ -481,11 +494,17 @@ function NumberChallenge({ api }: { api: LocalApi }) {
       <div className="probe-manual">
         <div className="lab-row">
           <h2>{t("三组数字题")}</h2>
-          <button className="probe-text" onClick={reset} disabled={pending}>
+          <button
+            className="probe-text"
+            onClick={reset}
+            disabled={pending}
+            aria-busy={working === "load"}
+          >
             <Glyph name="refresh" size={15} />
-            {t("换一组题")}
+            {working === "load" ? t("正在换题…") : t("换一组题")}
           </button>
         </div>
+        {failure === "load" && <p role="alert">{t("数字题生成失败。")}</p>}
         <p>
           {t(
             "用同一型号开三个空白对话，每个对话发一道题。关闭搜索和代码工具，只粘贴模型输出的数字。",
@@ -572,13 +591,11 @@ function NumberChallenge({ api }: { api: LocalApi }) {
             aria-live="polite"
           >
             {result && <Ranking result={result} />}
-            {failure && (
+            {failure === "score" && (
               <p role="alert">
-                {failure === "load"
-                  ? t("数字题生成失败。")
-                  : t(
-                      "未能评分。请检查三组数字与题面是否对应，题面过期时请换题。",
-                    )}
+                {t(
+                  "未能评分。请检查三组数字与题面是否对应，题面过期时请换题。",
+                )}
               </p>
             )}
           </div>
@@ -586,8 +603,9 @@ function NumberChallenge({ api }: { api: LocalApi }) {
             className="primary"
             onClick={score}
             disabled={pending || filled !== 3 || !!result}
+            aria-busy={working === "score"}
           >
-            {pending
+            {working === "score"
               ? t("核对中…")
               : result
                 ? t("已完成比对")
@@ -626,6 +644,7 @@ export function Access({
   busy: boolean;
 }) {
   const { t, locale } = useI18n();
+  const [saving, setSaving] = useState(false);
   const [draft, edit] = useState<Permissions>({
     digital: config.digital ?? true,
     tokenizer: config.tokenizer ?? true,
@@ -656,7 +675,13 @@ export function Access({
       className="lab-form probe-access"
       onSubmit={async (e) => {
         e.preventDefault();
-        if (dirty && !busy && !invalid) await change("config", draft);
+        if (!dirty || busy || invalid || saving) return;
+        setSaving(true);
+        try {
+          await change("config", draft);
+        } finally {
+          setSaving(false);
+        }
       }}
     >
       <div className="lab-row">
@@ -704,11 +729,11 @@ export function Access({
           "出现新后端指纹、型号连续不符或回复特征持续偏离时，星鉴会自动复测。已有待测项需自行启动。",
         )}
       </p>
-        <p>
-          {locale === "en"
-            ? "Number preferences take 3 requests. Tokenizer checks compare how text is split (up to 12). TraceOne compares number and brand choices (1). The combined limit is 15."
-            : "数字指纹看选数习惯（3 次），分词器看文字怎么切分（最多 12 次），TraceOne 比较数字和品牌偏好（1 次）。全选合计最多 15 次。"}
-        </p>
+      <p>
+        {locale === "en"
+          ? "Number preferences take 3 requests. Tokenizer checks compare how text is split (up to 12). TraceOne compares number and brand choices (1). The combined limit is 15."
+          : "数字指纹看选数习惯（3 次），分词器看文字怎么切分（最多 12 次），TraceOne 比较数字和品牌偏好（1 次）。全选合计最多 15 次。"}
+      </p>
       <label className="setting">
         {t("自动检测数字指纹")}
         <input
@@ -766,12 +791,18 @@ export function Access({
       )}
       {dirty && (
         <div className="lab-row">
-          <button disabled={busy || invalid} className="primary">
-            {draft.enabled
-              ? draft.auto
-                ? t("确认自动复测")
-                : t("确认手动复测")
-              : t("关闭复测授权")}
+          <button
+            disabled={busy || invalid || saving}
+            aria-busy={saving}
+            className="primary"
+          >
+            {saving
+              ? t("保存中…")
+              : draft.enabled
+                ? draft.auto
+                  ? t("确认自动复测")
+                  : t("确认手动复测")
+                : t("关闭复测授权")}
           </button>
           <button
             type="button"
@@ -798,13 +829,15 @@ export function Access({
 
 function JobDetail({
   job,
-  change,
+  submit,
   locked,
+  submitting,
   latest,
 }: {
   job: Job;
-  change: Change;
+  submit: (target: { job_id: string }) => Promise<boolean>;
   locked: boolean;
+  submitting: boolean;
   latest: boolean;
 }) {
   const { t, date, locale } = useI18n();
@@ -867,9 +900,10 @@ function JobDetail({
         {job.status === "queued" && (
           <button
             disabled={locked}
-            onClick={() => change("run", { job_id: job.id })}
+            aria-busy={submitting}
+            onClick={() => submit({ job_id: job.id })}
           >
-            {t("复测此项")}
+            {submitting ? t("提交中…") : t("复测此项")}
           </button>
         )}
         {pending && <p role="status">{t("完成后此处自动更新。")}</p>}
@@ -989,6 +1023,16 @@ function Queue({
   const { config, jobs } = data;
   const [model, setModel] = useState("");
   const [sent, setSent] = useState(false);
+  const [submitting, setSubmitting] = useState<string>();
+  const submit = async (target: { job_id: string } | { model: string }) => {
+    setSubmitting("job_id" in target ? target.job_id : "manual");
+    setSent(false);
+    try {
+      return await change("run", target);
+    } finally {
+      setSubmitting(undefined);
+    }
+  };
   const locked =
     busy ||
     config.busy ||
@@ -1034,8 +1078,13 @@ function Queue({
       {!config.ready && (
         <p role="status" className="probe-warning">
           {config.reason === "monitor_paused"
-            ? (locale === "en" ? "Retests need background monitoring and model receipts. Check privacy settings." : "复测队列需开启后台监控和型号回执。请确认隐私设置没有暂停采集。")
-            : t((config.reason && issues[config.reason]) || "暂时无法发起请求。")}
+            ? locale === "en"
+              ? "Retests need background monitoring and model receipts. Check privacy settings."
+              : "复测队列需开启后台监控和型号回执。请确认隐私设置没有暂停采集。"
+            : t(
+                (config.reason && issues[config.reason]) ||
+                  "暂时无法发起请求。",
+              )}
         </p>
       )}
       <div className="probe-body">
@@ -1062,7 +1111,7 @@ function Queue({
                 if (
                   !locked &&
                   model.trim() &&
-                  (await change("run", { model: model.trim() }))
+                  (await submit({ model: model.trim() }))
                 ) {
                   setSent(true);
                   setModel("");
@@ -1087,8 +1136,12 @@ function Queue({
                     setModel(e.target.value);
                   }}
                 />
-                <button className="primary" disabled={locked || !model.trim()}>
-                  {t("开始复测")}
+                <button
+                  className="primary"
+                  disabled={locked || !model.trim()}
+                  aria-busy={submitting === "manual"}
+                >
+                  {submitting === "manual" ? t("提交中…") : t("开始复测")}
                 </button>
               </div>
               {sent && (
@@ -1112,8 +1165,9 @@ function Queue({
               <JobDetail
                 key={job.id}
                 job={job}
+                submitting={submitting === job.id}
                 latest={i === 0}
-                change={change}
+                submit={submit}
                 locked={locked}
               />
             ))
@@ -1135,6 +1189,8 @@ export function DubiasLab({ api, mode }: { api: LocalApi; mode: Mode }) {
   const [manual, setManual] = useState(false);
   const [loaded, load] = useState(false);
   const generation = useRef(0);
+  const guard = useRef(false);
+  const [refreshing, setRefreshing] = useState(false);
   useEffect(() => {
     if (mode === "digits") visit(true);
     if (mode === "knowledge" || busy) return;
@@ -1156,6 +1212,8 @@ export function DubiasLab({ api, mode }: { api: LocalApi; mode: Mode }) {
           wait = 2500;
       } catch {
         if (id === generation.current) setOffline(true);
+      } finally {
+        if (id === generation.current) setRefreshing(false);
       }
       if (id === generation.current && mode === "queue")
         timer = window.setTimeout(read, wait);
@@ -1167,7 +1225,8 @@ export function DubiasLab({ api, mode }: { api: LocalApi; mode: Mode }) {
     };
   }, [api, mode, busy, refresh]);
   const change: Change = async (action, body) => {
-    if (busy) return false;
+    if (busy || guard.current || offline) return false;
+    guard.current = true;
     generation.current++;
     setBusy(true);
     setError(null);
@@ -1178,8 +1237,10 @@ export function DubiasLab({ api, mode }: { api: LocalApi; mode: Mode }) {
       return true;
     } catch {
       setError(action);
+      setOffline(true);
       return false;
     } finally {
+      guard.current = false;
       setBusy(false);
     }
   };
@@ -1211,7 +1272,16 @@ export function DubiasLab({ api, mode }: { api: LocalApi; mode: Mode }) {
       {offline && (
         <div className="lab-retry" role="alert">
           {t("复测状态更新失败，已有数据可能过期。")}{" "}
-          <button onClick={() => retry((n) => n + 1)}>{t("刷新")}</button>
+          <button
+            disabled={refreshing}
+            aria-busy={refreshing}
+            onClick={() => {
+              setRefreshing(true);
+              retry((n) => n + 1);
+            }}
+          >
+            {refreshing ? t("正在刷新…") : t("刷新")}
+          </button>
         </div>
       )}
       {!data && !offline && <p role="status">{t("正在读取参考库…")}</p>}
@@ -1259,7 +1329,7 @@ export function DubiasLab({ api, mode }: { api: LocalApi; mode: Mode }) {
           {error && (
             <p role="alert">
               {error === "run"
-                ? t("复测提交失败。请检查型号和队列。")
+                ? t("未能确认复测状态，请先查看复测记录，避免重复发送。")
                 : t("授权设置未保存。请刷新状态后再试。")}
             </p>
           )}

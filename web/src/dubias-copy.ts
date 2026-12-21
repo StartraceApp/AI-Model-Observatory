@@ -17,6 +17,11 @@ export const dubiasCopy = {
   输入网页显示的完整型号: "Exact name shown on the site",
   选择模型: "Select a model",
   读取模型: "Load models",
+  "正在读取…": "Loading…",
+  "正在停止…": "Stopping…",
+  "正在换题…": "Changing questions…",
+  "未能确认复测状态，请先查看复测记录，避免重复发送。":
+    "Submission unconfirmed. Check the retest history before trying again.",
   "首次使用时，按提示在独立浏览器窗口登录。":
     "On first use, sign in in the separate browser window if prompted.",
   存为常用: "Save to this device",

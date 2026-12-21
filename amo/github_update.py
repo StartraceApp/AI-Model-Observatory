@@ -32,7 +32,7 @@ from .update_package import REPO as PACKAGE_REPO
 REPO = "StartraceApp/Startrace"
 ROOT = Path(__file__).resolve().parents[1]
 INTERVAL = timedelta(hours=12)
-ACCESS = "无法读取 GitHub 发行版。请检查网络和 GitHub CLI 的仓库读取权限。"
+ACCESS = "暂时无法读取 GitHub 发行版。请检查网络，稍后再试。无需安装 GitHub CLI。"
 MANUAL = "检测到本机改动、环境依赖或数据库结构变化。已保留原安装，请单独安装新版本。"
 FAILED = "更新包未通过校验或安装失败。请核对正式版本和本地服务状态。"
 LOCK = threading.RLock()
@@ -52,26 +52,30 @@ def _request(path, binary=False):
             GH_PAGER="cat",
         )
         env.pop("GH_DEBUG", None)
-        proc = subprocess.run(
-            [
-                cli,
-                "api",
-                "--hostname",
-                "github.com",
-                endpoint,
-                "-H",
-                "Accept: " + accept,
-            ],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            env=env,
-            timeout=90 if binary else 15,
-            check=False,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-        if not proc.returncode and len(proc.stdout) <= limit:
-            return proc.stdout
+        try:
+            proc = subprocess.run(
+                [
+                    cli,
+                    "api",
+                    "--hostname",
+                    "github.com",
+                    endpoint,
+                    "-H",
+                    "Accept: " + accept,
+                ],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                env=env,
+                timeout=90 if binary else 15,
+                check=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        except (OSError, subprocess.SubprocessError):
+            pass  # A broken or timed out CLI must not block the public feed.
+        else:
+            if not proc.returncode and len(proc.stdout) <= limit:
+                return proc.stdout
     # Public installations need neither a CLI nor a token. Never send user headers.
     url = httpx.URL("https://api.github.com/" + endpoint)
     with httpx.Client(trust_env=False, timeout=15, follow_redirects=False) as client:

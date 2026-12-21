@@ -93,7 +93,7 @@ def _text_decision(inference, *, draft=False):
     return _unavailable("unverified_candidate")
 
 
-def reply_prediction(index, thread, turn, snapshot, *, draft=None):
+def reply_prediction(index, thread, turn, snapshot, *, draft=None, record_id=None):
     if (
         not snapshot
         or snapshot.get("reported_model")
@@ -107,15 +107,15 @@ def reply_prediction(index, thread, turn, snapshot, *, draft=None):
     ):
         return _unavailable("disabled")
     try:
-        return _from_sample(index, thread, turn, snapshot, draft)
+        return _from_sample(index, thread, turn, snapshot, draft, record_id)
     except (sqlite3.Error, ValueError, OSError, RecursionError):
         # The optional classifier cannot suppress independently measured reply timing.
         return _unavailable("sample_unavailable")
 
 
-def _from_sample(index, thread, turn, snapshot, draft):
+def _from_sample(index, thread, turn, snapshot, draft, record_id):
     conversation = index.key("codex", "live", index.key(str(thread)))
-    record_id = index.key(conversation, str(turn))
+    record_id = record_id or index.key(conversation, str(turn))
     row = index.db.execute(
         """SELECT json_extract(record,'$.reported_model'), json_extract(record,'$.inference'),
                   json_extract(record,'$.features')

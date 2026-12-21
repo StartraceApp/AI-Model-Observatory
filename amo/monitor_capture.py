@@ -11,6 +11,8 @@ from .codex import PARSER_VERSION, Reader
 from .codex_history import candidates, records, timestamp
 from .engine import ingest
 from .monitor_policy import MAX_LINE, classification, main_header  # noqa: F401 - preserve existing imports
+from .preview_context import DesktopResumes
+from .preview_context import checkpoint as preview_checkpoint
 from .reply_evidence import MODEL_IDENTIFIER, logged_models
 from .reply_transport import receipts
 from .schema import Event, safe_name
@@ -33,11 +35,13 @@ class MainTail(Reader):
         self.identity = None
         self.anchor = None
         self.branch = False
+        self.resumes = DesktopResumes()
         self.last_used = monotonic()
 
     def begin(self, tid, stamp, offset):
         super().begin(tid, stamp, offset)
         self.started = None
+        self.preview_owned = True
         self.requests = set()
         self.response_ids = []
         self.saw_final = False
@@ -141,8 +145,15 @@ class MainTail(Reader):
 
     def consume_record(self, obj, start, end):
         if obj is None:
+            self.resumes = DesktopResumes()
             self.turn = None
             return 0
+        if self.desktop:
+            try:
+                self.resumes.observe(self, obj)
+            except (KeyError, ValueError, TypeError, AttributeError, OverflowError):
+                # A malformed continuation must never affect terminal capture.
+                self.resumes = DesktopResumes()
         outer, payload = obj.get("type"), obj.get("payload")
         if outer is None and obj.get("method") == "model/rerouted" and self.turn:
             params = obj.get("params")
@@ -205,6 +216,8 @@ class MainTail(Reader):
                     self.begin(tid, obj["timestamp"], start)
         if not self.turn:
             return 0
+        if opening and payload.get("thread_id", self.owner) != self.owner:
+            self.preview_owned = False
         if outer == "response_item" and kind in (
             "function_call",
             "custom_tool_call",
@@ -267,6 +280,7 @@ class MainTail(Reader):
             # Retain the raw identifier only in memory, never in checkpoints.
             self.owner = header["payload"]["id"]
             self.branch = bool(header["payload"].get("forked_from_id"))
+            self.desktop = header["payload"].get("originator") == "Codex Desktop"
             session_started = timestamp(
                 header["payload"].get("timestamp") or header.get("timestamp")
             )
@@ -284,6 +298,7 @@ class MainTail(Reader):
                 or self.anchor != self._anchor(stream, self.scan_offset)
             ):
                 self.turn = self.current = None
+                self.resumes = DesktopResumes()
                 super().consume(header, 0, header_end)
                 with self.store.db() as db:
                     row = db.execute(
@@ -301,6 +316,7 @@ class MainTail(Reader):
                         return 0, signature
                     self.scan_offset = checkpoint["resume"]
                     self.current = checkpoint.get("current")
+                    self.resumes = DesktopResumes(checkpoint.get("preview"))
                 else:
                     self.scan_offset = header_end
                 self.identity = identity
@@ -331,6 +347,7 @@ class MainTail(Reader):
                     RecursionError,
                 ):
                     self.turn = None
+                    self.resumes = DesktopResumes()
                     self.ignored += 1
                 self.scan_offset = stream.tell()
                 if self.scan_offset - initial >= BATCH_BYTES:
@@ -339,7 +356,11 @@ class MainTail(Reader):
                         accepted,
                         signature if self.scan_offset >= stat.st_size else None,
                     )
-            if self.scan_offset != initial:
+            if (
+                self.scan_offset != initial
+                or self.turn
+                and self.scan_offset < stat.st_size
+            ):
                 self._checkpoint(identity, stream)
             else:
                 self.anchor = self._anchor(stream, self.scan_offset)
@@ -365,6 +386,13 @@ class MainTail(Reader):
                 "blocked": blocked,
                 "updated": now(),
             }
+            # An incomplete tail may hide a terminal event or a new user prompt.
+            if (
+                not blocked
+                and self.scan_offset == os.fstat(stream.fileno()).st_size
+                and (preview := preview_checkpoint(self))
+            ):
+                state["preview"] = preview
             db.execute(
                 "INSERT OR REPLACE INTO cursors VALUES (?,?)", (self.key, dump(state))
             )

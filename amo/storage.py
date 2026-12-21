@@ -137,26 +137,63 @@ class Store:
                 saved["monitor_new_branches"] = False
         return DEFAULTS | saved
 
-    def pairing(self):
-        code = secrets.token_hex(10)
+    def _issue(self, key, seconds):
         with self.db(True) as db:
             db.execute("DELETE FROM pairing WHERE expires<=?", (time.time(),))
             db.execute(
                 "INSERT INTO pairing VALUES (?,?)",
-                (digest(code), int(time.time()) + 300),
+                (key, int(time.time()) + seconds),
             )
+
+    def pairing(self):
+        code = secrets.token_hex(10)
+        self._issue(digest(code), 300)
         return code
 
-    def pair(self, code, origin):
+    @contextmanager
+    def panel_launch(self, origin):
+        """Only the explicit local launcher can issue a dashboard handoff."""
+        code = "panel-" + secrets.token_hex(20)
+        key = self.key("panel-launch", origin, code)
+        self._issue(key, 60)
+
+        def pending():
+            with self.db() as db:
+                return (
+                    db.execute(
+                        "SELECT 1 FROM pairing WHERE digest=? AND expires>?",
+                        (key, time.time()),
+                    ).fetchone()
+                    is not None
+                )
+
+        try:
+            yield code, pending
+        finally:
+            with self.db(True) as db:
+                db.execute("DELETE FROM pairing WHERE digest=?", (key,))
+
+    def pair(self, code, origin, *, existing=""):
+        launch = code.startswith("panel-")
+        key = self.key("panel-launch", origin, code) if launch else digest(code)
         with self.db(True) as db:
             used = db.execute(
                 "DELETE FROM pairing WHERE digest=? AND expires>?",
-                (digest(code), time.time()),
+                (key, time.time()),
             )
             if used.rowcount != 1:
                 return None
-            token = secrets.token_urlsafe(32)
             db.execute("DELETE FROM sessions WHERE expires<=?", (time.time(),))
+            if (
+                launch
+                and existing
+                and db.execute(
+                    "SELECT 1 FROM sessions WHERE digest=? AND origin=?",
+                    (digest(existing), origin),
+                ).fetchone()
+            ):
+                return existing
+            token = secrets.token_urlsafe(32)
             db.execute(
                 "INSERT INTO sessions VALUES (?,?,?)",
                 (digest(token), origin, int(time.time()) + 30 * 86400),

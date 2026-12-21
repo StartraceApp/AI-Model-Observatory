@@ -183,7 +183,7 @@ type Props = {
   records: Row[];
   total: number;
   connected: boolean;
-  refreshRecords: () => void;
+  refreshRecords: () => Promise<void>;
   remindersEnabled: boolean;
   desktopReminders: boolean;
   replyReminders: boolean;
@@ -294,10 +294,20 @@ export function MonitorHome({
   const view = row && modelView(row, candidate, finalScores);
   const choose = (id: string) => location.replace(monitorHash(id));
   const mode = ready && connected ? "ready" : needsAttention ? "warn" : "idle";
-  const toggle = () => {
-    refresh();
-    refreshRecords();
+  const [refreshState, setRefreshState] = useState<"busy" | "done" | "error">();
+  useEffect(() => {
+    if (!refreshState || refreshState === "busy") return;
+    const timer = setTimeout(() => setRefreshState(undefined), 3000);
+    return () => clearTimeout(timer);
+  }, [refreshState]);
+  const toggle = async () => {
+    if (checking || refreshState === "busy") return;
+    setRefreshState("busy");
     refreshDetails((n) => n + 1);
+    const [ok, recordsOk] = await Promise.all([
+      refresh(), refreshRecords().then(() => true, () => false),
+    ]);
+    setRefreshState(ok && recordsOk ? "done" : "error");
   };
   const anchor = Date.parse(report?.last_scan_at || "") || Date.now();
   const hour = 3600000;
@@ -324,16 +334,21 @@ export function MonitorHome({
             )}
           </div>
           <div className="mh-stamp">
-            <span>
+            <span role="status">
+              {refreshState === "busy" ? t("正在刷新…") :
+                refreshState === "done" ? t("已刷新") :
+                refreshState === "error" ? (locale === "en" ? "Refresh incomplete" : "未能完整刷新") : <>
               {t("最近检查")}{" "}
               <time dateTime={report?.last_scan_at || undefined}>
                 {stamp(report?.last_scan_at)}
               </time>
+              </>}
             </span>
             <button
               className="mh-icon"
               type="button"
-              disabled={checking}
+              disabled={checking || refreshState === "busy"}
+              aria-busy={checking || refreshState === "busy"}
               onClick={toggle}
               title={t("刷新")}
               aria-label={t("刷新")}
@@ -348,11 +363,6 @@ export function MonitorHome({
               ? t("请确认本机观测台服务已启动，再刷新状态。")
               : cause && t(cause)}
           </div>
-        )}
-        {!connected && (
-          <p className="mh-notice" role="status">
-            {t("实时连接正在恢复，当前显示上次读取的回复。")}
-          </p>
         )}
         {row && view ? (
           <MatchPanel
@@ -377,6 +387,7 @@ export function MonitorHome({
         ) : (
           <section className="mh-blank">
             <OrbitArt />
+            <div>
             <h2>
               {t(
                 total > records.length
@@ -384,6 +395,18 @@ export function MonitorHome({
                   : "暂无回复记录",
               )}
             </h2>
+            {report && total <= records.length && (
+              <p>{ready
+                ? locale === "en"
+                  ? "Start a new turn in Codex. Its record will appear here after the reply finishes."
+                  : "在 Codex 里发一条新消息。回复完成后，星鉴会自动把记录显示在这里。"
+                : state === "disabled" || state === "paused"
+                  ? <a className="mh-text-link" href="#analysis-settings?section=monitor">
+                      {locale === "en" ? "Check monitoring settings" : "查看监控设置"} <Glyph name="arrow" size={16}/>
+                    </a>
+                  : null}</p>
+            )}
+            </div>
           </section>
         )}
         <div className="mh-columns">

@@ -88,6 +88,7 @@ function useStudy(load: () => Promise<Study>, revision: object) {
   const [study, setStudy] = useState<Study>();
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
+  const [reloading, setReloading] = useState(false);
   const dirty = useRef(true);
   useEffect(() => {
     dirty.current = true;
@@ -110,6 +111,7 @@ function useStudy(load: () => Promise<Study>, revision: object) {
       } catch {
         if (!done) setFailed(true);
       } finally {
+        if (!done) setReloading(false);
         busy = false;
       }
     }
@@ -121,7 +123,13 @@ function useStudy(load: () => Promise<Study>, revision: object) {
       window.clearInterval(timer);
     };
   }, [load, retry]);
-  return { study, failed, reload: () => setRetry((v) => v + 1) };
+  return {
+    study, failed, reloading,
+    reload: () => {
+      setReloading(true);
+      setRetry((v) => v + 1);
+    },
+  };
 }
 
 function useNumbers() {
@@ -440,7 +448,7 @@ export function CodexStudy({
 }) {
   const { t, label, date } = useI18n();
   const { num } = useNumbers();
-  const { study, failed, reload } = useStudy(load, revision);
+  const { study, failed, reloading, reload } = useStudy(load, revision);
   const [view, setView] = useState<"tasks" | "scores" | "rollouts">("tasks");
   const latest = study?.recent;
   return (
@@ -492,7 +500,9 @@ export function CodexStudy({
       {failed && view !== "rollouts" && (
         <p role="alert">
           {t("无法更新 Codex 汇总，已有数据可能过期。")}{" "}
-          <button onClick={reload}>{t("重新读取")}</button>
+          <button onClick={reload} disabled={reloading} aria-busy={reloading}>
+            {reloading ? t("正在读取…") : t("重新读取")}
+          </button>
         </p>
       )}
       {!study && !failed && view !== "rollouts" && (

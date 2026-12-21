@@ -1,6 +1,6 @@
 # 后台监控日常 Codex 主会话
 
-在已安装的项目目录执行 `amo.cmd monitor enable` 会启用本机监控并启动 AMO 服务。打开[后台监控](http://127.0.0.1:18765/#codex-monitor)可看运行状态、最近检查时间、累计样本和提醒。首次打开面板时，可从 `Pair.cmd` 获得本机配对码。Windows 登录启动与系统提醒需登记当前用户的 AMO 快捷方式。[Windows 配置](windows-monitor.md)
+双击 `Start.cmd` 自动连接面板。点「一键启用」可同时配好登录启动、异常重启和提醒。只启用监控时可在项目目录执行 `amo.cmd monitor enable`。打开[后台监控](http://127.0.0.1:18765/#codex-monitor)可看运行状态、最近检查时间、累计样本和提醒。手动连接可从 `Pair.cmd` 获取配对码。[Windows 配置](windows-monitor.md)
 
 | 操作 | 结果 |
 |---|---|

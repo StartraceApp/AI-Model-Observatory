@@ -253,7 +253,9 @@ export function WebProbe({
   const [custom, edit] = useState(false);
   const [station, updateStation] = useState<Station>();
   const [snapshot, updateWeb] = useState<Snapshot>();
-  const [posting, setPosting] = useState(false);
+  const [action, setAction] = useState<"stop" | "models" | "digital">();
+  const posting = action !== undefined;
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(false);
   const [refresh, reload] = useState(0);
   const revision = useRef(0);
@@ -314,7 +316,13 @@ export function WebProbe({
   const disconnected = web ? offline.web : offline.local;
   const otherTask = !web && station?.config.busy && !running;
   const disabled =
-    !ready || busy || otherTask || !goodURL || disconnected || error;
+    !ready ||
+    busy ||
+    otherTask ||
+    !goodURL ||
+    disconnected ||
+    error ||
+    refreshing;
   function receive(data: Snapshot, initial: boolean) {
     updateWeb(data);
     const j = data.job;
@@ -356,6 +364,7 @@ export function WebProbe({
       if (!hydrated.current && remoteActive && !localActive) chooseWeb(true);
       hydrated.current = true;
       lost({ local: !local, web: !remote });
+      setRefreshing(false);
       timer = window.setTimeout(
         read,
         local?.config.busy || remoteActive || !local || !remote ? 1600 : 12000,
@@ -391,7 +400,7 @@ export function WebProbe({
       return;
     blocked.current = true;
     revision.current++;
-    setPosting(true);
+    setAction(action);
     setError(false);
     const path =
       (web ? "probes/web/" : "probes/station/") +
@@ -422,7 +431,7 @@ export function WebProbe({
       setError(true);
     } finally {
       blocked.current = false;
-      setPosting(false);
+      setAction(undefined);
       reload((n) => n + 1);
     }
   }
@@ -575,11 +584,20 @@ export function WebProbe({
               </select>
             )}
             {web && (
-              <button disabled={disabled} onClick={() => request("models")}>
-                {t("读取模型")}
+              <button
+                disabled={disabled}
+                aria-busy={action === "models"}
+                onClick={() => request("models")}
+              >
+                {action === "models" ? t("正在读取…") : t("读取模型")}
               </button>
             )}
           </div>
+          {!web && !valid && activeModel && (
+            <p role="alert" className="probe-warning">
+              {t("请输入可用的 gpt- 型号。")}
+            </p>
+          )}
         </div>
         {web && (
           <div className="lab-row web-save">
@@ -600,16 +618,21 @@ export function WebProbe({
         )}
         <div className="web-action">
           {running ? (
-            <button disabled={posting} onClick={() => request("stop")}>
-              {t("停止检测")}
+            <button
+              disabled={posting}
+              aria-busy={action === "stop"}
+              onClick={() => request("stop")}
+            >
+              {action === "stop" ? t("正在停止…") : t("停止检测")}
             </button>
           ) : (
             <button
               className="primary"
               disabled={disabled || !valid}
+              aria-busy={action === "digital"}
               onClick={() => request("digital")}
             >
-              {posting ? t("提交中…") : t("开始检测")}
+              {action === "digital" ? t("提交中…") : t("开始检测")}
               <Glyph name="arrow" size={17} />
             </button>
           )}
@@ -620,14 +643,19 @@ export function WebProbe({
           </p>
         </div>
         {(disconnected ||
+          refreshing ||
           error ||
           (!running && (otherTask || ready === false))) && (
           <div className="lab-retry" role="alert">
-            {disconnected || error ? (
+            {refreshing ? (
+              t("正在刷新…")
+            ) : disconnected || error ? (
               <>
                 {t("状态未确认，请刷新查看，避免重复发题。")}
                 <button
+                  disabled={posting}
                   onClick={() => {
+                    setRefreshing(true);
                     setError(false);
                     reload((n) => n + 1);
                   }}

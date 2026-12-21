@@ -35,8 +35,9 @@ export function ReleaseSettings({ api }: { api: LocalApi }) {
   const [busy, setBusy] = useState<Action>();
   const [failed, setFailed] = useState(false);
   const [attempt, retry] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
   const installing = data?.state === "installing";
-  const locked = Boolean(busy) || installing;
+  const locked = Boolean(busy) || installing || refreshing;
 
   useEffect(() => {
     let current = true;
@@ -54,6 +55,8 @@ export function ReleaseSettings({ api }: { api: LocalApi }) {
         if (!current) return;
         if (installing) timer = window.setTimeout(load, 3500);
         setFailed(true);
+      } finally {
+        if (current) setRefreshing(false);
       }
     }
     if (installing) timer = window.setTimeout(load, 2500);
@@ -98,7 +101,9 @@ export function ReleaseSettings({ api }: { api: LocalApi }) {
         <>
           <div className="release-status" role="status" data-state={data.state}>
             <b>
-              {busy === "check"
+              {refreshing ? t("正在刷新…")
+                : busy === "config" ? t("保存中…")
+                : busy === "check"
                 ? t("检查中…")
                 : busy === "install"
                   ? t("正在准备更新…")
@@ -138,17 +143,18 @@ export function ReleaseSettings({ api }: { api: LocalApi }) {
           </small>
           {data.error && <p role="alert">{message(data.error)}</p>}
           <div className="actions">
-            <button onClick={() => void update("check")} disabled={locked}>
+            <button onClick={() => void update("check")} disabled={locked} aria-busy={busy === "check"}>
               <Glyph name="refresh" size={16} />
-              {t("检查更新")}
+              {busy === "check" ? t("检查中…") : t("检查更新")}
             </button>
             {data.managed && data.latest && data.state === "available" && (
               <button
                 className="primary"
                 onClick={() => void update("install")}
                 disabled={locked}
+                aria-busy={busy === "install"}
               >
-                {t("更新并重启星鉴")}
+                {busy === "install" ? t("正在准备更新…") : t("更新并重启星鉴")}
               </button>
             )}
             {release?.startsWith(
@@ -173,6 +179,7 @@ export function ReleaseSettings({ api }: { api: LocalApi }) {
             : t("无法获取更新状态。请检查本地服务。")}{" "}
           <button
             onClick={() => {
+              setRefreshing(true);
               setFailed(false);
               retry((n) => n + 1);
             }}

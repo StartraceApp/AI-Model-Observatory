@@ -97,6 +97,8 @@ export const labCopy = {
   "正在准备更新…": "Preparing update…",
   "无法读取 GitHub 发行版。请检查网络和 GitHub CLI 的仓库读取权限。":
     "Cannot read GitHub releases. Check your connection and the repository permissions of GitHub CLI.",
+  "暂时无法读取 GitHub 发行版。请检查网络，稍后再试。无需安装 GitHub CLI。":
+    "Could not load GitHub releases. Check your connection and try again later. GitHub CLI is not required.",
   "检测到本机改动、环境依赖或数据库结构变化。已保留原安装，请单独安装新版本。":
     "Local files, dependencies or database structure changed. The existing installation was preserved. Install the new version separately.",
   "更新包未通过校验或安装失败。请核对正式版本和本地服务状态。":
