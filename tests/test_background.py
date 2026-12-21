@@ -246,10 +246,13 @@ def test_passive_final_resume_delivery_and_duplicates(setup):
 
 
 @pytest.mark.parametrize("final_id", ["resp_answer", None])
-def test_persist_backend_fingerprint_only_for_final_request(setup, final_id):
+@pytest.mark.parametrize("gray", [True, False])
+def test_persist_backend_fingerprint_only_for_final_request(setup, final_id, gray):
     from amo.receipt_cache import save_event
 
     store, root, path, t, _ = setup
+    with store.db(True) as db:
+        configure(db, {"rollouts_enabled": gray})
     rows = turn(t)
     terminal = rows.pop()
     for rid in ("resp_older", final_id):
@@ -281,6 +284,42 @@ def test_persist_backend_fingerprint_only_for_final_request(setup, final_id):
         record = json.loads(db.execute("SELECT record FROM replies").fetchone()[0])
     assert record.get("system_fingerprint") == ("fp_resp_answer" if final_id else None)
     assert "fp_resp_older" not in str(record)
+    assert bool(record["metadata"].get("rollout_audited")) == gray
+    assert record["metadata"]["receipt_audited"]
+
+
+def test_receipts_disabled_does_not_read_logs_or_pause_gray_scanning(
+    setup, monkeypatch
+):
+    store, root, path, t, _ = setup
+    with store.db(True) as db:
+        configure(db, {"receipts_enabled": False})
+    monkeypatch.setattr(
+        "amo.monitor_capture.logged_models", lambda *a: pytest.fail("read log")
+    )
+    monkeypatch.setattr(
+        "amo.monitor_capture.receipts", lambda *a: pytest.fail("read receipt")
+    )
+    rows = turn(t)
+    rows.insert(
+        -1,
+        line(
+            "token_usage_record",
+            t,
+            thread_id="primary",
+            turn_id="main",
+            model="fixture",
+            response_id="resp_no",
+        ),
+    )
+    path.write_bytes(head(t) + b"".join(rows))
+    BackgroundMonitor(store, root).tick()
+    with store.db() as db:
+        record = json.loads(db.execute("SELECT record FROM replies").fetchone()[0])
+    assert record["metadata"]["rollout_audited"]
+    assert "receipt_audited" not in record["metadata"]
+    assert "response_model" not in record
+    assert record["metadata"]["configured_model"] == "fixture"
 
 
 def test_main_scope_pause_and_epoch(setup):
@@ -414,6 +453,26 @@ def test_monitor_endpoint_permissions_and_wipe(setup, monkeypatch):
         assert client.get("/api/codex-monitor").json()["state"] == "disabled"
 
 
+def test_branch_preference_preserves_old_cutoff_and_individual_grants(setup):
+    from amo.monitor_policy import BRANCHES_SINCE, _branch_allowed
+
+    store = setup[0]
+    at = (datetime.now(UTC) - timedelta(days=1)).isoformat()
+    with store.db(True) as db:
+        assert not store.settings(db)["monitor_new_branches"]
+        db.execute("INSERT INTO settings VALUES (?,?)", (BRANCHES_SINCE, dump(at)))
+        assert store.settings(db)["monitor_new_branches"]
+        configure(db, {"monitor_new_branches": True})
+        assert _branch_allowed(db, "new", at)
+        db.execute("INSERT INTO settings VALUES ('granted','true')")
+        configure(db, {"monitor_new_branches": False})
+        assert not _branch_allowed(db, "new", at)
+        assert _branch_allowed(db, "granted", at)
+        configure(db, {"monitor_new_branches": True})
+        assert not _branch_allowed(db, "new", at)
+        assert _branch_allowed(db, "new", datetime.now(UTC).isoformat())
+
+
 @pytest.mark.parametrize("automatic", [False, True], ids=["explicit", "automatic"])
 def test_authorized_paginated_branch_collects_only_its_own_new_turns(setup, automatic):
     from uuid import uuid4
@@ -481,3 +540,5 @@ def test_authorized_paginated_branch_collects_only_its_own_new_turns(setup, auto
             assert [r[0] for r in db.execute("SELECT id FROM replies")] == [
                 reply_id(store, branch, current)
             ]
+            record = json.loads(db.execute("SELECT record FROM replies").fetchone()[0])
+            assert "receipt_audited" not in record["metadata"]

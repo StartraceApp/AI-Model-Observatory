@@ -17,7 +17,7 @@ def enabled(db):
     flags = Store.settings(db)
     if (
         not flags["monitor_enabled"]
-        or not flags["rollouts_enabled"]
+        or not flags["receipts_enabled"]
         or pause_reason(flags)
     ):
         return None

@@ -152,6 +152,10 @@ def _build(folder):
     if not compiler.is_file():
         raise SetupError("系统缺少 .NET Framework 编译器，可使用单次入口。")
     python = Path(sys.executable).resolve()
+    if python.name.lower() == "pythonw.exe":
+        # A service launched at login uses pythonw, but the receipt bridge
+        # requires the sibling console interpreter to consume its pipes.
+        python = python.with_name("python.exe")
     if python.name.lower() != "python.exe" or not python.is_file():
         raise SetupError("请使用已安装的项目解释器。")
     target = folder / APP
@@ -215,7 +219,7 @@ def _foreign(env):
     )
 
 
-def configure(action, env, root):
+def configure(action, env, root, *, repair=False):
     """The environment adapter can be replaced by an in-memory test registry."""
     _check_folders(root)
     value = env.read()
@@ -236,9 +240,10 @@ def configure(action, env, root):
     if value is not None:
         if not owned:
             return "conflict"
-        if not _is_enabled(Path(value)):
+        if _is_enabled(Path(value)):
+            return "enabled"
+        if action != "enable" or not repair:
             return "repair"
-        return "enabled"
     if _foreign(env) or (os.environ.get(KEY) and not _owned(root, os.environ[KEY])):
         return "conflict"
     if action == "status":
@@ -250,10 +255,16 @@ def configure(action, env, root):
     data = {"owner": OWNER, "directory": folder.name, "sha256": _sha(binary)}
     with (folder / "owner.json").open("x", encoding="utf8") as f:
         json.dump(data, f)
-    if _foreign(env) or env.read() is not None:
+    if _foreign(env) or env.read() != value or (owned and not _owned(root, value)):
         return "conflict"
     (folder / "enabled").touch(exist_ok=False)
-    env.replace(None, str(binary))
+    # For an explicitly requested repair, validate the new launcher first.
+    # The previous registration remains untouched if preparation fails.
+    env.replace(value, str(binary))
+    if owned:
+        marker = Path(value).with_name("enabled")
+        if _ordinary(marker):
+            marker.unlink()
     return "enabled"
 
 

@@ -12,18 +12,18 @@ from time import monotonic
 from .codex import session_root
 from .codex_history import timestamp
 from .monitor_capture import SessionTails, epoch_from
-from .monitor_policy import pause_reason
-from .storage import Store, dump, now
+from .monitor_policy import desktop_reminders_on, pause_reason
+from .storage import BRANCHES_SINCE, Store, dump, now
 
 INTERVAL = 15
 EVALUATE_SECONDS = 300
 
 
-def reset_epoch(db):
+def reset_epoch(db, *, keep_standalone=False):
     from .monitor_signals import prime_reported_trend, prime_trend
     from .probe_queue import cancel_pending, prime
 
-    cancel_pending(db)
+    cancel_pending(db, keep_standalone=keep_standalone)
     # A new opt-in, resume or data wipe must never replay a disabled interval.
     start = now()
     db.execute(
@@ -38,25 +38,46 @@ def reset_epoch(db):
 
 def configure(db, updates):
     before = Store.settings(db)
+    if "rollouts_enabled" in updates and "receipts_enabled" not in updates:
+        # Preserve the effective receipt preference when splitting the legacy switch.
+        db.execute(
+            "INSERT OR IGNORE INTO settings VALUES ('receipts_enabled',?)",
+            (dump(before["receipts_enabled"]),),
+        )
     for key, value in updates.items():
+        if key == "monitor_new_branches":
+            if not value:
+                db.execute("DELETE FROM settings WHERE name=?", (BRANCHES_SINCE,))
+            elif not before[key]:
+                db.execute(
+                    "INSERT OR REPLACE INTO settings VALUES (?,?)",
+                    (BRANCHES_SINCE, dump(now())),
+                )
+            continue
         db.execute("INSERT OR REPLACE INTO settings VALUES (?,?)", (key, dump(value)))
     after = before | updates
-    if before["reminders_enabled"] and not after["reminders_enabled"]:
+    if desktop_reminders_on(before) and not desktop_reminders_on(after):
         # Keep the audit trail, but retire outstanding deliveries, including
         # any leases held by the worker, before committing the preference.
         db.execute(
-            """UPDATE monitor_alerts SET delivery_status='muted',delivery_token=NULL
-            WHERE delivery_status IN ('pending','leased','retry')"""
+            """UPDATE monitor_alerts SET delivery_status=?,delivery_token=NULL
+            WHERE delivery_status IN ('pending','leased','retry')""",
+            ("desktop_muted" if after["reminders_enabled"] else "muted",),
         )
-    elif not before["reminders_enabled"] and after["reminders_enabled"]:
-        # A reply may only be indexed after the user unmutes.
-        db.execute(
-            "INSERT OR REPLACE INTO settings VALUES ('reminders_since',?)",
-            (dump(now()),),
-        )
+    # The indexer may collect older alerts after a channel is re-enabled.
+    # Use a separate cutoff for each channel, preserving the legacy global one.
+    for option, cutoff in (
+        ("reminders_enabled", "reminders_since"),
+        ("desktop_reminders", "desktop_reminders_since"),
+        ("reply_reminders", "reply_reminders_since"),
+    ):
+        if not before[option] and after[option]:
+            db.execute(
+                "INSERT OR REPLACE INTO settings VALUES (?,?)", (cutoff, dump(now()))
+            )
     if after["monitor_enabled"] and any(
         before[k] != after[k]
-        for k in ("rollouts_enabled", "drift_enabled", "inference_enabled")
+        for k in ("receipts_enabled", "drift_enabled", "inference_enabled")
     ):
         from .monitor_signals import prime_reported_trend, prime_trend
 
@@ -65,19 +86,25 @@ def configure(db, updates):
         prime_reported_trend(db, start)
     if before["rollouts_enabled"] != after["rollouts_enabled"]:
         from .monitor_catalog import CURSOR
-        from .probe_queue import cancel_pending
 
         # Re-establish a quiet baseline after a pause, without replaying
         # changes to the model catalog that happened while auditing was off.
         db.execute("DELETE FROM cursors WHERE id=?", (CURSOR,))
+    if before["receipts_enabled"] != after["receipts_enabled"]:
+        from .probe_queue import cancel_pending
+
         db.execute("DELETE FROM cursors WHERE id GLOB 'bg:receipt-v1:*'")
-        db.execute("DELETE FROM cursors WHERE id GLOB 'bg:probe-*'")
-        cancel_pending(db)
+        db.execute(
+            "DELETE FROM cursors WHERE id GLOB 'bg:probe-*' AND id NOT GLOB 'bg:probe-fixed:*'"
+        )
+        cancel_pending(db, keep_standalone=True)
     if before["monitor_enabled"] != after["monitor_enabled"] or (
         after["monitor_enabled"] and pause_reason(before) != pause_reason(after)
     ):
-        reset_epoch(db)
-    elif not before["rollouts_enabled"] and after["rollouts_enabled"]:
+        # Synthetic, explicitly requested checks do not read monitored chats.
+        # A data wipe still uses the default full cancellation.
+        reset_epoch(db, keep_standalone=True)
+    elif not before["receipts_enabled"] and after["receipts_enabled"]:
         from .probe_queue import prime
 
         prime(db)
@@ -125,7 +152,7 @@ def status(store):
             pass
     if enabled and pause_reason(settings):
         state, reason = "paused", pause_reason(settings)
-    if not settings["reminders_enabled"]:
+    if not desktop_reminders_on(settings):
         delivery = dict(delivery, mode="dashboard", last_error=None)
     return {
         "enabled": enabled,

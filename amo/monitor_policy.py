@@ -9,10 +9,20 @@ from datetime import datetime
 from pathlib import Path
 from uuid import UUID
 
-from .storage import DEFAULTS, Store
+from .storage import BRANCHES_SINCE, DEFAULTS, Store
 
 MAX_LINE = 16 * 1024 * 1024
-BRANCHES_SINCE = "monitor_user_branches_since"
+
+
+def desktop_reminders_on(settings):
+    return settings["reminders_enabled"] and settings["desktop_reminders"]
+
+
+def reply_reminders_on(settings):
+    # Older readers and recorded captions may only carry the master switch.
+    return settings.get("reminders_enabled", True) and settings.get(
+        "reply_reminders", True
+    )
 
 
 def session_root():

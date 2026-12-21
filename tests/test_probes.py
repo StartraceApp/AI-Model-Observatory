@@ -151,6 +151,8 @@ def test_backend_history_never_compares_different_requests_or_bad_signals(p):
         assert all(j["kind"] == "first" for j in result["events"])
         assert "fp_secret" not in dump(result)
         background.configure(db, {"rollouts_enabled": False})
+        assert q.backend_history(db) == result
+        background.configure(db, {"receipts_enabled": False})
         assert q.backend_history(db) is None
 
 
@@ -200,7 +202,7 @@ def test_behavior_alert_triggers_only_with_its_anchor(p):
 
 @pytest.mark.parametrize(
     "pause",
-    [{"monitor_enabled": False}, {"store_vectors": True}, {"rollouts_enabled": False}],
+    [{"monitor_enabled": False}, {"store_vectors": True}, {"receipts_enabled": False}],
 )
 def test_pause_cancels_queue_no_disabled_replay(p, pause):
     epoch = add(p, "before", "fp_before")
@@ -214,6 +216,24 @@ def test_pause_cancels_queue_no_disabled_replay(p, pause):
         epoch = q.setting(db, "monitor_since")
     q.discover(p.store, epoch)
     assert p._next() is None and queue(p)[0]["status"] == "cancelled"
+
+
+def test_rollout_toggle_preserves_receipt_alerts_and_authorized_queue(p):
+    with p.store.db(True) as db:
+        background.configure(db, {"rollouts_enabled": False})
+    main = {"background_main": True, "receipt_audited": True, "configured_model": MODEL}
+    for i in range(3):
+        epoch = add(p, str(i), body=ALT, metadata=main)
+    assert [a["kind"] for a in monitor_alerts.update_alerts(p.store, epoch)] == [
+        "response_mismatch"
+    ] * 3
+    q.discover(p.store, epoch)
+    with p.store.db(True) as db:
+        background.configure(db, {"rollouts_enabled": True})
+        background.configure(db, {"rollouts_enabled": False})
+    assert p._next()["reason"] == "repeated_mismatch"
+    with p.store.db() as db:
+        assert q.options(db)["remaining"] == 0
 
 
 def test_pause_and_resume_in_one_clock_tick(p, monkeypatch):
@@ -359,6 +379,17 @@ def test_cli_parse_and_environment(monkeypatch):
 
 
 PACK = "knowledge-2026-12-v1"
+
+
+def test_closed_book_manual_request_does_not_resume_monitor(p):
+    with p.store.db(True) as db:
+        background.configure(db, {"monitor_enabled": False, "receipts_enabled": False})
+    assert p.gray_status()["ready"]
+    uid = p.gray_request(PACK, MODEL)
+    assert p._next()["id"] == uid
+    with p.store.db() as db:
+        assert not q.policy(db) and not Store.settings(db)["monitor_enabled"]
+        assert q.options(db)["used"] == 0
 
 
 def test_one_click_grades_without_charging_auto_quota(p, monkeypatch):

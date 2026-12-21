@@ -10,7 +10,7 @@
 
 希望在回复结束后直接看到终稿型号时，可在回执入口选择安装「AMO · 终稿回执」并在 Codex 审核。该提示使用客户端的警告栏或事件流，显示位置取决于客户端。
 
-Windows 发行包解压到固定目录后，双击 `Install-AMO.cmd`。使用 `Start.cmd` 查看仪表盘。如需从原 Codex 图标接收回执，双击 `Codex-Receipts.cmd`，输入 Y 设置一次，R 可撤销。完全退出客户端后再用原图标打开，必要时重新登录 Windows。单次体验可用 `Codex-Observed.cmd`。[响应型号与安装说明](docs/observed-codex.md) · [回复旁链接的安装与撤销](docs/codex-hook.md)
+Windows 用户请先看[快速开始](#windows-快速开始)。监控、提醒和启动方式都能在「数据与设置」中调整。[响应型号与安装说明](docs/observed-codex.md) · [回复旁链接的安装与撤销](docs/codex-hook.md)
 
 **当前优先测试 Codex 桌面模型。** 双击 Start.cmd 打开实时页，在 Codex 专区切换日常任务与主动诊断成绩。双击 Codex-Study.cmd 可查看只读汇总。桌面测试无需安装浏览器扩展。参见[测试与评分](docs/codex-tests.md)、[历史主会话导入](docs/codex-history.md)和[统计口径](docs/codex-study.md)。
 
@@ -24,9 +24,13 @@ Windows 发行包解压到固定目录后，双击 `Install-AMO.cmd`。使用 `S
 
 ## Windows 快速开始
 
-本机已安装项目依赖并构建前端。双击 **Start.cmd** 打开面板。终端会显示一次性配对码。已有运行实例也可双击 **Pair.cmd** 单独生成新码。默认地址为 [本地观测台](http://127.0.0.1:18765)。
+1. 将 Windows 发行包解压到固定目录，双击 **Install-AMO.cmd**。需要 uv 或带 Python Launcher 的 Python 3.12。发行包已带面板和 34 款模型的指纹库。
+2. 首次安装时查看清单，输入 **Y** 一次启用本机监控、登录启动、桌面通知、普通图标回执和回复旁链接。直接回车仅安装。升级会保留原设置。
+3. 在打开的本机面板输入一次性配对码。在 Codex 中审核星鉴的回复提示，完全退出 Codex 再打开，必要时重新登录 Windows。以后双击 **Start.cmd** 打开面板。需要新配对码时使用 **Pair.cmd**。
 
-新机器需要 Python 3.12 或 uv 管理的对应运行时、uv、Node.js 22.23 及 pnpm 12。在项目根目录运行以下命令。
+「数据与设置」顶部可查监控、回执和自动复测状态。默认仅在本机评分，保存特征和指标，详细记录保留 90 天。自动复测与远程复核默认关闭。发起体检或远程复核会用对应渠道的额度。静音不会停止监控或自动复测。
+
+**从源码安装**也可双击 **Install-AMO.cmd**。构建面板另需 Node.js 22.23 和 pnpm 12。需要同时构建浏览器扩展的开发者可用 uv 和下面的命令。
 
 ~~~powershell
 .\amo.cmd install

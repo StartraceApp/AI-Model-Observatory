@@ -7,6 +7,7 @@ import secrets
 import sqlite3
 from datetime import UTC, datetime, timedelta
 
+from .monitor_policy import desktop_reminders_on
 from .schema import safe_name
 from .storage import dump, now
 
@@ -27,7 +28,8 @@ TITLES = {
 }
 TRUSTED = """r.client='codex' AND r.source='live' AND r.phase='final'
  AND json_type(r.record,'$.metadata.background_main')='true'
- AND json_type(r.record,'$.metadata.rollout_audited')='true'"""
+ AND (json_type(r.record,'$.metadata.rollout_audited')='true'
+      OR json_type(r.record,'$.metadata.receipt_audited')='true')"""
 CANON = "json_extract(r.record,'$.training_message')"
 START = "json_extract(r.record,'$.timing.started_at')"
 INFO = "id,kind,time,title,source,evidence,delivery_status"
@@ -63,7 +65,6 @@ def _allowed(store, db, since):
                 "capture_enabled",
                 "codex_enabled",
                 "features_enabled",
-                "rollouts_enabled",
             )
         )
         or flags["save_raw"]
@@ -73,19 +74,25 @@ def _allowed(store, db, since):
     row = db.execute("SELECT value FROM settings WHERE name='monitor_since'").fetchone()
     if not row or _instant(json.loads(row[0])) != _utc(since):
         return ()
-    kinds = [
-        "reported_reroute",
-        "reported_switch",
-        "reported_mismatch",
-        "response_mismatch",
-        "gray_model_observed",
-        "gray_catalog_added",
-        "gray_catalog_released",
-    ]
+    kinds = []
+    if flags["receipts_enabled"]:
+        kinds.extend(
+            (
+                "reported_reroute",
+                "reported_switch",
+                "reported_mismatch",
+                "response_mismatch",
+            )
+        )
+    if flags["rollouts_enabled"]:
+        kinds.extend(
+            ("gray_model_observed", "gray_catalog_added", "gray_catalog_released")
+        )
+        if flags["drift_enabled"]:
+            kinds.append("difference_observed")
     if flags["drift_enabled"]:
-        kinds.append("difference_observed")
         kinds.append("same_name_change")
-        if flags["inference_enabled"]:
+        if flags["inference_enabled"] and flags["receipts_enabled"]:
             kinds.append("suspected_routing_change")
             kinds.append("suspected_fingerprint_mismatch")
             kinds.append("fingerprint_trend")
@@ -122,12 +129,24 @@ def _save(
             return None
     # Catalog events have no associated reply. Their transition ID and cursor
     # are committed together, independently of reply-level receipt anchors.
-    resumed = db.execute(
-        "SELECT json_extract(value,'$') FROM settings WHERE name='reminders_since'"
-    ).fetchone()
-    audible = store.settings(db)["reminders_enabled"] and (
-        not resumed or _utc(time) >= _utc(resumed[0])
+    resumed = dict(
+        db.execute(
+            """SELECT name,json_extract(value,'$') FROM settings
+               WHERE name IN ('reminders_since','desktop_reminders_since')"""
+        )
     )
+    flags = store.settings(db)
+    if not flags["reminders_enabled"] or (
+        "reminders_since" in resumed and _utc(time) < _utc(resumed["reminders_since"])
+    ):
+        delivery = "muted"
+    elif not flags["desktop_reminders"] or (
+        "desktop_reminders_since" in resumed
+        and _utc(time) < _utc(resumed["desktop_reminders_since"])
+    ):
+        delivery = "desktop_muted"
+    else:
+        delivery = "pending"
     inserted = db.execute(
         """INSERT OR IGNORE INTO monitor_alerts
         (id,kind,time,source,title,evidence,profile,epoch,delivery_status)
@@ -141,7 +160,7 @@ def _save(
             dump(evidence),
             profile,
             epoch.isoformat(),
-            "pending" if audible else "muted",
+            delivery,
         ),
     ).rowcount
     if not inserted:
@@ -451,8 +470,13 @@ def update_alerts(store, since):
         # Keep optional reference matching and catalog I/O outside the writer
         # transaction. Never publish stale evidence after an edit or deletion.
         revision = db.execute("PRAGMA data_version").fetchone()[0]
-        markers = monitor_catalog.snapshot()
-        catalog = monitor_catalog.active_since(store, db, since, markers)
+        scan_catalog = "gray_model_observed" in allowed
+        markers = monitor_catalog.snapshot() if scan_catalog else None
+        catalog = (
+            monitor_catalog.active_since(store, db, since, markers)
+            if scan_catalog
+            else {}
+        )
         observations = prepare_alerts(store, db, since, current, allowed, catalog)
         db.execute("BEGIN IMMEDIATE")
         allowed = _allowed(store, db, since)
@@ -466,9 +490,10 @@ def update_alerts(store, since):
             prime_reported_trend(db, current.isoformat())
         created = _events(store, db, since, current, allowed)
         if revision == db.execute("PRAGMA data_version").fetchone()[0]:
-            observations.extend(
-                monitor_catalog.changes(store, db, since, current, markers)
-            )
+            if scan_catalog and "gray_model_observed" in allowed:
+                observations.extend(
+                    monitor_catalog.changes(store, db, since, current, markers)
+                )
             for kind, key, at, source, detail, refs in observations:
                 if kind in allowed:
                     # A stronger alert for the same final reply already conveys
@@ -550,7 +575,7 @@ def pending_notifications(store, since, limit=20):
     current = _utc(now())
     expiry = (current + timedelta(minutes=2)).isoformat()
     with store.db(True) as db:
-        if not store.settings(db)["reminders_enabled"]:
+        if not desktop_reminders_on(store.settings(db)):
             return []
         allowed = _allowed(store, db, since)
         if not allowed:

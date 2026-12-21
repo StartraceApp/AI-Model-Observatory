@@ -27,7 +27,7 @@ _COLUMNS = """r.id,r.conversation_id,r.phase,r.review,r.observed_at,r.updated_at
     '$.metadata.background_main','$.metadata.rollout_audited','$.metadata.branched_history',
     '$.features.usable_tokens','$.features.style_evidence','$.routing_conflict',
     '$.response_header_model','$.metadata.model_slug','$.metadata.resolved_model_slug',
-    '$.fingerprint_conflict') AS fields"""
+    '$.fingerprint_conflict','$.metadata.receipt_audited') AS fields"""
 _FIELDS = (
     "started",
     "turn",
@@ -52,6 +52,7 @@ _FIELDS = (
     "slug",
     "resolved",
     "fingerprint_conflict",
+    "receipt_audited",
 )
 _LIMIT = 64
 _RUN = 3
@@ -147,7 +148,7 @@ def _valid_turn(row, since, until):
     end = _instant(row["updated_at"])
     return (
         row["main"] == 1
-        and row["audited"] == 1
+        and (row["audited"] == 1 or row["receipt_audited"] == 1)
         and row["turn"]
         and row["phase"] == "final"
         and row["review"] != "quarantined"
@@ -435,7 +436,8 @@ def prepare_alerts(store, db, since, current, allowed, catalog):
         db,
         """r.observed_at>=? AND r.observed_at<=? AND r.phase='final'
                 AND json_type(r.record,'$.metadata.background_main')='true'
-                AND json_type(r.record,'$.metadata.rollout_audited')='true'
+                AND (json_type(r.record,'$.metadata.rollout_audited')='true'
+                     OR json_type(r.record,'$.metadata.receipt_audited')='true')
                 ORDER BY r.observed_at DESC,r.id DESC LIMIT ?""",
         (since.isoformat(), current.isoformat(), _LIMIT),
     )
@@ -449,7 +451,8 @@ def prepare_alerts(store, db, since, current, allowed, catalog):
     for row in reversed(list(rows)):
         if not _valid_turn(row, since, current):
             continue
-        for model, basis in _gray_sources(row):
+        check_gray = "gray_model_observed" in allowed and row["audited"] == 1
+        for model, basis in _gray_sources(row) if check_gray else ():
             if model in catalog and (
                 not catalog[model] or row["started"] < catalog[model]
             ):
@@ -535,7 +538,7 @@ def preview_warning(
             or pause_reason(settings)
             or not all(
                 settings[k]
-                for k in ("rollouts_enabled", "drift_enabled", "inference_enabled")
+                for k in ("receipts_enabled", "drift_enabled", "inference_enabled")
             )
             or not _model(requested)
             or not (signal or score)

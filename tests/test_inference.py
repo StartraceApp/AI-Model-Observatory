@@ -94,6 +94,19 @@ def pick(prompt):
     return json.dumps({"choice": next(r[0] for r in rows if r[1] == 1)})
 
 
+def test_enhanced_scoring_and_optional_review_are_independent(review):
+    assert review.status()["enhanced"] is False
+    assert review.configure("local", **CONFIG)["enhanced"] is True
+    review.configure("api", **CONFIG, enhanced=True)
+    state = inf.Inference(review.store).status()
+    assert state["mode"] == "api" and state["enhanced"]
+    review.configure("local", **CONFIG, enhanced=False)
+    assert review.status()["enhanced"] is False
+    assert review.preview(RID)["mode"] == "local"
+    with pytest.raises(inf.ReviewError):
+        review.configure("api", **CONFIG, enhanced="yes")
+
+
 def test_defaults_and_local_work_without_optional_packages(review):
     assert review.status()["mode"] == "basic"
     assert review.status()["reader"] == "no_head"

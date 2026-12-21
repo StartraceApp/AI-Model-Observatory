@@ -8,10 +8,21 @@ set "PYTHONIOENCODING=utf-8"
 set "UV_PROJECT_ENVIRONMENT=%~dp0.venv"
 set "PY=%~dp0.venv\Scripts\python.exe"
 echo 星鉴 Startrace - Windows 本地安装
-if not exist "web\dist\index.html" (
-  echo 请使用包含网页资源的完整发行包。源码开发请运行 amo.cmd install。
+if exist "web\dist\index.html" goto runtime
+if exist "startrace-release.json" goto incomplete
+if not exist "web\pnpm-lock.yaml" goto incomplete
+where pnpm.cmd >nul 2>nul
+if errorlevel 1 (
+  echo 源码安装需要 Node.js 和 pnpm。使用完整发行包可跳过这一步。
   goto fail
 )
+echo 正在构建星鉴设置和监控面板…
+call pnpm.cmd --dir web install --frozen-lockfile
+if errorlevel 1 goto fail
+call pnpm.cmd --dir web run build
+if errorlevel 1 goto fail
+if not exist "web\dist\index.html" goto incomplete
+:runtime
 if exist "%PY%" goto verify
 where uv.exe >nul 2>nul
 if not errorlevel 1 (
@@ -35,32 +46,31 @@ if errorlevel 1 (
   goto fail
 )
 if not exist ".venv\Scripts\amo.exe" goto fail
+"%PY%" -I -B -X utf8 -c "import playwright.sync_api" 2>nul
+if errorlevel 1 (
+  echo 正在补齐本版本所需的网页检测组件…
+  where uv.exe >nul 2>nul
+  if errorlevel 1 (
+    "%PY%" -m pip install --disable-pip-version-check -e .
+  ) else (
+    uv sync --locked --no-dev --inexact --system-certs --python 3.12
+  )
+  if errorlevel 1 goto fail
+  "%PY%" -I -B -X utf8 -c "import playwright.sync_api"
+  if errorlevel 1 goto fail
+)
 "%PY%" -I -B -X utf8 -m amo.reference_setup
 if errorlevel 1 goto fail
 echo.
-echo 本机安装完成。下列功能均可选，默认不更改你的 Codex 和 Windows 设置。
-choice /C YN /N /M "是否启用当前用户的回复特征监控？仅保存特征与型号，不开启原文保存 [Y/N] "
-if not "%errorlevel%"=="1" goto finish
-:enable
-"%PY%" -I -B -X utf8 -m amo monitor enable >nul
+echo 星鉴已安装。
+"%PY%" -I -B -X utf8 -m amo.setup_options
 if errorlevel 1 goto fail
-choice /C YN /N /M "是否安装 Codex 回复旁的指标链接？安装后需在 Codex 中审核钩子 [Y/N] "
-if not "%errorlevel%"=="1" goto windows
-"%PY%" -I -B -X utf8 -m amo codex-hook install
-if errorlevel 1 echo 未覆盖已有钩子，请用 Codex-Hook.cmd 查看状态。
-:windows
-choice /C YN /N /M "是否注册 Windows 登录自启和系统通知？只作用于当前用户 [Y/N] "
-if not "%errorlevel%"=="1" goto finish
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\windows-autostart.ps1" -Action Enable
-if errorlevel 1 echo 未注册自动启动或通知，请查看 docs\windows-monitor.md
-:finish
-echo.
-echo 使用 Start.cmd 打开星鉴，自动更新在设置里启用。
-echo 日常回执可双击 Codex-Receipts.cmd 一次设置。单次试用可用 Codex-Observed.cmd。
-echo 说明位于 docs\observed-codex.md。
+echo 以后可双击 Start.cmd 打开星鉴。登录启动、通知和回复链接都能在「数据与设置」里调整。
 popd
 pause
 exit /b 0
+:incomplete
+echo 请使用包含完整面板资源的发行包或完整源码。
 :fail
 echo 安装未完成。请检查 Python 环境、目录权限和依赖下载。
 popd

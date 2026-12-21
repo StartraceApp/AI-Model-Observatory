@@ -303,6 +303,21 @@ def main():
         from .codex_hook import run
 
         raise SystemExit(run(a.action))
+    if a.cmd == "install":
+        # Build first. Opening the database here would mark a fresh install as an upgrade.
+        executable = shutil.which("pnpm.cmd" if os.name == "nt" else "pnpm")
+        if not executable:
+            raise SystemExit("需要 pnpm")
+        for part in ("web", "extension"):
+            for command in (["install", "--frozen-lockfile"], ["run", "build"]):
+                subprocess.run([executable, *command], cwd=ROOT / part, check=True)
+        if os.name == "nt":
+            from . import reference_setup, setup_options
+
+            print(reference_setup.install())
+            if sys.stdin and sys.stdin.isatty() and setup_options._supported():
+                raise SystemExit(setup_options.first_run())
+        return
     store = Store()
     if a.cmd == "serve":
         serve(store)
@@ -412,10 +427,3 @@ def main():
         with store.db() as db, a.path.open("x", encoding="utf-8") as f:
             for r in training_rows(db, a.client):
                 f.write(dump(r) + "\n")
-    elif a.cmd == "install":
-        executable = shutil.which("pnpm.cmd" if os.name == "nt" else "pnpm")
-        if not executable:
-            raise SystemExit("需要 pnpm")
-        for part in ("web", "extension"):
-            for command in (["install", "--frozen-lockfile"], ["run", "build"]):
-                subprocess.run([executable, *command], cwd=ROOT / part, check=True)

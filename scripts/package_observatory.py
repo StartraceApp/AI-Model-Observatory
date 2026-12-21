@@ -46,7 +46,7 @@ FILES = {
         fingerprint_trend.py reply_pair.py trajectory_evidence.py multiturn.py paired19.json traceone.py review_panel.py
         dubias.py dubias_tokenizer.py probes.py probe_queue.py probe_transport.py
         health_station.py station_session.py station_tasks.py station_verdict.py live_audit.py codex_calibration.py
-        same_name.py same_history.py web_probe.py web_chat.py
+        same_name.py same_history.py web_probe.py web_chat.py setup_options.py
         codex_test.py engine.py field_audit.py imports.py monitor_alerts.py
         monitor_capture.py monitor_catalog.py monitor_notify.py monitor_policy.py
         monitor_signals.py observed.py reader.py reader_proxy.py reader_runtime.py inference.py
@@ -79,7 +79,7 @@ FILES = {
         gray-lab.tsx gray-lab.css lab-copy.ts release-settings.tsx
         dubias-lab.tsx dubias-copy.ts dubias-lab.css web-probe.tsx station.tsx station.css
         identity-check.tsx inference.tsx inference.css main.tsx match-report.css match-report.tsx monitor-copy.ts
-        monitor-home.css monitor-home.tsx orbit.tsx plots.tsx reply-match.tsx
+        monitor-home.css monitor-home.tsx orbit.tsx plots.tsx preferences.css preferences.tsx reply-match.tsx
         reply-record.ts report-copy.ts style.css theme.css theme.tsx workbench.css""",
     "web/public": "amo-orbit.svg",
     "web/dist": "index.html amo-orbit.svg",

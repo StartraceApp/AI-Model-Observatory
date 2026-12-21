@@ -54,14 +54,16 @@ def preference(root):
                 and legacy.stat().st_size <= 2048
                 and json.loads(legacy.read_bytes()).get("enabled") is True
             ):
-                return {**DEFAULT, "mode": "local"}
+                return {**DEFAULT, "mode": "local", "enhanced": True}
         if path.is_file() and path.stat().st_size <= 512:
             state = json.loads(path.read_bytes())
             if state.get("mode") in MODES and state.get("codex_model") in CODEX_MODELS:
-                return {k: state[k] for k in DEFAULT}
+                # Old versions used one choice for the scorer and the review channel.
+                enhanced = state.get("enhanced", state["mode"] == "local")
+                return {**{k: state[k] for k in DEFAULT}, "enhanced": enhanced is True}
     except (OSError, AttributeError, ValueError, RecursionError):
         pass
-    return dict(DEFAULT)
+    return {**DEFAULT, "enhanced": False}
 
 
 def _reader_state(root):
@@ -222,8 +224,12 @@ class Inference:
             "codex_models": list(CODEX_MODELS),
         }
 
-    def configure(self, mode, codex_model):
+    def configure(self, mode, codex_model, *, enhanced=None):
         if mode not in MODES or codex_model not in CODEX_MODELS:
+            raise ReviewError("invalid")
+        if enhanced is None:
+            enhanced = mode == "local"
+        if type(enhanced) is not bool:
             raise ReviewError("invalid")
         folder = self.store.root / "references"
         with self.lock:
@@ -231,10 +237,10 @@ class Inference:
             path = folder / runtime.PREFERENCE
             tmp = path.with_suffix("." + secrets.token_hex(8) + ".tmp")
             with tmp.open("x", encoding="utf-8") as f:
-                json.dump({"mode": mode, "codex_model": codex_model}, f)
+                json.dump({"mode": mode, "codex_model": codex_model, "enhanced": enhanced}, f)
             tmp.replace(path)
             self.pending.clear()
-            if mode != "local":
+            if not enhanced:
                 runtime.shutdown()
         return self.status()
 

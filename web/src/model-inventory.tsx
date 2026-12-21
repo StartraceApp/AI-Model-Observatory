@@ -279,8 +279,8 @@ function AuditSummary({ audit }: { audit: DailyAudit }) {
               </b>
               {weak > 0 &&
                 (en
-                  ? ` · ${weak_hits} correct on the current version. All uncertain replies count in both rates.`
-                  : `，其中正式版命中 ${weak_hits} 条。这些回复也计入两版的命中率。`)}
+                  ? ` · ${weak_hits} correct on the current version. Includes tentative results as originally assessed. Both rates count these replies.`
+                  : `，其中正式版命中 ${weak_hits} 条。含弱倾向，按当时判定，均计入两版命中率。`)}
             </span>
           </div>
           {models === 1 && (

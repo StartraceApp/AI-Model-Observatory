@@ -7,6 +7,7 @@ import {
   ScoreSwitch,
   Glyph,
   ReportedNames,
+  uncertaintyText,
   type modelView,
 } from "./reply-match";
 
@@ -676,7 +677,7 @@ export function MatchReport({
             </p>
           )}
           {source === "inferred" && view.weak && (
-            <p>{t("难以区分，仅凭排名无法判断模型是否切换。")}</p>
+            <p>{t(uncertaintyText(view))}</p>
           )}
           <Takeaway inside={inside} outside={outside} />
           {view.sent ? (

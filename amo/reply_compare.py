@@ -6,6 +6,7 @@ import re
 import sqlite3
 from datetime import UTC, datetime
 
+from .monitor_policy import reply_reminders_on
 from .reply_display import model_caption, model_summary
 from .reply_ensemble import METHOD
 from .reply_evidence import MODEL_IDENTIFIER
@@ -79,7 +80,7 @@ def preview(index, thread, record_id, result, draft):
     if (
         not draft
         or not index.settings["drift_enabled"]
-        or not index.settings["rollouts_enabled"]
+        or not index.settings["receipts_enabled"]
         or result.get("reported_model")
         or result.get("reported_models")
         or result.get("response_model")
@@ -161,8 +162,12 @@ def previous_warning(index, thread, current_id, started_at):
     """A final receipt can post after an immutable footer. Scope it to the next turn only."""
     from uuid import UUID
 
+    if not reply_reminders_on(index.settings):
+        return None
     try:
-        if not index.settings["rollouts_enabled"]:
+        if not (
+            index.settings["rollouts_enabled"] or index.settings.get("receipts_enabled")
+        ):
             return None
         conversation = index.key("codex", "live", index.key(str(UUID(thread))))
         at = datetime.fromisoformat(started_at).astimezone(UTC).isoformat()
@@ -178,9 +183,11 @@ def previous_warning(index, thread, current_id, started_at):
           JOIN monitor_alert_dependencies d ON d.reply_id=p.id AND d.alert_id=c.id
           JOIN monitor_alerts a ON a.id=c.id
           WHERE p.phase='final' AND p.updated_at<? AND a.time<=? AND a.delivery_status!='muted'
-            AND a.time>=coalesce((SELECT json_extract(value,'$') FROM settings WHERE name='reminders_since'),'')
+            AND a.time>=coalesce((SELECT max(json_extract(value,'$')) FROM settings
+                                   WHERE name IN ('reminders_since','reply_reminders_since')),'')
             AND json_type(p.record,'$.metadata.background_main')='true'
-            AND json_type(p.record,'$.metadata.rollout_audited')='true'
+            AND (json_type(p.record,'$.metadata.rollout_audited')='true'
+                 OR json_type(p.record,'$.metadata.receipt_audited')='true')
             AND a.epoch=(SELECT json_extract(value,'$') FROM settings WHERE name='monitor_since')
             AND julianday(json_extract(p.record,'$.timing.started_at'))>=julianday(a.epoch)
         """,
@@ -189,6 +196,11 @@ def previous_warning(index, thread, current_id, started_at):
         kinds = {row[0] for row in rows}
         for kind in _PREVIOUS:
             if kind not in kinds:
+                continue
+            if kind == "gray_model_observed":
+                if not index.settings["rollouts_enabled"]:
+                    continue
+            elif not index.settings.get("receipts_enabled", True):
                 continue
             if (kind.startswith("suspected_") or kind in _TREND_KINDS) and not (
                 index.settings["inference_enabled"] and index.settings["drift_enabled"]
@@ -202,7 +214,9 @@ def previous_warning(index, thread, current_id, started_at):
 
 def catalog_hint(index, started_at):
     """Show new account-wide releases on the next ordinary reply, independently of its model."""
-    if not index.settings.get("rollouts_enabled"):
+    if not index.settings.get("rollouts_enabled") or not reply_reminders_on(
+        index.settings
+    ):
         return []
     try:
         from .monitor_signals import _model
@@ -213,7 +227,8 @@ def catalog_hint(index, started_at):
             SELECT kind,json_extract(evidence,'$.model') FROM monitor_alerts
             WHERE kind IN ('gray_catalog_added','gray_catalog_released')
             AND source='model_catalog' AND time<=? AND delivery_status!='muted'
-            AND time>=coalesce((SELECT json_extract(value,'$') FROM settings WHERE name='reminders_since'),'')
+            AND time>=coalesce((SELECT max(json_extract(value,'$')) FROM settings
+                                 WHERE name IN ('reminders_since','reply_reminders_since')),'')
             AND epoch=(SELECT json_extract(value,'$') FROM settings WHERE name='monitor_since')
             AND time > coalesce((
               SELECT max(updated_at) FROM replies
@@ -274,6 +289,7 @@ def comparison_caption(result):
     elif not reports and not body:
         parts.append(
             {
+                "disabled": "回执已关闭",
                 "restart": "重启 Codex 接收回执",
                 "unattached": "回执未接入",
                 "repair": "回执入口异常",
@@ -284,7 +300,7 @@ def comparison_caption(result):
         parts.append("指纹 " + model_caption(behavior))
     elif summary["source"] in ("inferred", "reference"):
         parts.append("指纹 " + model_caption(summary))
-    if result.get("reminders_enabled") is False:
+    if not reply_reminders_on(result):
         return " · ".join(parts)
     if result.get("routing_conflict") or (body and reports and body not in reports):
         parts.append("⚠ 回报冲突")

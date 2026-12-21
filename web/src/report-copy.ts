@@ -1,6 +1,9 @@
 // Per-reply comparisons use the same language catalogue as the monitor.
 export const reportCopy = {
   "难以区分": "Inconclusive",
+  "弱倾向": "Tentative",
+  "弱倾向。几种评分的第一名相同，但领先幅度不足以确认型号。":
+    "Tentative. The scoring methods agree on the leader, but its lead is too small to identify the model.",
   "难以区分，仅凭排名无法判断模型是否切换。": "Inconclusive. The closest text match cannot establish a model switch.",
   实验对照: "Experimental comparison",
   "连续三轮与声明型号有差异，建议核对回执。仅供参考。":

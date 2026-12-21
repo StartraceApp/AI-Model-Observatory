@@ -66,7 +66,14 @@ export type ModelSummary = {
   multiple_reports?: boolean;
   candidate_count?: number;
   weak?: boolean;
+  tentative?: boolean;
 };
+
+export function uncertaintyText(view: ModelSummary) {
+  return view.tentative
+    ? "弱倾向。几种评分的第一名相同，但领先幅度不足以确认型号。"
+    : "难以区分，仅凭排名无法判断模型是否切换。";
+}
 
 export function recordSummary(r: Row): ModelSummary {
   const entry = (name: string): Model => ({ name, percent: null, gray: false });
@@ -128,7 +135,9 @@ function changedCaption(row: Row, final?: ModelSummary) {
   if (final?.source !== "inferred" || !final.models.length || !sent?.length)
     return;
   if (
-    (row.caption_weak != null && row.caption_weak !== !!final.weak) ||
+    (row.caption_weak != null &&
+      (row.caption_weak !== !!final.weak ||
+        !!row.caption_tentative !== !!final.tentative)) ||
     sent.length !== final.models.length ||
     sent.some((model, i) => {
       const other = final.models[i];
@@ -270,6 +279,7 @@ export function modelView(row: Row, requested = "", finalScores = false) {
       catalog,
       models: caption,
       weak: row.caption_weak === true,
+      tentative: row.caption_tentative === true,
       ranked: [],
       display: caption[0],
       picked: "",
@@ -482,7 +492,7 @@ export function MatchPanel({
         </h2>
         {view.sent && <CaptionNearby models={models} />}
         {inferred && view.weak && !picked && (
-          <p className="match-message">{t("难以区分，仅凭排名无法判断模型是否切换。")}</p>
+          <p className="match-message">{t(uncertaintyText(view))}</p>
         )}
         {message && (
           <p className="match-message" role="status">

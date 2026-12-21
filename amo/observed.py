@@ -103,7 +103,7 @@ def readiness():
         return bool(
             index.db
             and index.settings["monitor_enabled"]
-            and index.settings["rollouts_enabled"]
+            and index.settings["receipts_enabled"]
             and not pause_reason(index.settings)
         )
 

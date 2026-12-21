@@ -6,6 +6,7 @@ type API = (path: string, method?: string, body?: unknown) => Promise<any>;
 type Mode = "basic" | "local" | "api" | "codex";
 type Config = {
   mode: Mode;
+  enhanced?: boolean;
   reader: "configured" | "no_head" | "missing";
   api_configured: boolean;
   api_model: string;
@@ -65,14 +66,16 @@ export function InferenceSettings({
       active = false;
     };
   }, [api, tries]);
-  async function save(mode: Mode, codex_model: string) {
+  async function save(mode: Mode, codex_model: string, enhanced: boolean) {
     if (busy || !config) return;
     const previous = config;
-    set({ ...previous, mode, codex_model });
+    set({ ...previous, mode, codex_model, enhanced });
     lock(true);
     fail(false);
     try {
-      set(await api("inference/config", "POST", { mode, codex_model }));
+      set(
+        await api("inference/config", "POST", { mode, codex_model, enhanced }),
+      );
     } catch {
       set(previous);
       fail(true);
@@ -80,51 +83,146 @@ export function InferenceSettings({
       lock(false);
     }
   }
-  const heading = s("推理方式", "Inference");
-  const descriptions: Record<Mode, string> = {
-    basic: s(
-      "比较用词和句式，无需下载。",
-      "Compare wording and structure on this device. No model download.",
-    ),
-    local: s(
-      "离线复核，支持 READER。",
-      "Check both rankings offline. READER needs a compatible reference pack.",
-    ),
-    api: s(
-      "按次调用，可能产生费用。",
-      "Uses the API per review. Charges may apply.",
-    ),
-    codex: s(
-      "使用当前账户的订阅额度。",
-      "Uses your signed-in Codex allowance.",
-    ),
-  };
-  const remote = config?.mode === "api" || config?.mode === "codex";
+  const enhanced = config?.enhanced ?? config?.mode === "local";
+  const offline = s("本地排名复核可用", "Offline ranking check available");
+  const ready = config?.reader === "configured";
+  const scorer = [
+    [
+      "basic",
+      title.basic,
+      s(
+        "比较用词、句式和排版，无需下载。",
+        "Compare wording and structure. No download.",
+      ),
+    ],
+    [
+      "local",
+      title.local,
+      s(
+        "用本地模型分析短回复，需要额外算力。",
+        "Use a local model on short replies. Uses extra computing power.",
+      ),
+    ],
+  ] as const;
+  const options = [
+    [
+      "basic",
+      s("不复核", "None"),
+      s("只看自动评分。", "Keep just the automatic score."),
+    ],
+    [
+      "local",
+      s("本机对照", "Offline comparison"),
+      s("核对两组排名，不用额度。", "Compare two rankings. No quota."),
+    ],
+    [
+      "api",
+      title.api,
+      s(
+        "每次确认后调用一次，按 API 计费。",
+        "One billed API call per confirmation.",
+      ),
+    ],
+    [
+      "codex",
+      title.codex,
+      s("每次确认后使用一次订阅额度。", "One Codex request per confirmation."),
+    ],
+  ] as const;
   return (
     <section className="inference-panel" aria-labelledby="inference-title">
-      <h2 id="inference-title">{heading}</h2>
-      {!config && !failure && (
-        <p role="status">{s("读取设置中…", "Loading…")}</p>
-      )}
+      <h2 id="inference-title">{s("每条回复自动评分", "Automatic scoring")}</h2>
+      <p>
+        {s(
+          "自动评分只在本机运行，不占用额度。",
+          "Runs on this computer without API or plan usage.",
+        )}
+      </p>
+      {!config && !failure && <p role="status">{s("正在读取…", "Loading…")}</p>}
       {config && (
         <>
           <fieldset
             className="inference-options"
-            aria-label={heading}
             disabled={busy}
+            aria-labelledby="inference-title"
           >
-            {(["basic", "local", "api", "codex"] as const).map((mode) => (
-              <label key={mode} className="inference-option">
+            {scorer.map(([key, name, help]) => (
+              <label key={key} className="inference-option">
                 <input
                   type="radio"
-                  name="fingerprint-inference"
-                  value={mode}
-                  checked={config.mode === mode}
-                  onChange={() => void save(mode, config.codex_model)}
+                  name="local-scoring"
+                  value={key}
+                  checked={enhanced === (key === "local")}
+                  onChange={() =>
+                    void save(config.mode, config.codex_model, key === "local")
+                  }
                 />
                 <span>
-                  <b>{title[mode]}</b>
-                  <small>{descriptions[mode]}</small>
+                  <b>{name}</b>
+                  <small>{help}</small>
+                </span>
+              </label>
+            ))}
+          </fieldset>
+          {!enabled && (
+            <div className="inference-note" role="status">
+              {s(
+                "指纹评分已停用，重新开启后使用这里的选择。",
+                "Scoring is off. These choices take effect when you turn it on.",
+              )}
+            </div>
+          )}
+          {enhanced && (
+            <div className="inference-note" role="status">
+              <b>
+                {ready
+                  ? s("已配置 READER", "READER configured")
+                  : s("当前使用基础指纹", "Using basic scoring")}
+              </b>
+              {ready
+                ? s(
+                    "本地模型加载完成后，对符合长度要求的新回复生效。",
+                    "Applies to eligible new replies after the local model loads.",
+                  )
+                : config.reader === "no_head"
+                  ? s(
+                      "缺少与 34 款型号匹配的 READER 指纹包。本地排名复核可用。",
+                      "The matching 34-model READER pack is missing. Offline ranking check available.",
+                    )
+                  : s(
+                      "READER 的文件或运行环境未就绪。",
+                      "READER files or dependencies are missing.",
+                    )}
+            </div>
+          )}
+          <h2 className="pref-subhead" id="review-title">
+            {s("手动复核一次", "Review on demand")}
+          </h2>
+          <p>
+            {s(
+              "在回复详情里确认后才执行，不改变自动排名。远程复核只发送匿名排名和分数，不发聊天原文。",
+              "Confirm in reply details. Reviews never change the ranking. Only anonymous ranks and scores go online.",
+            )}
+          </p>
+          <fieldset
+            className="inference-options"
+            disabled={busy}
+            aria-labelledby="review-title"
+          >
+            {options.map(([key, name, help]) => (
+              <label key={key} className="inference-option">
+                <input
+                  type="radio"
+                  name="review-channel"
+                  value={
+                    key === "local" ? "offline" : key === "basic" ? "none" : key
+                  }
+                  checked={config.mode === key}
+                  onChange={() => void save(key, config.codex_model, enhanced)}
+                />
+                <span>
+                  <b>{name}</b>
+                  <small>{help}</small>
                 </span>
               </label>
             ))}
@@ -135,7 +233,7 @@ export function InferenceSettings({
               <select
                 value={config.codex_model}
                 disabled={busy}
-                onChange={(e) => void save("codex", e.target.value)}
+                onChange={(e) => void save("codex", e.target.value, enhanced)}
               >
                 {config.codex_models.map((name) => (
                   <option key={name}>{name}</option>
@@ -143,63 +241,22 @@ export function InferenceSettings({
               </select>
             </label>
           )}
-          <div className="inference-note" role="status" aria-live="polite">
-            {busy ? (
-              s("保存中…", "Saving…")
-            ) : !enabled ? (
-              s(
-                "推断已关闭。保留此选择，重新开启后生效。",
-                "Inference is off. Your selection is saved for later.",
-              )
-            ) : config.mode === "basic" ? (
-              s(
-                "每条回复自动评分，不占用额度。",
-                "Automatic local scores. No quota used.",
-              )
-            ) : config.mode === "local" ? (
-              <>
-                <b>
-                  {config.reader === "configured"
-                    ? s("已配置 READER", "READER configured")
-                    : s("本地排名复核可用", "Offline ranking check available")}
-                </b>
-                {config.reader === "configured"
-                  ? s(
-                      "新短回复在模型就绪后使用增强评分，首次加载时先显示基础指纹。",
-                      "New short replies use READER when ready. Basic scores remain visible during startup.",
-                    )
-                  : config.reader === "no_head"
-                    ? s(
-                        "尚缺对应 34 款模型的 READER 指纹包。可在回复详情核对两组排名。",
-                        "No READER pack for this 34-model library yet. Compare both rankings in reply details.",
-                      )
-                    : s(
-                        "READER 文件或依赖未就绪，暂用基础指纹。",
-                        "READER files or dependencies are missing. Basic scoring remains on.",
-                      )}
-              </>
-            ) : remote ? (
-              <>
-                {config.mode === "api" && (
-                  <b>
-                    {config.api_model} ·{" "}
-                    {config.api_configured
-                      ? s("已配置密钥", "Key configured")
-                      : s("未配置密钥", "No key configured")}
-                  </b>
+          {config.mode === "api" && (
+            <div className="inference-note" role="status">
+              <b>
+                {config.api_model} ·{" "}
+                {config.api_configured
+                  ? s("已配置密钥", "Key configured")
+                  : s("未配置密钥", "No key configured")}
+              </b>
+              {!config.api_configured &&
+                s(
+                  "需要为星鉴服务设置 OPENAI_API_KEY 并重启。密钥不用填入网页。",
+                  "Set OPENAI_API_KEY for Startrace and restart the service. No key is entered here.",
                 )}
-                {config.mode === "api" && !config.api_configured
-                  ? s(
-                      "请为星鉴服务设置 OPENAI_API_KEY 后重新启动。密钥不用填入网页。",
-                      "Set OPENAI_API_KEY for Startrace and restart the service. No key is entered here.",
-                    )
-                  : s(
-                      "在回复详情确认后才调用一次。仅发送匿名排名和分数，聊天原文留在本机。",
-                      "Confirm each call in reply details. Only anonymous ranks and scores leave your device.",
-                    )}
-              </>
-            ) : null}
-          </div>
+            </div>
+          )}
+          {config.mode === "local" && <p role="status">{offline}</p>}
         </>
       )}
       {failure && (

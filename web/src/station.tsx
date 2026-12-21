@@ -757,8 +757,8 @@ export function Station({ api }: { api: LocalApi }) {
       : !config.ready
         ? config.reason === "monitor_paused"
           ? s(
-              "请先开启后台监测并检查隐私设置。",
-              "Enable monitoring and check privacy settings.",
+              "当前服务仍要求开启监控。请重启星鉴以加载新版体检站。",
+              "This service still requires monitoring. Restart Startrace to load the updated checkups.",
             )
           : s("未找到官方 Codex CLI。", "Codex CLI is unavailable.")
         : !valid

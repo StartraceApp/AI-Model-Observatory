@@ -185,6 +185,8 @@ type Props = {
   connected: boolean;
   refreshRecords: () => void;
   remindersEnabled: boolean;
+  desktopReminders: boolean;
+  replyReminders: boolean;
   onRemindersChange: (enabled: boolean) => Promise<void>;
 };
 
@@ -197,6 +199,8 @@ export function MonitorHome({
   connected,
   refreshRecords,
   remindersEnabled,
+  desktopReminders,
+  replyReminders,
   onRemindersChange,
 }: Props) {
   const { t, date, locale } = useI18n();
@@ -547,11 +551,13 @@ export function MonitorHome({
               )}
               {!remindersEnabled ? (
                 <small>{t("桌面和回复提醒已关闭，仍可查看变化记录。")}</small>
+              ) : !desktopReminders && !replyReminders ? (
+                <a href="#analysis-settings?section=alerts">{locale === "en" ? "Both channels are off. Choose where to get alerts." : "两个提醒渠道都已关闭，选择接收方式"}</a>
               ) : !alerts?.length && (
                 <small>{alerts ? t("暂无提醒") : t("正在读取提醒…")}</small>
               )}
             </div>
-            {remindersEnabled && dashboardOnly(report?.delivery) && (
+            {remindersEnabled && desktopReminders && dashboardOnly(report?.delivery) && (
               <p className="delivery-notice">
                 {t("桌面通知暂不可用，请在这里查看提醒。")}
               </p>

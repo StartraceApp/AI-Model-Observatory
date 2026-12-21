@@ -115,6 +115,8 @@ def model_summary(result, *, rollouts_enabled=True):
         summary["candidate_count"] = len(catalog)
         if result["historical_match"].get("weak"):
             summary["weak"] = True
+            if result["historical_match"].get("tentative"):
+                summary["tentative"] = True
     if source == "reported" and len(models) > 1:
         summary["multiple_reports"] = True
     return summary
@@ -135,5 +137,5 @@ def model_caption(summary):
         flag = "【灰测】" if model["gray"] else ""
         parts.append(f"{model['name']}（{suffix}）{flag}")
     if parts and summary["source"] == "inferred" and summary.get("weak"):
-        parts.append("难以区分")
+        parts.append("弱倾向" if summary.get("tentative") else "难以区分")
     return " · ".join(parts) or "模型未知"

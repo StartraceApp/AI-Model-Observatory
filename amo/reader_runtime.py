@@ -30,7 +30,7 @@ def _read_settings(root, catalog, *, inspect_only=False):
     if not inspect_only and (root / "references" / PREFERENCE).exists():
         from .inference import preference
 
-        if preference(root)["mode"] != "local":
+        if not preference(root)["enhanced"]:
             return None
     path = root / "references" / CONFIG
     if not path.is_file() or path.stat().st_size > 2048:

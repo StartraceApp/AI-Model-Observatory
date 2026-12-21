@@ -95,7 +95,11 @@ def _allowed(root):
     uri = (root / "amo.sqlite3").as_uri() + "?mode=ro"
     with closing(sqlite3.connect(uri, uri=True)) as db:
         settings = Store.settings(db)
-    return settings["monitor_enabled"] is True and not pause_reason(settings)
+    return (
+        settings["recovery_enabled"] is True
+        and settings["monitor_enabled"] is True
+        and not pause_reason(settings)
+    )
 
 
 def _log(message):

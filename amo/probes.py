@@ -191,13 +191,10 @@ class Probes:
         with self.store.db() as db:
             model, job = q.gray_state(db, job_id)
             conf = q.options(db)
-            permitted = q.policy(db)
             busy = q.busy(db)
         reason = None
         if not conf["enabled"]:
             reason = "disabled"
-        elif not permitted:
-            reason = "monitor_paused"
         elif busy:
             reason = "busy"
         elif not transport.executable():
@@ -295,22 +292,28 @@ class Probes:
     def _next(self):
         # Most scans need only the two small rows below, with no CLI calls.
         with self.store.db() as db:
-            if not q.policy(db):
-                return None
             conf = q.options(db)
-            if not (conf["auto"] and conf["remaining"]) and not q.busy(db):
+            if not (conf["auto"] and conf["remaining"] and q.policy(db)) and not q.busy(
+                db
+            ):
                 return None
             if not db.execute("""SELECT 1 FROM cursors WHERE id GLOB 'probe:job:*'
                 AND json_extract(state,'$.status') IN ('scheduled','queued') LIMIT 1""").fetchone():
                 return None
         with self.store.db(True) as db:
             conf = q.options(db)
-            if not q.policy(db):
-                return None
             row = db.execute("""SELECT state FROM cursors WHERE id GLOB 'probe:job:*'
                 AND json_extract(state,'$.status')='scheduled' LIMIT 1""").fetchone()
             job = json.loads(row[0]) if row else None
-            if not job and conf["auto"] and conf["remaining"] and not q.busy(db):
+            if job and not q.job_allowed(db, job, automatic=job["automatic"]):
+                return None
+            if (
+                not job
+                and conf["auto"]
+                and conf["remaining"]
+                and q.policy(db)
+                and not q.busy(db)
+            ):
                 cutoff = (datetime.now(UTC) - timedelta(hours=24)).isoformat()
                 trace_models = (
                     (_trace_bank() or {}).get("models", ()) if conf["traceone"] else ()
@@ -345,7 +348,7 @@ class Probes:
             if before:
                 conf = q.options(db)
                 if (
-                    not q.policy(db)
+                    not q.job_allowed(db, job, automatic=job["automatic"])
                     or (not conf["enabled"] and job["reason"] != q.STATION)
                     or self.stop.is_set()
                     or (
@@ -372,7 +375,10 @@ class Probes:
             if observations:
                 from .same_history import observe
 
-                if not q.policy(db) or self.stop.is_set():
+                if (
+                    not q.job_allowed(db, job, automatic=job["automatic"])
+                    or self.stop.is_set()
+                ):
                     raise transport.ProbeError("policy")
                 versions, rows = zip(*observations, strict=True)
                 version = versions[0] if len(set(versions)) == 1 else None

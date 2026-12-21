@@ -73,6 +73,9 @@ export function IdentityCheck({
   const observed = bodyOnly ? body : server;
   const empty = !reports.length && !body;
   const lead = sentLead ?? behaviorLead(row);
+  const tentative = sentLead
+    ? row.caption_tentative
+    : row.behavior_summary?.tentative;
   const gray = new Set(
     [
       ...summary.models,
@@ -196,7 +199,7 @@ export function IdentityCheck({
           )}
         </dd>
         {lead && (sentLead ? row.caption_weak : row.behavior_summary?.weak) && (
-          <dd className="id-detail">{t("难以区分")}</dd>
+          <dd className="id-detail">{tentative ? t("弱倾向") : t("难以区分")}</dd>
         )}
         {lead && (hasReceipt || fingerprint || fingerprintConflict) && (
           <dd className="id-detail">{t("按回复特征独立比对")}</dd>

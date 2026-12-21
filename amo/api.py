@@ -102,6 +102,7 @@ class WebRun(Strict):
 class InferenceConfig(Strict):
     mode: Literal["basic", "local", "api", "codex"]
     codex_model: str = Field(min_length=1, max_length=64)
+    enhanced: StrictBool | None = None
 
 
 class ReviewPreview(Strict):
@@ -195,6 +196,7 @@ def create_app(store=None, port=None):
     from .gray_weekly import WeeklyPacks
     from .inference import Inference, ReviewError, preference
     from .probes import Probes
+    from .setup_options import register_setup
     from .web_probe import WebProbes
 
     store = store or Store()
@@ -245,6 +247,7 @@ def create_app(store=None, port=None):
         openapi_url=None,
         lifespan=lifespan,
     )
+    register_setup(app, store, origin)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[origin],
@@ -290,7 +293,7 @@ def create_app(store=None, port=None):
             limit = 32768 if path == "/api/gray-lab/score" else 4000000
             if path.startswith("/api/probes/") or path == "/api/gray-lab/run":
                 limit = 150000 if path.endswith("/score") else 2048
-            if path.startswith("/api/inference/"):
+            if path.startswith("/api/inference/") or path == "/api/setup/options":
                 limit = 512
             if not length.isdigit() or len(length) > 10 or int(length) > limit:
                 return Response(status_code=413)
@@ -372,7 +375,7 @@ def create_app(store=None, port=None):
 
     @app.post("/api/inference/config")
     def inference_config(body: InferenceConfig):
-        return inference.configure(body.mode, body.codex_model)
+        return inference.configure(body.mode, body.codex_model, enhanced=body.enhanced)
 
     @app.post("/api/inference/preview")
     def inference_preview(body: ReviewPreview):
@@ -963,7 +966,7 @@ def create_app(store=None, port=None):
                 ):
                     raise HTTPException(422, "设置无效")
             configure(db, body)
-        if body.keys() != {"reminders_enabled"}:
+        if "retention_days" in body:
             purge(store)
         return {"ok": True}
 

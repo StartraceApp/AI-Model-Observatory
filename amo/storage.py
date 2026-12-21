@@ -13,14 +13,20 @@ from pathlib import Path
 
 from platformdirs import user_data_dir
 
+BRANCHES_SINCE = "monitor_user_branches_since"
 DEFAULTS = {
     "retention_days": 90,
+    "recovery_enabled": True,
     "save_raw": False,
     "capture_enabled": True,
     "codex_enabled": True,
     "monitor_enabled": False,
+    "monitor_new_branches": False,
     "reminders_enabled": True,
+    "desktop_reminders": True,
+    "reply_reminders": True,
     "rollouts_enabled": True,
+    "receipts_enabled": True,
     "features_enabled": True,
     "inference_enabled": True,
     "drift_enabled": True,
@@ -107,11 +113,28 @@ class Store:
 
     @staticmethod
     def settings(db):
-        return DEFAULTS | {
+        saved = {
             r[0]: json.loads(r[1])
             for r in db.execute("SELECT name,value FROM settings")
             if r[0] in DEFAULTS
         }
+        # Old profiles used a single switch for both. Read-only clients may
+        # open such a profile before the running service has upgraded it.
+        if "rollouts_enabled" in saved:
+            saved.setdefault("receipts_enabled", saved["rollouts_enabled"])
+        # The opt-in date, including dates saved by previous versions, is
+        # the single source of truth. Never expose it as a writable setting.
+        row = db.execute(
+            "SELECT value FROM settings WHERE name=?", (BRANCHES_SINCE,)
+        ).fetchone()
+        if row:
+            try:
+                saved["monitor_new_branches"] = (
+                    datetime.fromisoformat(json.loads(row[0])).tzinfo is not None
+                )
+            except (TypeError, ValueError):
+                saved["monitor_new_branches"] = False
+        return DEFAULTS | saved
 
     def pairing(self):
         code = secrets.token_hex(10)

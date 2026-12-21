@@ -10,15 +10,15 @@ import { CodexStudy } from "./codex-study";
 import { CodexMonitor, type MonitorReport } from "./codex-monitor";
 import { DashboardBar, MonitorHome } from "./monitor-home";
 import { GrayLab, labMode } from "./gray-lab";
-import { ReleaseSettings, ReceiptHelp } from "./release-settings";
-import { InferenceSettings, InferenceReview } from "./inference";
+import { Preferences } from "./preferences";
+import { InferenceReview } from "./inference";
 import { Glyph, modelView, monitorHash, recordSummary, type ModelSummary } from "./reply-match";
 import { IdentityCheck } from "./identity-check";
 import { MatchReport } from "./match-report";
 import { ModelInventory } from "./model-inventory";
 import { useLinkedReply, type RecordLoader } from "./reply-record";
 import { OrbitArt, OrbitBrand } from "./orbit";
-import { ThemeProvider, ThemeRules } from "./theme";
+import { ThemeProvider } from "./theme";
 import "./style.css";
 import "./monitor-home.css";
 import "./workbench.css";
@@ -28,6 +28,7 @@ import "./gray-lab.css";
 import "./dubias-lab.css";
 import "./station.css";
 import "./model-inventory.css";
+import "./preferences.css";
 
 // The local monitor, pairing and per-reply views don't use ECharts.
 const Trends = React.lazy(() => import("./plots").then(m => ({ default: m.Trends })));
@@ -47,6 +48,7 @@ export type Row = Dict & {
   catalog_shares?: Record<string, number> | null;
   caption_models?: ModelSummary["models"];
   caption_weak?: boolean;
+  caption_tentative?: boolean;
 };
 type State = {
   records: Row[];
@@ -1009,19 +1011,6 @@ function App({ hash, query }: { hash: string; query: URLSearchParams }) {
     t("事件中心"),
     t("数据与设置"),
   ];
-  const settingsNames: Dict = {
-    capture_enabled: t("接收观测事件"),
-    codex_enabled: t("允许 Codex 只读采集"),
-    monitor_enabled: t("启用 Codex 后台监控"),
-    rollouts_enabled: t("检测 Codex 灰测线索"),
-    features_enabled: t("提取行为特征"),
-    inference_enabled: t("在本机分析回复指纹"),
-    drift_enabled: t("监测回复特征变化"),
-    active_enabled: t("启用主动诊断"),
-    store_vectors: t("保存语义向量"),
-    save_raw: t("保存过滤后的问答原文"),
-  };
-
   const page = hash === "#analysis-monitor" ? 0 : viewHashes.indexOf(hash);
   const lab = labMode(hash);
   const [data, setData] = useState<State>(),
@@ -1150,6 +1139,8 @@ function App({ hash, query }: { hash: string; query: URLSearchParams }) {
           connected={connected}
           refreshRecords={() => void reload()}
           remindersEnabled={data.settings.reminders_enabled !== false}
+          desktopReminders={data.settings.desktop_reminders !== false}
+          replyReminders={data.settings.reply_reminders !== false}
           onRemindersChange={async (enabled) => {
             await api("settings", "POST", { reminders_enabled: enabled });
             setData((current) => current && ({
@@ -1434,95 +1425,20 @@ function App({ hash, query }: { hash: string; query: URLSearchParams }) {
           </section>
         )}
         {page === 6 && (
-          <>
-            <section>
-              <h2>{t("本地采集与隐私")}</h2>
-              {Object.entries(settingsNames).map(([k, v]) => (
-                <label className="setting" key={k}>
-                  {v}
-                  <input
-                    type="checkbox"
-                    checked={data.settings[k]}
-                    onChange={(e) => {
-                      if (
-                        k === "save_raw" &&
-                        e.target.checked &&
-                        !confirm(
-                          t("后续问答将以过滤后的原文保存在本机。已有记录不受影响。确认启用？"),
-                        )
-                      )
-                        return;
-                      void action("settings", "POST", {
-                        [k]: e.target.checked,
-                      });
-                    }}
-                  />
-                </label>
-              ))}
-              <label className="setting">
-                {t("详细记录保留天数，0 为长期保留")}
-                <input
-                  type="number"
-                  min="0"
-                  max="36500"
-                  defaultValue={data.settings.retention_days}
-                  onBlur={(e) => {
-                    const days = Number(e.target.value);
-                    if (
-                      days !== data.settings.retention_days &&
-                      confirm(t("立即按新的保留期清理过期记录？"))
-                    )
-                      void action("settings", "POST", { retention_days: days });
-                  }}
-                />
-              </label>
-              <ReceiptHelp />
-            </section>
-            <div className="settings-side">
-            <InferenceSettings api={api} enabled={data.settings.inference_enabled !== false} />
-            <ThemeRules />
-            <ReleaseSettings api={api} />
-            <section>
-              <h2>{t("导出观测记录")}</h2>
-              <p>{t("全部筛选结果 · 特征和证据 · 不含原文")}</p>
-              <div className="actions">
-                {["json", "csv", "parquet"].map((k) => (
-                  <button key={k} onClick={() => download(k)}>
-                    {k.toUpperCase()}
-                  </button>
-                ))}
-              </div>
-            </section>
-            <section>
-              <h2>{t("实例管理")}</h2>
-              <div className="actions">
-                <button
-                  onClick={() => {
-                    localStorage.removeItem("amo");
-                    location.reload();
-                  }}
-                >
-                  {t("退出本机面板")}
-                </button>
-                <button
-                  className="danger"
-                  onClick={() => {
-                    if (
-                      prompt(
-                        t(
-                          "清空所有观测、诊断、基线和采集进度。独立备份和训练产物将保留。输入 CLEAR 确认",
-                        ),
-                      ) === "CLEAR"
-                    )
-                      void action("data?confirm=CLEAR", "DELETE");
-                  }}
-                >
-                  {t("清空观测数据库")}
-                </button>
-              </div>
-            </section>
-            </div>
-          </>
+          <Preferences
+            api={api}
+            settings={data.settings}
+            connected={connected}
+            download={download}
+            clear={() => action("data?confirm=CLEAR", "DELETE")}
+            save={async (patch) => {
+              await api("settings", "POST", patch);
+              setData((current) => current && ({
+                ...current, settings: { ...current.settings, ...patch },
+              }));
+              await reload();
+            }}
+          />
         )}
         {data.total > 300 && page !== 3 && page !== 6 && (
           <div className="actions">

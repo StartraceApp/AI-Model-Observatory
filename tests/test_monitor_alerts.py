@@ -256,6 +256,128 @@ def test_mute_persists_keeps_evidence_and_never_replays_old_alerts(store, monkey
     assert pending["id"] == new["id"]
 
 
+def test_desktop_mute_keeps_reply_hints_and_never_redelivers(store, monkeypatch):
+    from contextlib import ExitStack
+    from uuid import uuid4
+
+    from amo.background import configure
+    from amo.monitor_policy import ReadOnlyIndex
+    from amo.reply_compare import previous_warning
+
+    thread = str(uuid4())
+    cid = store.key("codex", "live", store.key(thread))
+
+    def warning():
+        with ExitStack() as stack:
+            index = ReadOnlyIndex(stack, store.root)
+            return previous_warning(index, thread, "current", NOW.isoformat())
+
+    add(store, "leased", END, metadata={"reroute_count": 1}, thread=cid)
+    alerts.update_alerts(store, SINCE)
+    (leased,) = alerts.pending_notifications(store, SINCE)
+    with store.db(True) as db:
+        configure(db, {"desktop_reminders": False})
+    assert not alerts.mark_delivery(
+        store, leased["id"], True, token=leased["delivery_token"]
+    )
+    assert warning() == "reported_reroute"
+    add(
+        store,
+        "quiet",
+        END + timedelta(seconds=10),
+        metadata={"reroute_count": 1},
+        thread=cid,
+    )
+    alerts.update_alerts(store, SINCE)
+    assert not alerts.pending_notifications(store, SINCE)
+    assert warning() == "reported_reroute"
+
+    resume = (END + timedelta(seconds=30)).isoformat()
+    monkeypatch.setattr("amo.background.now", lambda: resume)
+    with store.db(True) as db:
+        configure(db, {"desktop_reminders": True})
+    add(
+        store,
+        "late",
+        END + timedelta(seconds=20),
+        metadata={"reroute_count": 1},
+        thread=cid,
+    )
+    alerts.update_alerts(store, SINCE)
+    assert not alerts.pending_notifications(store, SINCE)
+    assert warning() == "reported_reroute"
+    add(
+        store,
+        "next",
+        END + timedelta(seconds=40),
+        metadata={"reroute_count": 1},
+        thread=cid,
+    )
+    (fresh,) = alerts.update_alerts(store, SINCE)
+    (pending,) = alerts.pending_notifications(store, SINCE)
+    assert fresh["id"] == pending["id"]
+    assert len(alerts.list_alerts(store)) == 4
+
+
+def test_reply_mute_retains_desktop_queue_and_mute_preferences(store, monkeypatch):
+    from contextlib import ExitStack
+
+    from amo.background import configure
+    from amo.monitor_policy import ReadOnlyIndex
+    from amo.reply_compare import catalog_hint
+
+    def hints():
+        with ExitStack() as stack:
+            return catalog_hint(ReadOnlyIndex(stack, store.root), NOW.isoformat())
+
+    def publish(name, seconds):
+        with store.db(True) as db:
+            return alerts._save(
+                store,
+                db,
+                "gray_catalog_added",
+                name,
+                (END + timedelta(seconds=seconds)).isoformat(),
+                "model_catalog",
+                {"model": name},
+                [],
+                None,
+                SINCE,
+            )
+
+    with store.db(True) as db:
+        configure(db, {"reply_reminders": False})
+    first = publish("earlier", 1)
+    assert not hints()
+    monkeypatch.setattr(
+        "amo.background.now", lambda: (END + timedelta(seconds=15)).isoformat()
+    )
+    with store.db(True) as db:
+        configure(db, {"reply_reminders": True})
+    late = publish("late", 10)
+    assert not hints()
+    assert [row["id"] for row in alerts.pending_notifications(store, SINCE)] == [
+        first["id"],
+        late["id"],
+    ]
+    with store.db(True) as db:
+        configure(db, {"desktop_reminders": False})
+        configure(db, {"reminders_enabled": False})
+    publish("silent", 20)
+    assert not hints()
+    monkeypatch.setattr(
+        "amo.background.now", lambda: (END + timedelta(seconds=30)).isoformat()
+    )
+    with store.db(True) as db:
+        configure(db, {"reminders_enabled": True})
+        flags = store.settings(db)
+        assert not flags["desktop_reminders"] and flags["reply_reminders"]
+    publish("latest", 40)
+    assert not alerts.pending_notifications(store, SINCE)
+    assert hints() == ["新灰测 latest"]
+    assert len(alerts.list_alerts(store)) == 4
+
+
 def _panel(store, *, untrusted=False):
     for w in (0, 1):
         for i in range(18):

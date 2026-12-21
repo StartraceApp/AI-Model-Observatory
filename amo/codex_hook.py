@@ -272,7 +272,12 @@ def manage(action="status", *, stop=False):
         raise Conflict("CODEX_HOME 必须为绝对路径。")
     path = root / "hooks.json"
     before = _read(path)
-    expected = definition(sys.executable)
+    # The login shortcut runs pythonw. Hooks still need the console interpreter
+    # for the JSON pipes and must match entries installed by Install-AMO.cmd.
+    python = Path(sys.executable)
+    if os.name == "nt" and python.name.lower() == "pythonw.exe":
+        python = python.with_name("python.exe")
+    expected = definition(python)
     event = "Stop" if stop else EVENT
     if stop:
         handler = expected["hooks"][0]
@@ -285,7 +290,7 @@ def manage(action="status", *, stop=False):
         raise Conflict("hooks.json 顶层或 hooks 字段不是对象。")
     entries = doc.get("hooks", {}).get(event, [])
     if not stop and action in ("status", "install") and isinstance(entries, list):
-        legacy = [g for g in entries if _existing_windows_group(g, sys.executable)]
+        legacy = [g for g in entries if _existing_windows_group(g, python)]
         if len(legacy) == 1:
             _inspect([g for g in entries if g is not legacy[0]], None)
             _check_toml(_read(root / "config.toml"))

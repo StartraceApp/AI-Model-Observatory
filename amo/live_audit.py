@@ -27,6 +27,8 @@ VERSION = "daily-uniform-geo3-v2"
 TEXT_REVISION = "han-v2"
 SHORT_VERSION = "short-consensus-v1"
 OFFSET_VERSION = "zh-short-no-primary-offset-v1"
+SEPARATION_VERSION = "daily-dual-v1"
+LEAD_RATIO = 2.0
 SHORT_WINDOW = timedelta(minutes=30)
 _LIMIT = 60
 _INVALID = (
@@ -51,6 +53,41 @@ def unsure(artifact, evidence, scores):
         pass
     # Older libraries have no compatible ambiguity calibration.
     return True
+
+
+def separation(artifact, evidence, scores):
+    """A daily display hint only. Do not reuse for routing, probes or ranking."""
+    from .reply_terms import auxiliary_weight
+
+    weak = {"weak": True}
+    try:
+        cat = artifact["ensemble"]["catalog"]
+        if not auxiliary_weight(cat) or set(scores) != set(cat["labels"]):
+            return weak
+        check = signal(artifact, evidence)
+        if not check or not check["agreement"] or check["top"] != winner(scores):
+            return weak
+        if evidence.get("ranking") != UNIFORM_RANKING or "reader" in evidence:
+            # Other blends were not part of the two-channel replay.
+            return {"weak": check["weak"]}
+        first = check["top"]
+
+        def leads(values):
+            runner = max(v for k, v in values.items() if k != first)
+            return values[first] > LEAD_RATIO * runner
+
+        if not leads(scores) or not leads(check["scores"]):
+            return weak
+        for channel in ("values", "auxiliary"):
+            # A large combined margin can come entirely from just one channel.
+            channel_scores = _shares(
+                cat, {"id": cat["id"], "values": evidence[channel]}
+            )
+            if not leads(channel_scores):
+                return {"weak": True, "tentative": True}
+        return {"weak": False}
+    except _INVALID:
+        return weak
 
 
 def _pooled(rows):
@@ -282,7 +319,8 @@ def freeze(
             "top": ordered[:3],
             "alt": alternate,
             "turns": turns,
-            "weak": unsure(artifact, features.get("catalog_evidence"), current),
+            "weak_version": SEPARATION_VERSION,
+            **separation(artifact, features.get("catalog_evidence"), current),
         }
     except _INVALID:
         # Optional audit data must never block capture.

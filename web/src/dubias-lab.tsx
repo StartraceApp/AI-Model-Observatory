@@ -118,7 +118,7 @@ type BackendHistory = {
     after: string;
   }[];
 };
-type Probes = {
+export type Probes = {
   traceone?: TraceBank | null;
   bank: Bank | null;
   config: Config;
@@ -614,7 +614,7 @@ type Permissions = Pick<
 >;
 type Change = (action: "run" | "config", body: unknown) => Promise<boolean>;
 
-function Access({
+export function Access({
   config,
   traceAvailable,
   change,
@@ -625,7 +625,7 @@ function Access({
   change: Change;
   busy: boolean;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [draft, edit] = useState<Permissions>({
     digital: config.digital ?? true,
     tokenizer: config.tokenizer ?? true,
@@ -704,6 +704,11 @@ function Access({
           "出现新后端指纹、型号连续不符或回复特征持续偏离时，星鉴会自动复测。已有待测项需自行启动。",
         )}
       </p>
+        <p>
+          {locale === "en"
+            ? "Number preferences take 3 requests. Tokenizer checks compare how text is split (up to 12). TraceOne compares number and brand choices (1). The combined limit is 15."
+            : "数字指纹看选数习惯（3 次），分词器看文字怎么切分（最多 12 次），TraceOne 比较数字和品牌偏好（1 次）。全选合计最多 15 次。"}
+        </p>
       <label className="setting">
         {t("自动检测数字指纹")}
         <input
@@ -980,7 +985,7 @@ function Queue({
   change: Change;
   busy: boolean;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { config, jobs } = data;
   const [model, setModel] = useState("");
   const [sent, setSent] = useState(false);
@@ -1028,7 +1033,9 @@ function Queue({
       )}
       {!config.ready && (
         <p role="status" className="probe-warning">
-          {t((config.reason && issues[config.reason]) || "暂时无法发起请求。")}
+          {config.reason === "monitor_paused"
+            ? (locale === "en" ? "Retests need background monitoring and model receipts. Check privacy settings." : "复测队列需开启后台监控和型号回执。请确认隐私设置没有暂停采集。")
+            : t((config.reason && issues[config.reason]) || "暂时无法发起请求。")}
         </p>
       )}
       <div className="probe-body">

@@ -17,7 +17,7 @@ _MODEL_PART = (
 _ID_PART = r"[\w.:/-]{1,128}(?:【灰测】)?"
 _COMPARISON_PART = re.compile(
     rf"(?:(?:选择|配置|请求|回报|本轮回报|步骤回报|响应体) {_ID_PART}(?:、{_ID_PART})*|"
-    rf"(?:指纹 )?{_MODEL_PART}|难以区分|回报未捕获|重启 Codex 接收回执|回执未接入|回执入口异常|待终稿回执|后台离线|"
+    rf"(?:指纹 )?{_MODEL_PART}|难以区分|弱倾向|回报未捕获|重启 Codex 接收回执|回执已关闭|回执未接入|回执入口异常|待终稿回执|后台离线|"
     r"⚠ (?:回报冲突|多个回报|回报不符|响应标识不符|配置不符|请求不符|指纹连续偏离)|"
     r"⚠ 上条(?:回报不符|发生改道|响应标识不符|回报切换|疑似改道|指纹连续偏离)|"
     r"提示 (?:上轮检测到)?多轮指纹偏离，建议核对|"
@@ -51,7 +51,7 @@ def _comparison_footer(line):
 
 
 _MONITOR_CAPTION = re.compile(
-    rf"\[(?:模型未知|{_MODEL_PART}(?: · {_MODEL_PART})*(?: · 难以区分)?|"
+    rf"\[(?:模型未知|{_MODEL_PART}(?: · {_MODEL_PART})*(?: · (?:难以区分|弱倾向))?|"
     r"本条回复的监测结果(?: · 配置模型 [\w.-]+)?|"
     r"(?:模型未知|(?:本轮模型|模型|推测|配置|请求|参考) |配置模型 |实际模型未确认|"
     r"本轮服务端报告(?:过的)?模型 |(?:草稿)?行为推测[ ：（]|风格推测(?:并列)?首选 )"
@@ -398,6 +398,7 @@ def ingest(
     background_reports=(),
     background_requests=(),
     response_receipt=None,
+    receipt_audited=False,
 ):
     stamp = event.observed_at.astimezone(UTC).isoformat()
     thread = store.key(event.client, event.source, event.conversation_id)
@@ -483,6 +484,14 @@ def ingest(
         if background_epoch is not None:
             # Internal provenance. The public Event schema does not accept this key.
             incoming["background_main"] = True
+            if not settings["receipts_enabled"]:
+                # Honor a concurrent opt-out between log lookup and commit.
+                incoming.pop("model_slug", None)
+                background_reports = ()
+                response_receipt = None
+            elif receipt_audited:
+                # Authorized branch records stay out of main-session triggers.
+                incoming["receipt_audited"] = True
         elif old.get("metadata", {}).get("background_main"):
             # Only the authenticated local collector may revise one of its observations.
             return {"accepted": False, "record": old}
@@ -665,11 +674,16 @@ def ingest(
         if background_epoch is not None:
             if caption_models:
                 r["caption_models"] = caption_models
-                r["caption_weak"] = "难以区分" in caption.split(" · ")
+                parts = caption.split(" · ")
+                r["caption_weak"] = "难以区分" in parts or "弱倾向" in parts
+                if "弱倾向" in parts:
+                    r["caption_tentative"] = True
             elif "text" not in event.model_fields_set and old.get("caption_models"):
                 r["caption_models"] = old["caption_models"]
                 if "caption_weak" in old:
                     r["caption_weak"] = old["caption_weak"]
+                if old.get("caption_tentative"):
+                    r["caption_tentative"] = True
             # Score once, before attaching the terminal response. Late receipts
             # can supply the comparison label, never a different prediction.
             if old.get("phase") == "final":
@@ -711,7 +725,7 @@ def ingest(
                         r[key] = response_receipt[key]
                 if (
                     event.phase == "final"
-                    and settings["rollouts_enabled"]
+                    and settings["receipts_enabled"]
                     and not r.get("routing_conflict")
                     and not r.get("fingerprint_conflict")
                     and (

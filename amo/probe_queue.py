@@ -57,7 +57,13 @@ def today():
 
 def policy(db):
     p = Store.settings(db)
-    return bool(p["monitor_enabled"] and p["rollouts_enabled"] and not pause_reason(p))
+    return bool(p["monitor_enabled"] and p["receipts_enabled"] and not pause_reason(p))
+
+
+def job_allowed(db, job, *, automatic):
+    # Station and closed-book runs use only synthetic prompts. They require
+    # their own explicit request, never an active chat collector.
+    return (not automatic and job["reason"] in (STATION, GRAY)) or policy(db)
 
 
 def options(db):
@@ -256,14 +262,24 @@ def forget_reply(db, rid):
     )
 
 
-def cancel_pending(db, *, automatic_only=False, keep_station=False):
+def cancel_pending(
+    db, *, automatic_only=False, keep_station=False, keep_standalone=False
+):
     db.execute(
         """UPDATE cursors SET state=json_set(state,'$.status','cancelled','$.error','policy')
         WHERE id GLOB 'probe:job:*'
         AND json_extract(state,'$.status') IN ('queued','scheduled','running')
         AND (?=0 OR json_extract(state,'$.reason')!=?)
+        AND (?=0 OR json_extract(state,'$.reason') NOT IN (?,?))
         AND (?=0 OR json_extract(state,'$.automatic')=1 OR json_extract(state,'$.status')='queued')""",
-        (int(keep_station), STATION, int(automatic_only)),
+        (
+            int(keep_station),
+            STATION,
+            int(keep_standalone),
+            STATION,
+            GRAY,
+            int(automatic_only),
+        ),
     )
 
 
@@ -314,7 +330,7 @@ def reserve(db, job, *, automatic, traceone=False, trace_models=()):
     conf = options(db)
     station = job["reason"] == STATION
     if (
-        not policy(db)
+        not job_allowed(db, job, automatic=automatic)
         or (not conf["enabled"] and not station)
         or not model_id(job["model"])
     ):

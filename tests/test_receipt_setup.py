@@ -110,6 +110,32 @@ def test_user_changed_path_or_launcher(profile):
     assert len(env.changes) == 1 and launcher.with_name("enabled").is_file()
 
 
+def test_settings_repair_checks_new_launcher_before_switching(profile, monkeypatch):
+    from amo import setup_options
+
+    env, root = profile
+    monkeypatch.setattr(setup, "_root", lambda: root)
+    monkeypatch.setattr(setup, "WindowsEnvironment", lambda: env)
+    assert setup_options._component("receipts", True) == "installed"
+    original = Path(env.read())
+    original.write_bytes(b"changed")
+    assert setup_options._component("receipts") == "repair"
+
+    def fail(_):
+        raise setup.SetupError("Compilation failed")
+
+    with monkeypatch.context() as m:
+        m.setattr(setup, "_prepare", fail)
+        with pytest.raises(setup.SetupError):
+            setup_options._component("receipts", True)
+    assert Path(env.read()) == original and original.with_name("enabled").is_file()
+    assert setup_options._component("receipts", True) == "installed"
+    assert Path(env.read()) != original and setup._is_enabled(Path(env.read()))
+    assert not original.with_name("enabled").exists()
+    assert original.read_bytes() == b"changed"
+    assert setup_options._component("receipts", False) == "absent"
+
+
 def test_failed_compilation_or_concurrent_changes_never_opt_in(profile, monkeypatch):
     env, root = profile
     prepare = setup._prepare

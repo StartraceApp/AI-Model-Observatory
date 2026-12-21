@@ -145,6 +145,7 @@ test("same model keeps the chat percentage until final ranking is selected", asy
   const model = "gpt-6.2-astra";
   const final = [{ name: model, percent: 56.1, gray: false }];
   let caption: typeof final | undefined = [{ ...final[0], percent: 37.5 }];
+  let flags = {};
   const row = {
     id,
     client: "codex",
@@ -176,7 +177,7 @@ test("same model keeps the chat percentage until final ranking is selected", asy
     });
     await page.route(
       (address) => address.pathname === "/api/records/" + id,
-      (route) => route.fulfill({ json: { ...row, caption_models: caption } }),
+      (route) => route.fulfill({ json: { ...row, caption_models: caption, ...flags } }),
     );
     const link = url + "/#reply/" + id;
     await page.goto(link + "?view=detail");
@@ -237,6 +238,28 @@ test("same model keeps the chat percentage until final ranking is selected", asy
       await expect(modes).toBeHidden();
       await expect(list.locator("li")).toHaveCount(34);
     }
+
+    // Equal scores can still have different send-time and final assessments.
+    caption = final;
+    flags = {
+      caption_weak: true,
+      caption_tentative: true,
+      behavior_summary: { ...row.behavior_summary, weak: true },
+    };
+    await page.reload();
+    await expect(chat).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator(".match-panel")).toContainText("弱倾向。几种评分");
+    await expect(page.locator(".identity-check")).toContainText("弱倾向");
+    await page.locator(".go-reply").click();
+    const report = page.locator(".match-report");
+    await expect(report).toContainText("弱倾向。几种评分");
+    await ranking.click();
+    await expect(report).toContainText("难以区分，仅凭排名");
+    await expect(report).not.toContainText("弱倾向");
+    await expect(title).toContainText("56.1%");
+    await chat.click();
+    await page.getByLabel("语言").selectOption("en");
+    await expect(report).toContainText("Tentative. The scoring methods");
   } finally {
     await stop();
   }
@@ -546,6 +569,7 @@ test("daily audit compares the same replies, including weak results, without a n
     await expect(panel).toContainText("5/12 条结合了同一会话");
     await expect(panel).toContainText("正式版前三命中 10/12");
     await expect(panel).toContainText("难以区分 7/12，其中正式版命中 4 条");
+    await expect(panel).toContainText("含弱倾向，按当时判定");
     await expect(panel).toContainText("暂时无法判断能否区分不同模型");
     const lengths = panel.locator(".audit-lengths");
     const calibration = panel.locator(".audit-calibration");

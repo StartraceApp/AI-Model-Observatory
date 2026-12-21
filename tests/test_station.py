@@ -202,7 +202,7 @@ def test_authorized_single_trace_does_not_add_subscriptions(worker, monkeypatch)
     assert worker._next() is None
 
 
-@pytest.mark.parametrize("cause", ["stop", "monitor", "timeout"])
+@pytest.mark.parametrize("cause", ["stop", "reset", "timeout"])
 def test_station_stops_after_current_prompt(worker, monkeypatch, cause):
     uid = station.request(worker, **request("digital", "gray", "route"))
 
@@ -212,9 +212,9 @@ def test_station_stops_after_current_prompt(worker, monkeypatch, cause):
             worker.sent.append(prompt)
             if cause == "stop":
                 station.cancel(worker, uid)
-            elif cause == "monitor":
+            elif cause == "reset":
                 with worker.store.db(True) as db:
-                    background.configure(db, {"monitor_enabled": False})
+                    background.reset_epoch(db)
             else:
                 raise t.ProbeError("timeout")
             return "PRIVATE", 30, 1
@@ -230,6 +230,87 @@ def test_station_stops_after_current_prompt(worker, monkeypatch, cause):
         job["results"][key]["status"] == "cancelled" for key in ("gray", "route")
     )
     assert not worker._next()
+
+
+@pytest.mark.parametrize("kind", ["station", "closed_book", "automatic"])
+def test_monitor_toggle_only_preserves_standalone_checks(worker, monkeypatch, kind):
+    worker.configure(enabled=True, auto=True, limit=1)
+    if kind == "station":
+        station.request(worker, **request("digital"))
+    elif kind == "closed_book":
+        worker.gray_request("knowledge-2026-12-v1", MODEL)
+    else:
+        anomaly(worker)
+
+    @contextmanager
+    def fake(model):
+        def send(prompt):
+            worker.sent.append(prompt)
+            with worker.store.db(True) as db:
+                background.configure(db, {"monitor_enabled": len(worker.sent) != 1})
+            return '{"Q1":"703"}', 30, 1
+
+        yield send
+
+    monkeypatch.setattr(t, "subscription", fake)
+    job = worker._next()
+    worker.execute(job)
+    assert len(worker.sent) == (3 if kind == "station" else 1)
+    with worker.store.db() as db:
+        saved = q.get(db, q.PREFIX + job["id"])
+        assert saved["status"] == ("cancelled" if kind == "automatic" else "complete")
+        assert q.options(db)["used"] == int(kind == "automatic")
+        assert worker.store.settings(db)["monitor_enabled"] == (kind == "station")
+    assert not worker._next()
+
+
+def test_clear_data_stops_station_and_does_not_restore_job(worker, monkeypatch):
+    monkeypatch.setattr(probes.Probes, "_work", lambda obj: None)
+    with TestClient(
+        create_app(worker.store, 18765), base_url="http://127.0.0.1:18765"
+    ) as client:
+        auth = client.post("/api/pair", json={"code": worker.store.pairing()}).json()
+        client.headers["authorization"] = "Bearer " + auth["token"]
+
+        @contextmanager
+        def fake(model):
+            def send(prompt):
+                worker.sent.append(prompt)
+                assert client.delete("/api/data?confirm=CLEAR").is_success
+                return "PRIVATE", 30, 1
+
+            yield send
+
+        monkeypatch.setattr(t, "subscription", fake)
+        station.request(worker, **request("digital"))
+        worker.execute(worker._next())
+        assert worker.sent == ["PRIVATE_DIGIT"]
+        assert not station.snapshot(worker)["jobs"] and not worker._next()
+
+
+def test_manual_run_without_monitor_never_enables_collection_or_auto(worker):
+    with worker.store.db(True) as db:
+        background.configure(
+            db,
+            {
+                "monitor_enabled": False,
+                "rollouts_enabled": False,
+                "receipts_enabled": False,
+                "store_vectors": True,
+            },
+        )
+    worker.configure(enabled=True, auto=True, limit=1)
+    anomaly(worker)
+    assert worker._next() is None
+    assert station.snapshot(worker)["config"]["ready"]
+    station.request(worker, **request("digital"))
+    worker.execute(worker._next())
+    assert station.snapshot(worker)["jobs"][0]["status"] == "complete"
+    assert len(worker.sent) == 3
+    assert worker._next() is None
+    with worker.store.db() as db:
+        assert q.options(db)["used"] == 0
+        assert not worker.store.settings(db)["monitor_enabled"]
 
 
 def test_station_deduplicates_clicks_rejects_conflicts_and_restart(worker):

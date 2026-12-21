@@ -55,7 +55,6 @@ def snapshot(worker):
     with worker.store.db() as db:
         config = q.options(db)
         model, _ = q.gray_state(db)
-        permitted = q.policy(db)
         config["busy"] = q.busy(db)
         continuity = same_history.summaries(db, same_history.protocol(cli))
         rows = db.execute(
@@ -66,9 +65,7 @@ def snapshot(worker):
             (q.STATION,),
         ).fetchall()
     reason = None
-    if not permitted:
-        reason = "monitor_paused"
-    elif not cli:
+    if not cli:
         reason = "cli_unavailable"
     config.update(ready=reason is None, reason=reason)
     try:
@@ -205,7 +202,7 @@ def _run_item(worker, job, kind, batch):
             return True
         with worker.store.db() as db:
             current = q.get(db, q.PREFIX + job["id"])
-            return current.get("status") != "running" or not q.policy(db)
+            return current.get("status") != "running"
 
     def before():
         if result["calls"] >= COSTS[kind]:

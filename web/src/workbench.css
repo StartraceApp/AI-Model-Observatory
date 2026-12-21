@@ -560,12 +560,6 @@
 .shell .content[data-page="6"] > :is(section, header, .notice) {
   margin: 0;
 }
-.settings-side {
-  display: contents;
-}
-.shell .settings-side > section {
-  margin: 0;
-}
 .shell .content[data-page="6"] > :is(header, .notice) {
   grid-column: 1 / -1;
 }
@@ -649,17 +643,6 @@
 }
 .shell pre {
   font-family: var(--nums);
-}
-@media (min-width: 1200px) {
-  .shell .content[data-page="6"] {
-    grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr);
-    align-items: start;
-  }
-  .settings-side {
-    display: grid;
-    gap: 16px;
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 @media (max-width: 1050px) {
   .shell .study-overview .monitor-summary { gap: 10px; }

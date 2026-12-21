@@ -249,7 +249,7 @@ def add_text_evidence(root, features, text):
         return
 
 
-def _reference_match(index, target, language, task, features, *, draft=None):
+def _reference_match(index, target, language, task, features, *, draft=None, frozen=None):
     path = _reference_path(index)
     if path is None:
         return None
@@ -302,11 +302,24 @@ def _reference_match(index, target, language, task, features, *, draft=None):
                 }
             learned["catalog_shares"] = catalog
             if artifact["ensemble"]["catalog"].get("auxiliary"):
-                from .live_audit import unsure
+                from .live_audit import separation, unsure, winner
 
-                learned["weak"] = unsure(
-                    artifact, features.get("catalog_evidence"), catalog
-                )
+                evidence = features.get("catalog_evidence")
+                if frozen is None:
+                    learned.update(separation(artifact, evidence, catalog))
+                elif (
+                    isinstance(frozen, dict)
+                    and frozen.get("catalog") == artifact["ensemble"]["catalog"].get("id")
+                    and type(frozen.get("weak")) is bool
+                    and isinstance(frozen.get("top"), list)
+                    and frozen["top"][:1] == [winner(catalog)]
+                ):
+                    # Do not retroactively relabel a saved decision after an upgrade.
+                    learned["weak"] = frozen["weak"]
+                    if frozen["weak"] and frozen.get("tentative") is True:
+                        learned["tentative"] = True
+                else:
+                    learned["weak"] = unsure(artifact, evidence, catalog)
         if learned is not None:
             if artifact.get("ensemble"):
                 learned["training_count"] = len(samples)
@@ -412,10 +425,12 @@ def _score(index, record_id, snapshot, draft):
         if not _enabled(index):
             return None
         started_at = snapshot.get("started_at")
+        frozen = None
         if snapshot["state"] == "final":
             draft = None
             row = index.db.execute(
-                """SELECT json_extract(record,'$.features'), json_extract(record,'$.timing.started_at')
+                """SELECT json_extract(record,'$.features'), json_extract(record,'$.timing.started_at'),
+                          json_extract(record,'$.text_check')
                    FROM replies WHERE id=? AND client='codex' AND source='live' AND phase='final'
                      AND json_type(record,'$.metadata.background_main')='true'""",
                 (record_id,),
@@ -424,6 +439,7 @@ def _score(index, record_id, snapshot, draft):
                 return None
             features = json.loads(row[0])
             started_at = row[1] or started_at
+            frozen = json.loads(row[2]) if row[2] else {}
         elif isinstance(draft, str) and 0 < len(draft) <= 500_000:
             from .schema import reply_body
 
@@ -446,7 +462,8 @@ def _score(index, record_id, snapshot, draft):
         if target is None:
             return None
         reference = _reference_match(
-            index, target, features["language"], features["task"], features, draft=draft
+            index, target, features["language"], features["task"], features,
+            draft=draft, frozen=frozen,
         )
         if reference:
             return reference

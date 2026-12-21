@@ -261,14 +261,6 @@
     display: none;
   }
 }
-@media (max-width: 1199px) {
-  .shell .content[data-page="6"] .settings-side > section.theme-rules {
-    grid-row: 2;
-  }
-  .shell .content[data-page="6"]:has(> .notice) .settings-side > section.theme-rules {
-    grid-row: 3;
-  }
-}
 @media (min-width: 761px) and (max-width: 940px) {
   .mh-nav:lang(en) {
     width: clamp(322px, 43vw, 404px);

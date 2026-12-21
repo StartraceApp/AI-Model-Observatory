@@ -465,6 +465,8 @@ def test_independent_comparison_keeps_link_and_removes_own_label():
         data | {"reminders_enabled": False, "catalog_hints": ["新灰测 X"]}
     )
     assert muted == f"[配置 A【灰测】 · 回报 C · 指纹 B（82%）]({url})"
+    assert format_snapshot(data | {"reply_reminders": False}) == muted
+    assert format_snapshot(data | {"desktop_reminders": False}) == result
     assert without_monitor_footer("test\n\n" + result, "c" * 32) == "test"
     assert without_monitor_footer("test\n\n" + result, "d" * 32).endswith(result)
     data.update(reported_model=None, fingerprint_warning=True)

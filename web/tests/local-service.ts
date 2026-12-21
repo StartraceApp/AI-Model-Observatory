@@ -6,15 +6,29 @@ import { resolve, join } from "node:path";
 import { createServer } from "node:net";
 import { once } from "node:events";
 
+// Windows can assign ephemeral ports a browser refuses to navigate to.
+async function browserAddress() {
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const socket = createServer().listen(0, "127.0.0.1");
+    await once(socket, "listening");
+    const address = socket.address();
+    const closed = once(socket, "close");
+    socket.close();
+    await closed;
+    if (!address || typeof address === "string") continue;
+    const p = address.port;
+    if (p >= 6665 && p <= 6669) continue;
+    if (
+      p > 2049 &&
+      ![3659, 4045, 4190, 5060, 5061, 6000, 6566, 6679, 6697, 10080].includes(p)
+    )
+      return address;
+  }
+  throw Error("No browser-compatible loopback port available");
+}
+
 export async function startLocalService(request: APIRequestContext) {
-  const socket = createServer().listen(0, "127.0.0.1");
-  await once(socket, "listening");
-  const address = socket.address();
-  if (!address || typeof address === "string")
-    throw Error("Missing loopback port");
-  const closed = once(socket, "close");
-  socket.close();
-  await closed;
+  const address = await browserAddress();
   const home = mkdtempSync(join(tmpdir(), "amo-view-"));
   const codex = join(home, "test-codex");
   mkdirSync(join(codex, "sessions"), { recursive: true });

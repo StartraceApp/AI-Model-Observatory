@@ -19,6 +19,7 @@ from .monitor_policy import (
     ReadOnlyIndex,
     main_header,
     pause_reason,
+    reply_reminders_on,
     session_file,
     session_root,
 )
@@ -345,9 +346,8 @@ def snapshot(
         if stop_receipt:
             # Stop runs before task_complete. Only accept an independently
             # terminal response with this exact turn's last usage ID.
-            if (
-                not index.settings["rollouts_enabled"]
-                or not index.settings["reminders_enabled"]
+            if not index.settings["receipts_enabled"] or not reply_reminders_on(
+                index.settings
             ):
                 return None
 
@@ -383,12 +383,14 @@ def snapshot(
             since,
             now,
             thread=thread,
-            read_logged_models=partial(logged_models, root.parent, thread, turn),
+            read_logged_models=partial(logged_models, root.parent, thread, turn)
+            if index.settings["receipts_enabled"]
+            else None,
             read_current=partial(observed, index)
-            if index.settings["rollouts_enabled"]
+            if index.settings["receipts_enabled"]
             else None,
             read_receipts=partial(receipts, root.parent, thread)
-            if index.settings["rollouts_enabled"]
+            if index.settings["receipts_enabled"]
             else None,
         )
         if result is not None:
@@ -396,7 +398,7 @@ def snapshot(
             if (
                 result["state"] == "active"
                 and header["payload"].get("originator") == "Codex Desktop"
-                and index.settings["rollouts_enabled"]
+                and index.settings["receipts_enabled"]
                 and not (
                     result.get("step_model")
                     or result.get("reported_model")
@@ -423,15 +425,15 @@ def snapshot(
                     (reply_id(index, thread, turn),),
                 ).fetchone()
                 if row:
-                    stored = json.loads(row[1]) if row[1] else []
-                    _merge_reports(result, [row[0], *stored])
-                    if _valid_model(row[2]):
-                        if result.get("response_model") not in (None, row[2]):
+                    if index.settings["receipts_enabled"]:
+                        stored = json.loads(row[1]) if row[1] else []
+                        _merge_reports(result, [row[0], *stored])
+                        if _valid_model(row[2]):
+                            if result.get("response_model") not in (None, row[2]):
+                                result["routing_conflict"] = True
+                            result["response_model"] = row[2]
+                        if row[3]:
                             result["routing_conflict"] = True
-                        result["response_model"] = row[2]
-                    if row[3]:
-                        result["routing_conflict"] = True
-                    if index.settings["rollouts_enabled"]:
                         merge_fingerprints(
                             result,
                             {
@@ -488,6 +490,8 @@ def snapshot(
                 from .reply_display import gray_names
 
                 result["show_comparison"] = True
+                if not index.settings["receipts_enabled"]:
+                    result["receipt_connection"] = "disabled"
                 if index.settings["rollouts_enabled"]:
                     result["gray_names"] = gray_names(
                         [
@@ -503,7 +507,7 @@ def snapshot(
                         + result.get("reported_models", [])
                         + result.get("requested_models", [])
                     )
-                if not index.settings["reminders_enabled"]:
+                if not reply_reminders_on(index.settings):
                     result["reminders_enabled"] = False
                     return result
                 if not header["payload"].get("forked_from_id") and (

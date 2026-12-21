@@ -164,6 +164,7 @@ def test_backend_fingerprint_crosses_bridge_only_on_matching_completion(tmp_path
         ("unattached", "回执未接入"),
         ("repair", "回执入口异常"),
         ("listening", "待终稿回执"),
+        ("disabled", "回执已关闭"),
     ],
 )
 def test_desktop_help_is_not_part_of_the_fingerprint(status, expected):
@@ -235,9 +236,15 @@ def test_cache_uses_exact_latest_id_epoch_and_policy(tmp_path):
         assert not observed(index, [RID], start, end, final=True, witnessed=True)
         with store.db(True) as db:
             configure(db, {"rollouts_enabled": False})
+        assert save_event(data, root=tmp_path, now=end)
+        with store.db(True) as db:
+            configure(db, {"receipts_enabled": False})
         assert not save_event(data, root=tmp_path, now=end)
         with store.db(True) as db:
             configure(db, {"rollouts_enabled": True})
+        assert not save_event(data, root=tmp_path, now=end)
+        with store.db(True) as db:
+            configure(db, {"receipts_enabled": True})
         assert not observed(index, [RID], start, end, final=False)
         with store.db(True) as db:
             configure(db, {"store_vectors": True})
@@ -245,6 +252,20 @@ def test_cache_uses_exact_latest_id_epoch_and_policy(tmp_path):
     assert combine({"response_model": "A"}, {"response_model": "B"}) == {
         "routing_conflict": True
     }
+
+
+def test_split_retains_a_legacy_receipt_opt_out(tmp_path):
+    store = Store(tmp_path)
+    with store.db(True) as db:
+        assert store.settings(db)["receipts_enabled"]
+        db.execute("INSERT INTO settings VALUES ('rollouts_enabled','false')")
+        assert not store.settings(db)["receipts_enabled"]
+        configure(db, {"rollouts_enabled": True})
+    with Store(tmp_path).db(True) as db:
+        assert not store.settings(db)["receipts_enabled"]
+        configure(db, {"receipts_enabled": True, "rollouts_enabled": False})
+        assert store.settings(db)["receipts_enabled"]
+        assert not store.settings(db)["rollouts_enabled"]
 
 
 def test_caption_and_footer_keep_intermediate_evidence_separate():

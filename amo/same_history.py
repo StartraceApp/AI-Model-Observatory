@@ -32,7 +32,7 @@ def _current(db, state, version):
 
 
 def summaries(db, version):
-    if not version or not q.policy(db):
+    if not version:
         return {}
     rows = db.execute("SELECT state FROM cursors WHERE id GLOB ?", (PREFIX + "*",))
     return {
@@ -48,7 +48,7 @@ def observe(store, db, job, version, observations):
     if not version or len(observations) not in (1, n):
         return {"status": "insufficient"}
     model = job["model"]
-    epoch = q.setting(db, "monitor_since")
+    epoch = q.setting(db, "monitor_since") or "manual"
     key = PREFIX + store.key(epoch, model)
     state = q.get(db, key)
     stamp = now()
@@ -80,7 +80,7 @@ def observe(store, db, job, version, observations):
             state["active"] = False
         if result["risk"] in ("repeated", "distribution") and not state.get("active"):
             kind = "same_name_change"
-            if kind in monitor_alerts._allowed(store, db, epoch):
+            if epoch != "manual" and kind in monitor_alerts._allowed(store, db, epoch):
                 monitor_alerts._save(
                     store,
                     db,

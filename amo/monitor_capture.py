@@ -68,6 +68,7 @@ class MainTail(Reader):
         receipt = {}
         if (
             event.phase == "final"
+            and self.receipts_enabled
             and self.log_root is not None
             and self.started is not None
             and self.lower <= self.started <= end
@@ -83,7 +84,7 @@ class MainTail(Reader):
                 # Malformed optional trace rows must not discard the final turn.
                 names = []
             sampled = {name for name in names if safe_name(name)}
-            if self.rollout_enabled and self.response_ids:
+            if self.response_ids:
                 from .receipt_bridge import bridge_active
                 from .receipt_cache import combine, observed
 
@@ -134,6 +135,7 @@ class MainTail(Reader):
             background_reports=sorted(reports),
             background_requests=sorted(self.requests),
             response_receipt=receipt,
+            receipt_audited=self.receipts_enabled and self.main_session,
         )
         return int(result["accepted"])
 
@@ -254,6 +256,7 @@ class MainTail(Reader):
         if days := settings["retention_days"]:
             self.lower = max(self.lower, upper - timedelta(days=days))
         self.rollout_enabled = settings["rollouts_enabled"]
+        self.receipts_enabled = settings["receipts_enabled"]
         with self.path.open("rb") as stream:
             stat = os.fstat(stream.fileno())
             self.upper = max(self.upper, datetime.now(UTC))

@@ -218,14 +218,15 @@ def test_settings_filter_retention(service):
 def test_reminders_are_independent_of_capture_and_retention(service, monkeypatch):
     _, client = service
     original = client.get("/api/state").json()["settings"]
-    assert original["reminders_enabled"] is True
     monkeypatch.setattr("amo.api.purge", lambda _: pytest.fail("unrelated cleanup"))
     route = "/api/settings"
-    assert client.post(route, json={"reminders_enabled": 0}).status_code == 422
-    for enabled in (False, True):
-        patch = {"reminders_enabled": enabled}
-        assert client.post(route, json=patch).status_code == 200
-        assert client.get("/api/state").json()["settings"] == original | patch
+    for key in ("reminders_enabled", "desktop_reminders", "reply_reminders"):
+        assert original[key] is True
+        assert client.post(route, json={key: 0}).status_code == 422
+        for enabled in (False, True):
+            patch = {key: enabled}
+            assert client.post(route, json=patch).status_code == 200
+            assert client.get("/api/state").json()["settings"] == original | patch
 
 
 def test_manual_grade(service):

@@ -1,6 +1,10 @@
 # Windows 登录后台启动与桌面提醒
 
-在 AMO 项目目录中执行，先用 `amo.cmd install` 安装依赖。以下命令面向当前 Windows 用户。
+Windows 发行包解压到固定目录后，双击 `Install-AMO.cmd`。首次安装会列出推荐配置。输入 Y 一次启用本机监控、登录启动、桌面通知、普通图标回执和回复指标，自动打开面板。直接回车只安装。已有数据库的用户再次运行安装器会保留原来的偏好和授权。推荐配置不自动发送测试题，也不启用付费复核。
+
+在「数据与设置」里可以分别查看、设置或撤销登录启动、Windows 通知注册、普通图标回执及两项回复提示。Windows 登记只针对当前用户。通知注册用于建立本机通知渠道，是否展示提醒仍取决于星鉴提醒开关及 Windows 通知设置。关闭登录启动不影响本次已运行的服务。普通图标生效需要完全退出再重开 Codex。回复提示需在 Codex 审核，详见[首次使用](observed-codex.md)。
+
+源码安装也可双击 `Install-AMO.cmd`。没有预构建面板时还需 Node.js 和 pnpm。开发者可用 `amo.cmd install` 同时构建浏览器扩展。如需手动设置，以下命令面向当前 Windows 用户。
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows-autostart.ps1 -Action Status
@@ -20,7 +24,7 @@ Windows 登录启动项、`amo.cmd start` 和 `Start.cmd` 会为本机服务启�
 
 运行 `amo.cmd status` 查看状态。`running` 表示本机服务有响应，`managed` 表示进程属于本机当前数据目录与端口，`watching` 表示守护进程在运行。实际采集开关和最近采集时间请用 `amo.cmd monitor status` 核对。
 
-监控已开启且采集未暂停时，后台异常退出后等待 2 秒尝试重启。若服务再次退出或未成功启动，后续两次分别等待 10 秒和 30 秒。连续运行满 5 分钟后重置次数。重试用尽后停止尝试，服务日志 `service.log` 会记录 `retry limit reached`。排查故障后可用下节命令恢复。
+异常恢复默认开启，可在「数据与设置」独立关闭。关闭后，正在运行的服务和监控照常工作，守护进程在异常退出时不再重启服务。守护进程已连接、异常恢复开启且监控未暂停时，后台异常退出后等待 2 秒尝试重启。若服务再次退出或未成功启动，后续两次分别等待 10 秒和 30 秒。连续运行满 5 分钟后重置次数。重试用尽后停止尝试，服务日志 `service.log` 会记录 `retry limit reached`。排查故障后可用下节命令恢复。
 
 - `amo.cmd stop` 会同时取消等待中的恢复。正常退出、关闭监控、暂停采集、安装更新和 [Windows 会话正在结束](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getsystemmetrics)时，守护进程不会发起重启。
 - `amo.cmd monitor disable` 会关闭采集并暂停异常恢复，仍可打开本机面板。用 `amo.cmd monitor enable` 再次开启。禁用登录启动项只影响下次登录。

@@ -145,7 +145,17 @@ def test_stop_message_after_reply_before_task_complete(monitored_chat, monkeypat
     assert not stop_output(dict(e, last_assistant_message="plain code"))
     assert not stop_output(dict(e, session_id=str(uuid4())))
     with store.db(True) as db:
-        configure(db, {"reminders_enabled": False})
+        configure(db, {"desktop_reminders": False})
+    assert stop_output(e) == json.loads(reply.stdout)
+    with store.db(True) as db:
+        configure(db, {"reply_reminders": False, "desktop_reminders": True})
+    assert not stop_output(e)
+    from amo.reply_snapshot import format_snapshot, snapshot
+
+    caption = format_snapshot(snapshot(thread, turn, base["transcript_path"]))
+    assert "配置 expected" in caption and "⚠" not in caption and url in caption
+    with store.db(True) as db:
+        configure(db, {"reminders_enabled": False, "reply_reminders": True})
     assert not stop_output(e)
 
 
