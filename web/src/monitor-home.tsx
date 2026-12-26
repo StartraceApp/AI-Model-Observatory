@@ -7,6 +7,7 @@ import {
 } from "./codex-monitor";
 import { LanguagePicker, useI18n, type Key } from "./i18n";
 import {
+  catalogScope,
   Glyph,
   MatchPanel,
   modelView,
@@ -436,6 +437,7 @@ export function MonitorHome({
                     const lead = summary.models[0];
                     const reported = summary.source === "reported";
                     const estimated = summary.source === "inferred";
+                    const scope = !reported && detail && catalogScope(detail, selected ? view : undefined);
                     const caption = summary.multiple_reports
                       ? t("多个型号")
                       : reported || estimated
@@ -455,15 +457,15 @@ export function MonitorHome({
                           {row.metadata?.configured_model || t("未记录")}
                         </span>
                         <span className="mh-result">
-                          {caption}
-                          {!summary.multiple_reports &&
+                          {scope ? t(scope.title) : caption}
+                          {!scope && !summary.multiple_reports &&
                             lead?.gray &&
                             t("【灰测】")}
                         </span>
                         <span className="mh-value">
                           {reported
                             ? t("服务端报告")
-                            : estimated && lead?.percent != null
+                            : !scope && estimated && lead?.percent != null
                               ? lead.percent + "%"
                               : "—"}
                         </span>

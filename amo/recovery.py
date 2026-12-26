@@ -3,10 +3,13 @@
 import ctypes
 import json
 import os
+import socket
 import sqlite3
+import subprocess
 import sys
 import time
 from contextlib import closing, contextmanager
+from datetime import datetime
 
 import psutil
 
@@ -19,13 +22,13 @@ REGISTRY = "recovery.json"
 
 
 @contextmanager
-def lifecycle(root):
+def lifecycle(root, *, timeout=35):
     """Serialize start, stop and recovery. Windows releases the lock on exit."""
     import msvcrt
 
     with (root / "lifecycle.lock").open("a+b") as lock:
         lock.seek(0)
-        deadline = time.monotonic() + 35
+        deadline = time.monotonic() + timeout
         while True:
             try:
                 msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
@@ -79,8 +82,90 @@ def attach(root, worker):
 def disarm(root):
     # Invalidate pending retries even if the worker has already exited. A
     # restart or update gets a new generation the old watcher cannot claim.
-    if registered(root):
-        (root / REGISTRY).unlink(missing_ok=True)
+    path = root / REGISTRY
+    # An explicit stop must also cancel recovery after BOTH processes died.
+    try:
+        record = json.loads(path.read_bytes())
+    except (FileNotFoundError, ValueError):
+        return
+    if isinstance(record, dict) and record.get("port") == cli.PORT:
+        path.unlink(missing_ok=True)
+
+
+def _orphan(root):
+    """Require the two independent registrations and a stable heartbeat to agree."""
+    info = json.loads((root / "process.json").read_bytes())
+    record = json.loads((root / REGISTRY).read_bytes())
+    status = json.loads((root / "monitor-status.json").read_bytes())
+    last = datetime.fromisoformat(status["last_scan_at"])
+    if (
+        not last.tzinfo
+        or status.get("state") != "running"
+        or time.time() - last.timestamp() <= 60
+        or not record.get("generation")
+        or record.get("prompt_recovery_at")
+        or record.get("retrying")
+        or record["port"] != cli.PORT
+        or info["port"] != cli.PORT
+        or record["worker"] != [info["pid"], info["created"]]
+        or record["watcher"][0] == info["pid"]
+        or not psutil.boot_time()
+        <= info["created"]
+        <= last.timestamp() - STABLE_SECONDS
+    ):
+        return None
+    for pid, stamp in (record["worker"], record["watcher"]):
+        # Even an unrelated process that reused the PID is a reason to abstain.
+        if (
+            type(pid) is not int
+            or pid <= 0
+            or not 0 < stamp <= time.time()
+            or psutil.pid_exists(pid)
+        ):
+            return None
+    return record
+
+
+def recover_on_activity(root):
+    """One Windows shell hand-off after an unclean loss of both processes."""
+    if (
+        os.name != "nt"
+        or cli.PORT != 18765
+        or os.environ.get("AMO_HOME")
+        or root != home()
+    ):
+        return False
+    try:
+        with lifecycle(root, timeout=0):
+            record = _orphan(root)
+            if not record or not _allowed(root):
+                return False
+            from . import setup_options
+
+            if not setup_options._supported():
+                return False
+            # Never send a health request to some other listener, or replace it.
+            with socket.socket() as guard:
+                guard.bind(("127.0.0.1", cli.PORT))
+            # Mark the generation before a potentially ambiguous shell timeout.
+            # A verified new worker will receive a fresh registration.
+            _save(root, {**record, "prompt_recovery_at": now()})
+            setup_options._shell("Start", "Startup")
+            return True
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        IndexError,
+        AttributeError,
+        OverflowError,
+        sqlite3.Error,
+        psutil.Error,
+        subprocess.SubprocessError,
+        SystemExit,
+    ):
+        return False
 
 
 def _allowed(root):
@@ -141,12 +226,15 @@ def supervise(root, generation):
                 return
             attempts += 1
             _log(f"worker exited, restarting (attempt {attempts})")
+            record["retrying"] = True
+            _save(root, record)
             try:
                 worker = cli._launch(root)
             except (OSError, SystemExit):
                 _log("launch failed")
                 continue
             record["worker"] = _identity(worker)
+            record["retrying"] = False
             _save(root, record)
             _log("service ready")
 

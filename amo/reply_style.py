@@ -38,7 +38,8 @@ def source_digest(document):
     return _digest(sorted(_digest(s) for s in document["samples"]))
 
 
-def artifact_matches(artifact, document):
+def artifact_compatible(artifact, document):
+    """Runtime compatibility. The caller must also verify content integrity."""
     if not isinstance(artifact, dict) or artifact.get("format") != FORMAT:
         return False
     try:
@@ -55,9 +56,18 @@ def artifact_matches(artifact, document):
             and artifact["source_version"] == document["version"]
             and artifact["source_kind"] == document["source_kind"] == "codex_controlled"
             and artifact["source_label"] == document["source_label"]
-            and artifact["source_sha256"] == source_digest(document)
             and artifact["labels"]
             == sorted({s["configured_model"] for s in document["samples"]})
+        )
+    except (ValueError, KeyError, TypeError, OverflowError):
+        return False
+
+
+def artifact_matches(artifact, document):
+    try:
+        return (
+            artifact_compatible(artifact, document)
+            and artifact["source_sha256"] == source_digest(document)
             and artifact["artifact_sha256"]
             == _digest({k: v for k, v in artifact.items() if k != "artifact_sha256"})
         )

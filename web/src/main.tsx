@@ -13,7 +13,7 @@ import { GrayLab, labMode } from "./gray-lab";
 import { Preferences, QuickSetup } from "./preferences";
 import { usePanelConnection } from "./connection";
 import { InferenceReview } from "./inference";
-import { Glyph, modelView, monitorHash, recordSummary, type ModelSummary } from "./reply-match";
+import { catalogScope, Glyph, modelView, monitorHash, recordSummary, type ModelSummary } from "./reply-match";
 import { IdentityCheck } from "./identity-check";
 import { MatchReport } from "./match-report";
 import { ModelInventory } from "./model-inventory";
@@ -63,6 +63,7 @@ export type Row = Dict & {
   features: Dict;
   inference: Dict;
   catalog_shares?: Record<string, number> | null;
+  catalog_scope?: ModelSummary["catalog_scope"];
   caption_models?: ModelSummary["models"];
   caption_weak?: boolean;
   caption_tentative?: boolean;
@@ -602,6 +603,7 @@ function TimelineRow({ row: r, score, open }: {
   const conflict = r.routing_conflict || (response && report && response !== report);
   const multiple = (r.reported_models?.length ?? 0) > 1;
   const compare = r.client === "codex" && r.phase === "final";
+  const scope = score && catalogScope(score);
   const lead = score?.source === "inferred" ? score.models[0] : undefined;
   const related = score?.models.slice(1) ?? [];
   const absent = !compare ? r.inference.label || label(r.inference.status || "insufficient")
@@ -626,7 +628,7 @@ function TimelineRow({ row: r, score, open }: {
         </small> : report ? <small>{t("报告标识")}</small> : response ? <small>{t("响应体")}</small> : null}
       </td>
       <td>
-        {lead ? <>
+        {scope ? <span title={t(scope.note)}>{t(scope.title)}</span> : lead ? <>
           {lead.name}{lead.gray && t("【灰测】")}
           {lead.percent != null && <b>{lead.percent}%</b>}
           {related.length > 0 && <small title={related.map(m =>
@@ -704,7 +706,7 @@ function Details({
 }) {
   const { t, label, date } = useI18n();
   const [drawerFinal, setDrawerFinal] = useState(false);
-  const summary = standalone || (r.client === "codex" && r.catalog_shares)
+  const summary = standalone || (r.client === "codex" && (r.catalog_shares || r.catalog_scope))
     ? modelView(r, candidate, standalone ? finalScores : drawerFinal) : null;
   const origin = <p>{date(r.observed_at)} · {label(r.client)} · {label(r.source)}</p>;
   return (

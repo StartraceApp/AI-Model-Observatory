@@ -164,6 +164,13 @@ def reply_context(event):
             )
         )
     thread, turn = str(UUID(event["session_id"])), str(UUID(event["turn_id"]))
+    if os.name == "nt" and index.settings["recovery_enabled"] is True:
+        from .reply_compare import stale_monitor
+
+        if stale_monitor(root):
+            from .recovery import recover_on_activity
+
+            recover_on_activity(root)
     args = [
         sys.executable,
         "-I",
@@ -209,11 +216,40 @@ def reply_context(event):
     }
 
 
+def _missing_fingerprint(message, url, thread, turn):
+    """A link-only reply may get a separate local result in its Stop notice."""
+    from .engine import _split_monitor_footer
+    from .reply_snapshot import draft_snapshot
+
+    body, caption = _split_monitor_footer(message, url.rsplit("/", 1)[-1])
+    if (
+        not body.strip()
+        or not caption
+        or not re.fullmatch(
+            r"模型未知|[A-Za-z0-9][A-Za-z0-9_.-]{0,95}（配置）(?:【灰测】)?", caption
+        )
+    ):
+        return None
+    # The body comes only from this Stop event. No transcript, request,
+    # receipt or user-selected model is supplied to the fingerprint scorer.
+    item = draft_snapshot(thread, turn, draft=body)
+    if (
+        not item
+        or item.get("detail_url") != url
+        or item.get("reminders_enabled") is False
+    ):
+        return None
+    summary = item.get("behavior_summary") or {}
+    if summary.get("source") == "inferred" and summary.get("models"):
+        return model_caption(summary), item.get("catalog_scope")
+    return None
+
+
 def stop_output(event):
     """A reviewed Stop hook may surface a confirmed ID after the message."""
     if event.get("hook_event_name") != "Stop" or event.get("stop_hook_active"):
         return {}
-    if event.get("agent_type") == "subagent":
+    if event.get("agent_type") == "subagent" or event.get("agent_id"):
         return {}
     tail = event.get("last_assistant_message")
     if not isinstance(tail, str):
@@ -238,8 +274,33 @@ def stop_output(event):
             break
         if not attempt:
             time.sleep(0.15)
+    fingerprint = None
+    try:
+        fingerprint = _missing_fingerprint(tail, result["detail_url"], thread, turn)
+    except (
+        OSError,
+        sqlite3.Error,
+        ValueError,
+        TypeError,
+        KeyError,
+        AttributeError,
+        ArithmeticError,
+    ):
+        # An optional fingerprint must never suppress the final receipt.
+        pass
+    from .catalog_scope import caption
+
+    scope = caption(result)
+    if fingerprint:
+        scores, preview = fingerprint
+        # A final receipt supersedes provisional step and target notices.
+        if not model or (preview or {}).get("reason") in ("atypical", "ambiguous"):
+            scope = scope or caption({"catalog_scope": preview})
+        fingerprint = ("库内最像 " if scope else "指纹 ") + scores
     if not model:
-        return {}
+        if not fingerprint:
+            return {}
+        return {"systemMessage": "AMO · " + (scope + " · " if scope else "") + fingerprint}
     requested = result.get("requested_models") or []
     target = (
         requested[0]
@@ -250,6 +311,10 @@ def stop_output(event):
     label = source + " " + model + ("【灰测】" if gray_names([model]) else "")
     if target and target.casefold() != model.casefold():
         label += " · 与请求不符" if requested else " · 与配置不符"
+    if scope:
+        label += " · " + scope
+    if fingerprint:
+        label += " · " + fingerprint
     return {"systemMessage": "AMO · " + label}
 
 

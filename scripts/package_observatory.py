@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT.parent / "AMO-Research" / "release-windows"
 MAX_BYTES = 100_000_000
 DUBIAS_INDEX = "third_party/dubias/manifest.json"
-DUBIAS_DIGEST = "a98bbf94db6287dc48fcce1e61f1e843bde431ca6eefcb7cc4610fd78aa51da6"
+DUBIAS_DIGEST = "05229cf1d1c8f4e882d157292c0b39fee18ff29884edd13987f36f3f750555c2"
 LIBRARY = "models/controlled/aux34-dec18.json.gz"
 COMPRESSED = "3f1e380f200eab6772da48e6380af3a64ceafe01a8002ff1202f0b8036e86c5a"
 PLAIN = "96fc334229df78d34f92479f5cb22c3d8d4a6ec2aee54ddd7583edd6de0ef633"
@@ -40,8 +40,9 @@ FILES = {
         Import-ChatGPT.cmd Install-AMO.cmd Pair.cmd Start.cmd Status.cmd
         Stop.cmd Watch-Codex.cmd""",
     "amo": """__init__.py __main__.py api.py background.py capability.py catalog.py
-        catalog_explanation.py catalog_traits.json balanced_trial.py balanced22.npz
-        rank_text.py signature_trial.py signature34.npz
+        catalog_explanation.py catalog_scope.py catalog_traits.json balanced_trial.py balanced22.npz
+        rank_text.py signature_trial.py signature34.npz dynamic_evidence.py
+        probe_screen.py screen_jobs.py screen34.npz
         cli.py codex.py codex_context.py codex_history.py codex_hook.py hook_review.py codex_study.py
         github_update.py update_package.py gray_lab.py gray_weekly.py gray_sources.py receipt_setup.py receipt_launcher.cs model_inventory.py daily_accuracy.py
         fingerprint_trend.py reply_pair.py trajectory_evidence.py multiturn.py paired19.json traceone.py review_panel.py
@@ -78,7 +79,7 @@ FILES = {
     "web/src": """codex-monitor.css codex-monitor.tsx codex-rollouts.tsx connection.tsx model-inventory.tsx model-inventory.css
         codex-study.css codex-study.tsx evaluation.tsx i18n.tsx identity-check.css
         gray-lab.tsx gray-lab.css lab-copy.ts release-settings.tsx hook-review.tsx
-        dubias-lab.tsx dubias-copy.ts dubias-lab.css web-probe.tsx station.tsx station.css
+        dubias-lab.tsx dubias-copy.ts dubias-lab.css number-comparison.tsx web-probe.tsx station.tsx station.css
         identity-check.tsx inference.tsx inference.css main.tsx match-report.css match-report.tsx monitor-copy.ts
         monitor-home.css monitor-home.tsx orbit.tsx plots.tsx preferences.css preferences.tsx reply-match.tsx
         reply-record.ts report-copy.ts style.css theme.css theme.tsx workbench.css""",
@@ -140,6 +141,13 @@ def read(name, budget, pinned=None):
         with gzip.GzipFile(fileobj=io.BytesIO(data)) as stream:
             if sha(stream.read(MAX_BYTES + 1)) != PLAIN:
                 raise ValueError("Unverified reference library contents")
+        return data
+    if name == "amo/screen34.npz":
+        if (
+            sha(data)
+            != "2169b959b5d716bbf6255511e552090e6214ce72fcffa4cb5e92ceb0cf420db6"
+        ):
+            raise ValueError("Unreviewed probe reference")
         return data
     if name == "amo/signature34.npz":
         if (
@@ -236,6 +244,11 @@ def collect():
             raise ValueError(f"Review unlisted modules or migrations in {folder}")
     if files["web/public/amo-orbit.svg"] != files["web/dist/amo-orbit.svg"]:
         raise ValueError("Rebuild the dashboard icon")
+    for source in (ROOT / "web/src").rglob("*"):
+        if source.suffix in {".ts", ".tsx", ".css"} and source.relative_to(
+            ROOT
+        ).as_posix() not in files:
+            raise ValueError(f"Review unlisted dashboard source: {source.name}")
     for kind in (b"index-", b"plots-", b"evaluation-"):
         if (
             sum(

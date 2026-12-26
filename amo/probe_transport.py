@@ -55,7 +55,14 @@ def _env():
     return {k: v for k, v in os.environ.items() if k.upper() in _ENV}
 
 
-def _run(args, *, prompt=None, cwd=None):
+def _run(args, *, prompt=None, cwd=None, capture_receipt=False):
+    env = _env()
+    if capture_receipt:
+        from .receipt_bridge import _TRACE
+
+        env.update(RUST_LOG=_TRACE, LOG_FORMAT="json", NO_COLOR="1")
+        root = json.dumps(os.path.abspath(cwd).replace(os.sep, "/"))
+        args = [*args[:-1], "-c", "log_dir=" + root, "-c", "sqlite_home=" + root, "-"]
     try:
         return subprocess.run(
             args,
@@ -65,7 +72,7 @@ def _run(args, *, prompt=None, cwd=None):
             check=False,
             timeout=110 if prompt else 10,
             cwd=cwd,
-            env=_env(),
+            env=env,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except subprocess.TimeoutExpired:
@@ -166,9 +173,18 @@ def subscription(model):
         args.append("-")
 
         def send(prompt):
-            return _parse(_run(args, prompt=prompt, cwd=directory))
+            send.reported = None
+            capture = send.capture_receipt
+            result = _run(args, prompt=prompt, cwd=directory, capture_receipt=capture)
+            parsed = _parse(result)
+            if capture:
+                from .station_session import probe_receipt
+
+                send.reported = probe_receipt(result.stderr, parsed[0])
+            return parsed
 
         from .same_history import protocol
 
+        send.capture_receipt = False
         send.protocol = protocol(cli)
         yield send

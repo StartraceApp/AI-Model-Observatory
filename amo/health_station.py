@@ -46,6 +46,7 @@ def _public(job):
             "reply_id",
             "profile",
             "trace_consent",
+            "_digital_cli",
         )
     }
 
@@ -220,12 +221,21 @@ def _run_item(worker, job, kind, batch):
         worker._update(job)
 
     if kind in ("digital", "tokenizer", "traceone", "gray", "continuity"):
+        reports = []
+        compare = kind in ("digital", "traceone")
         with transport.subscription(model) as send:
 
             def call(prompt):
                 before()
+                if compare:
+                    with worker.store.db() as db:
+                        send.capture_receipt = worker.store.settings(db)[
+                            "receipts_enabled"
+                        ]
                 answer, inp, out = send(prompt)
                 after(inp, out)
+                if compare and send.capture_receipt and getattr(send, "reported", None):
+                    reports.append(send.reported)
                 if kind in ("traceone", "continuity"):
                     batch.append(
                         (getattr(send, "protocol", None), same_name.feature(answer))
@@ -235,9 +245,23 @@ def _run_item(worker, job, kind, batch):
             if kind == "continuity":
                 while len(batch) < same_name.WINDOW:
                     call(traceone.prompt())
+                    if 1 < len(batch) < same_name.WINDOW:
+                        worker._update(job, observations=batch)
                 worker._update(job, observations=batch)
                 return
             data = _basic(kind, model, result, call, worker.store)
+            if compare:
+                with worker.store.db() as db:
+                    if not worker.store.settings(db)["receipts_enabled"]:
+                        reports.clear()
+                data.update(
+                    receipt_total=result["calls"],
+                    receipts=len(reports),
+                    reported=list(dict.fromkeys(reports)),
+                    mismatches=sum(v.casefold() != model.casefold() for v in reports),
+                )
+            if kind == "digital":
+                job["_digital_cli"] = getattr(send, "protocol", None)
     else:
         from .station_tasks import run_task
 

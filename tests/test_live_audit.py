@@ -153,6 +153,38 @@ def sample(**changes):
     return "thread", "pending", json.dumps(list((data | changes).values()))
 
 
+def test_bounded_predictions_are_only_compared_after_receipt(monkeypatch):
+    item = {
+        "top": [A, B, C],
+        "alt": C,
+        "weak": True,
+        "turns": 3,
+        "text_revision": trial.TEXT_REVISION,
+        "bounded": {
+            "top": B,
+            "zh": True,
+            "shift": True,
+            "version": trial.dynamic_evidence.VERSION,
+        },
+    }
+    rows = [
+        sample(check=item, tokens=120),
+        sample(check=item, body=B, header=B, tokens=120),
+        sample(check=item, body=None),
+        sample(check=item, conflict=True),
+        sample(check=item | {"bounded": item["bounded"] | {"version": "old"}}),
+    ]
+    monkeypatch.setattr(
+        trial.dynamic_evidence, "evaluate", lambda *a: pytest.fail("late prediction")
+    )
+    result = trial._summarize(rows, {A, B, C})
+    by_model = {s["model"]: s for s in result["bounded"]}
+    assert result["n"] == 3 and result["hits"] == 2
+    assert by_model[A]["lost"] == by_model[B]["gained"] == 1
+    assert by_model[A]["previous_hits"] == by_model[A]["hits"] == 0
+    assert by_model[B]["short_hits"] == by_model[B]["shifts"] == 1
+
+
 def test_missing_and_conflicting_labels_count_toward_coverage_not_hits():
     rows = [
         sample(),
@@ -172,6 +204,97 @@ def test_missing_and_conflicting_labels_count_toward_coverage_not_hits():
     assert r["total"] == r["excluded"] + r["unscored"] + r["missing"] + r["n"] == 11
     assert r["missing"] == r["unscored"] == 1
     assert r["preview_n"] == 2 and r["preview_hits"] == 1
+    assert r["preview_changed"] == 2 and r["preview_final_hits"] == 1
+
+
+def test_channel_audit_compares_only_verified_pairs_and_keeps_weak_replies():
+    labels = [A, B, C, *(f"other-{i}" for i in range(31))]
+    catalog = {
+        "id": CAT,
+        "labels": labels,
+        "auxiliary": {"labels": labels, "version": 1, "weight": 0.5},
+    }
+    raw = {
+        "id": CAT,
+        "ranking": trial.UNIFORM_RANKING,
+        "values": [4, 3, 1] + [0] * 31,
+        "auxiliary": [1, 5, 2] + [0] * 31,
+    }
+
+    def data(
+        receipt=B, ev=raw, tokens=32, assisted=False, branch=False, lang="zh", **kw
+    ):
+        check = {"top": [B, A, C], "alt": B, "weak": True, "turns": 1}
+        thread, review, packed = sample(
+            body=receipt, header=receipt, check=check, tokens=tokens, **kw
+        )
+        return (
+            thread,
+            review,
+            json.dumps([*json.loads(packed), ev, lang, assisted, branch]),
+        )
+
+    rows = [
+        data(),
+        data(A, tokens=255),
+        data(C, assisted=True),
+        data(C, branch=True),
+        data(B, tokens=256),
+        data(A, lang="en"),
+        data(B, ev=raw | {"id": "x" * 64}),
+        data(B, ev=raw | {"reader": {"version": 1}}),
+        data(B, ev=raw | {"auxiliary": None}),
+        data(B, ev=raw | {"values": [0] * 34}),  # frozen top three no longer match
+        data(B, ev=raw | {"ranking": None}),
+        data(B, ev=raw | {"auxiliary": [True] * 34}),
+        data(B, ev=raw | {"values": [float("inf")] * 34}),
+        data(B, conflict=True),
+        data(None),
+    ]
+    report = trial._summarize(rows, set(labels), catalog=catalog)
+    assert report["weak"] == report["n"] == 13
+    assert report["channels"]["all"] == {
+        "n": 6,
+        "primary": 2,
+        "auxiliary": 2,
+        "combined": 2,
+        "gained": 2,
+        "lost": 2,
+        "both_wrong": 2,
+    }
+    assert report["channels"]["zh_short"] == {
+        "n": 2,
+        "primary": 1,
+        "auxiliary": 1,
+        "combined": 1,
+        "gained": 1,
+        "lost": 1,
+        "both_wrong": 0,
+    }
+    assert "values" not in dump(report) and "thread" not in dump(report["channels"])
+    assert report["channels"]["confusions"] == [
+        {
+            "reported": m,
+            "first": B,
+            "n": 2,
+            "short_n": int(m == A),
+            "primary": 0,
+            "auxiliary": 2,
+            "both": 0,
+        }
+        for m in sorted((A, C))
+    ]
+    common = [3, 5, 1] + [0] * 31
+    same = raw | {"values": common, "auxiliary": common}
+    r = trial._summarize([data(A, ev=same)], set(labels), catalog=catalog)
+    assert r["channels"]["confusions"][0]["both"] == 1
+    assert (
+        "confusions"
+        not in trial._summarize([data()], set(labels), catalog=catalog)["channels"]
+    )
+    # A corrupt, missing or differently ordered channel must never be imputed.
+    catalog["auxiliary"]["labels"] = labels[::-1]
+    assert trial._summarize(rows, set(labels), catalog=catalog)["channels"] == {}
 
 
 def test_joint_probe_audit_counts_both_gains_and_regressions():

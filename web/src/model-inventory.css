@@ -291,7 +291,7 @@
   border-spacing: 0;
 }
 
-.model-inventory thead th {
+.inventory-scroll thead th {
   position: sticky;
   top: 0;
 }
@@ -301,11 +301,11 @@
   font-variant-numeric: tabular-nums;
 }
 
-.model-inventory tr > :nth-child(2) {
+.inventory-scroll tr > :nth-child(2) {
   width: 32%;
 }
 
-.model-inventory tr > :nth-child(3) {
+.inventory-scroll tr > :nth-child(3) {
   width: 21%;
   text-align: end;
 }
@@ -334,13 +334,104 @@
     padding: 8px 4px;
     font-size: 13px;
   }
-  .model-inventory tr > :nth-child(2) {
+  .inventory-scroll tr > :nth-child(2) {
     width: 34%;
   }
-  .model-inventory tr > :nth-child(2):last-child {
+  .inventory-scroll tr > :nth-child(2):last-child {
     width: 40%;
   }
-  .model-inventory tr > :nth-child(3) {
+  .inventory-scroll tr > :nth-child(3) {
     width: 4.75rem;
+  }
+}
+
+.audit-channels {
+  margin-block: 12px 16px;
+  max-width: 56rem;
+}
+
+.audit-channels h4 {
+  margin: 0;
+  font-weight: 600;
+}
+
+.audit-channels p {
+  color: var(--muted);
+}
+
+.audit-channels th[scope="row"] {
+  width: 34%;
+  background: transparent;
+  color: var(--ink);
+}
+
+.audit-channels tr > :not(:first-child) {
+  text-align: end;
+}
+
+.audit-channels td:last-child {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.audit-misses {
+  margin-block: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.audit-misses h5 {
+  margin: 0;
+  font-size: inherit;
+  font-weight: 600;
+}
+
+.audit-misses > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 1rem;
+  justify-content: space-between;
+  padding-block: 0.6rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.audit-misses strong span {
+  color: var(--muted);
+}
+
+.audit-misses small {
+  flex-basis: 100%;
+}
+
+@container (max-width: 500px) {
+  .audit-channels thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+
+  .audit-channels tbody tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .audit-channels th[scope="row"] {
+    grid-column: 1 / -1;
+    width: auto;
+    border: 0;
+  }
+
+  .audit-channels tbody tr td {
+    text-align: start;
+    padding-top: 0;
+  }
+
+  .audit-channels td::before {
+    display: block;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 400;
+    content: attr(data-label);
   }
 }

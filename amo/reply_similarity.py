@@ -1,5 +1,6 @@
 """Compare reply structure with earlier, opted-in Codex main-chat observations."""
 
+import hashlib
 import json
 import math
 import re
@@ -174,13 +175,25 @@ def _balanced_panel(by_prompt):
 @lru_cache(maxsize=2)
 def _read_reference(path, signature):
     # The caller keys immutable snapshots by file identity and nanosecond mtime.
-    with path.open(encoding="utf-8-sig") as stream:
-        document = json.load(stream)
+    from .reference_setup import DIGEST, SIZE
+
+    raw = path.read_bytes()
+    # The exact release digest authenticates every byte, including the samples
+    # and all weights. No second serialization of the 40 MB model on each hook.
+    bundled = len(raw) == SIZE and hashlib.sha256(raw).hexdigest() == DIGEST
+    if bundled:
+        from pydantic_core import from_json
+
+        document = from_json(raw)
+    else:
+        document = json.loads(raw.decode("utf-8-sig"))
+    del raw
     artifact = document.get("style_model") if isinstance(document, dict) else None
     if artifact is not None:
-        from .reply_style import artifact_matches
+        from .reply_style import artifact_compatible, artifact_matches
 
-        if not artifact_matches(artifact, document):
+        verify = artifact_compatible if bundled else artifact_matches
+        if not verify(artifact, document):
             artifact = None
     return document, artifact
 
@@ -307,6 +320,13 @@ def _reference_match(index, target, language, task, features, *, draft=None, fro
                 evidence = features.get("catalog_evidence")
                 if frozen is None:
                     learned.update(separation(artifact, evidence, catalog))
+                    from .catalog_scope import text_reason
+
+                    reason = text_reason(
+                        artifact["ensemble"]["catalog"], features, catalog, learned.get("weak")
+                    )
+                    if reason:
+                        learned["text_scope"] = reason
                 elif (
                     isinstance(frozen, dict)
                     and frozen.get("catalog") == artifact["ensemble"]["catalog"].get("id")
@@ -316,6 +336,8 @@ def _reference_match(index, target, language, task, features, *, draft=None, fro
                 ):
                     # Do not retroactively relabel a saved decision after an upgrade.
                     learned["weak"] = frozen["weak"]
+                    if frozen.get("text_scope") in ("atypical", "ambiguous"):
+                        learned["text_scope"] = frozen["text_scope"]
                     if frozen["weak"] and frozen.get("tentative") is True:
                         learned["tentative"] = True
                 else:
@@ -400,7 +422,9 @@ def reference_match(index, features):
         return None
 
 
-def historical_match(index, thread, turn, snapshot, *, draft=None, record_id=None):
+def historical_match(
+    index, thread, turn, snapshot, *, draft=None, record_id=None, warning_features=None
+):
     """Return the nearest historical configuration label(s), never an identity probability."""
     if not snapshot or snapshot.get("state") not in {"active", "final"}:
         return None
@@ -412,7 +436,7 @@ def historical_match(index, thread, turn, snapshot, *, draft=None, record_id=Non
         record_id = record_id or reply_id(index, str(thread), str(turn))
     except (TypeError, ValueError, AttributeError):
         return None
-    return _score(index, record_id, snapshot, draft)
+    return _score(index, record_id, snapshot, draft, warning_features)
 
 
 def match_stored(index, record_id):
@@ -420,7 +444,7 @@ def match_stored(index, record_id):
     return _score(index, record_id, {"state": "final"}, None)
 
 
-def _score(index, record_id, snapshot, draft):
+def _score(index, record_id, snapshot, draft, warning_features=None):
     try:
         if not _enabled(index):
             return None
@@ -466,6 +490,13 @@ def _score(index, record_id, snapshot, draft):
             draft=draft, frozen=frozen,
         )
         if reference:
+            # Reuse only the two fields needed by this draft's warning check.
+            # Keep them out of the returned match and the public snapshot.
+            if draft and warning_features is not None and features.get("style_evidence"):
+                warning_features.update(
+                    usable_tokens=features["usable_tokens"],
+                    style_evidence=features["style_evidence"],
+                )
             return reference
         if not params:
             return None

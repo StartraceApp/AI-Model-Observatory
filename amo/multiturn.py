@@ -44,6 +44,12 @@ def distribution(logits):
 
 def signal(artifact, ev):
     """Also used by the sealed evaluator. Accept only anonymous score vectors."""
+    result = _signal_with_channels(artifact, ev)
+    return result[0] if result else None
+
+
+def _signal_with_channels(artifact, ev):
+    """Keep the two channel distributions local to the current comparison."""
     cfg = profile()
     cat = artifact["ensemble"]["catalog"]
     if (
@@ -87,7 +93,7 @@ def signal(artifact, ev):
     # The calibration sample is reused development data. This is a descriptive
     # ambiguity flag, never a probability of correctness or an unknown-model ID.
     agreement = winner(main) == winner(aux) == top
-    return {
+    result = {
         "version": VERSION,
         "scores": scores,
         "top": top,
@@ -95,6 +101,7 @@ def signal(artifact, ev):
         "agreement": agreement,
         "weak": not agreement or size != 1,
     }
+    return result, main, aux
 
 
 def aggregate(window):
@@ -237,6 +244,7 @@ def _history(db, rid, since):
         if i and (assisted or branched or mixed_tools):
             break
         tools_row = {
+            "id": key,
             "tools": json.loads(tools),
             "metadata": {
                 "tests_after_change_passed": passed,

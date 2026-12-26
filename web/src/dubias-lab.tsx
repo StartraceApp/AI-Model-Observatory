@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { LocalApi } from "./gray-lab";
 import { useI18n } from "./i18n";
+import { NumberHistory, type NumberComparison } from "./number-comparison";
 import { Glyph } from "./reply-match";
 import { WebProbe } from "./web-probe";
 
@@ -8,6 +9,7 @@ const reasons = {
   new_fingerprint: "新后端指纹",
   repeated_mismatch: "型号连续不符",
   fingerprint_mismatch: "行为指纹连续偏离",
+  text_screen: "回复特征异常 · 数字复测",
   manual: "手动发起",
 } as const;
 const states = {
@@ -55,6 +57,14 @@ type Bank = {
   tokenizer_classes: number;
 };
 type Config = {
+  screening?: boolean;
+  screen_checks?: boolean;
+  screen_activity?: {
+    checked: number;
+    limited: number;
+    unsupported: number;
+    busy: number;
+  };
   busy?: boolean;
   digital?: boolean;
   tokenizer?: boolean;
@@ -75,11 +85,16 @@ type Challenge = {
 };
 export type Digital = {
   status: "ok" | "insufficient" | "atypical";
+  stable_lead?: boolean;
+  repeated_sequence?: boolean;
   ranking: { model: string; score: number; share: number | null }[];
   valid: number;
   counts: number[];
 };
 type Job = {
+  screen_result?: "matched" | "mismatch" | "inconclusive";
+  screen_method?: "sudden" | "repeated";
+  number_comparison?: NumberComparison;
   traceone?: TraceResult;
   stability?: Stability;
   id: string;
@@ -358,8 +373,19 @@ function Ranking({ result }: { result: Digital }) {
     <div className="probe-ranking">
       <div className="lab-row">
         <h3>{t("数字指纹")}</h3>
-        <small>{t("有效回答 {n}/3", { n: result.valid })}</small>
+        <small>
+          {t(result.repeated_sequence ? "已解析 {n}/3" : "有效回答 {n}/3", {
+            n: result.valid,
+          })}
+        </small>
       </div>
+      {calibrated && result.repeated_sequence ? (
+        <p role="status">
+          {t("检测到重复数字序列。请核对三份答卷，以下排名仅供参考。")}
+        </p>
+      ) : calibrated && result.stable_lead === false && (
+        <p role="status">{t("逐题剔除后，首选不稳定。以下排名仅供参考。")}</p>
+      )}
       {ranked && (
         <ol>
           {result.ranking.slice(0, 3).map(({ model, share }, i) => (
@@ -628,7 +654,7 @@ function NumberChallenge({ api }: { api: LocalApi }) {
 
 type Permissions = Pick<
   Config,
-  "enabled" | "auto" | "limit" | "traceone" | "digital" | "tokenizer"
+  "enabled" | "auto" | "limit" | "traceone" | "digital" | "tokenizer" | "screening"
 >;
 type Change = (action: "run" | "config", body: unknown) => Promise<boolean>;
 
@@ -646,6 +672,7 @@ export function Access({
   const { t, locale } = useI18n();
   const [saving, setSaving] = useState(false);
   const [draft, edit] = useState<Permissions>({
+    screening: config.screening,
     digital: config.digital ?? true,
     tokenizer: config.tokenizer ?? true,
     enabled: config.enabled,
@@ -654,6 +681,7 @@ export function Access({
     limit: config.limit,
   });
   const dirty =
+    config.screening !== draft.screening ||
     (config.digital ?? true) !== draft.digital ||
     (config.tokenizer ?? true) !== draft.tokenizer ||
     config.traceone !== draft.traceone ||
@@ -667,6 +695,7 @@ export function Access({
       (draft.traceone ? 1 : 0),
   );
   const invalid = draft.auto && calls === 0;
+  const activity = config.screening && draft.screening && config.screen_activity;
   function update(values: Partial<Permissions>) {
     edit({ ...draft, ...values });
   }
@@ -725,9 +754,9 @@ export function Access({
         />
       </label>
       <p>
-        {t(
-          "出现新后端指纹、型号连续不符或回复特征持续偏离时，星鉴会自动复测。已有待测项需自行启动。",
-        )}
+        {draft.screening
+          ? t("发现新后端指纹或型号连续不符时，按下面勾选的项目复测。")
+          : t("出现新后端指纹、型号连续不符或回复特征持续偏离时，星鉴会自动复测。已有待测项需自行启动。")}
       </p>
       <p>
         {locale === "en"
@@ -743,6 +772,46 @@ export function Access({
           onChange={(e) => update({ digital: e.target.checked })}
         />
       </label>
+      <section className="probe-screen" data-enabled={!!draft.screening}>
+        <label className="setting">
+          {t("先复测，再提醒")}
+          <input
+            type="checkbox"
+            checked={!!draft.screening}
+            disabled={busy || (!draft.screening && (!draft.auto || !draft.digital))}
+            aria-describedby="probe-screen-info"
+            onChange={(e) => update({ screening: e.target.checked })}
+          />
+        </label>
+        <p id="probe-screen-info">
+          {t("回复特征异常时只发 3 道数字题，共用每日上限。结果稳定且与请求型号不符才提醒。")}
+        </p>
+        {draft.screening && (
+          <p role="status">
+            {!draft.auto || !draft.digital
+              ? t("自动复测或数字指纹已关闭，暂停筛查。")
+              : config.screen_checks === false
+                ? t("请先开启后台监控、型号回执、回复指纹分析和变化监测。")
+                : config.used >= draft.limit
+                  ? t("今日额度已用完，不会补测旧回复。")
+                  : t("没有独立数字参照的型号会跳过。服务端直接回报不符仍会提醒。")}
+          </p>
+        )}
+        {activity && (
+          <p className="probe-screen-count" aria-live="polite">
+            <strong>{t("今日已筛查 {n} 条回复", { n: activity.checked })}</strong>
+            {activity.limited > 0 && (
+              <span>{t("达到上限，跳过 {n} 次复测", { n: activity.limited })}</span>
+            )}
+            {activity.unsupported > 0 && (
+              <span>{t("缺少独立参照，跳过 {n} 次", { n: activity.unsupported })}</span>
+            )}
+            {activity.busy > 0 && (
+              <span>{t("已有复测，跳过 {n} 次", { n: activity.busy })}</span>
+            )}
+          </p>
+        )}
+      </section>
       <label className="setting">
         {t("自动检测分词器")}
         <input
@@ -810,6 +879,7 @@ export function Access({
             className="probe-text"
             onClick={() =>
               edit({
+                screening: config.screening,
                 digital: config.digital ?? true,
                 tokenizer: config.tokenizer ?? true,
                 enabled: config.enabled,
@@ -849,7 +919,18 @@ function JobDetail({
       : null);
   const tokenWarning = issue && tokenizerIssues[issue];
   const pending = job.status === "running" || job.status === "scheduled";
-  const first = job.digital?.status === "ok" && job.digital.ranking[0]?.model;
+  const screened = job.reason === "text_screen";
+  const outcome = job.screen_result === "matched"
+    ? t("复测相符")
+    : job.screen_result === "mismatch"
+      ? t("复测不符")
+      : job.screen_result === "inconclusive"
+        ? t("证据不足")
+        : null;
+  const first =
+    job.digital?.status === "ok" &&
+    job.digital.stable_lead !== false &&
+    job.digital.ranking[0]?.model;
   return (
     <details className="probe-job" open={latest}>
       <summary>
@@ -861,9 +942,9 @@ function JobDetail({
           </small>
         </span>
         <span>
-          <b data-state={job.status}>{t(states[job.status])}</b>
+          <b data-state={outcome ? job.screen_result : job.status}>{outcome ?? t(states[job.status])}</b>
           <small>
-            {first
+            {first && (!screened || job.screen_result === "matched" || job.screen_result === "mismatch")
               ? t("首选 {name}", { name: first })
               : t("已调用 {n} 次", { n: job.calls })}
           </small>
@@ -897,7 +978,20 @@ function JobDetail({
             {t(issues[job.error] ?? "暂时无法发起请求。")}
           </p>
         )}
-        {job.status === "queued" && (
+        {screened && (
+          <div className="probe-screen-result">
+            <p>{job.screen_method === "repeated"
+              ? t("连续两条回复偏向同一候选，触发数字复测。")
+              : t("本条回复的特征超出常见范围，触发数字复测。")}</p>
+            {job.screen_result === "mismatch" && (
+              <p>{t("三题结果稳定，指向其他型号。复测是独立请求，不能证明原回复换模。")}</p>
+            )}
+            {job.screen_result === "inconclusive" && (
+              <p>{t("答卷或参照不足以确认差异，本次不提醒。")}</p>
+            )}
+          </div>
+        )}
+        {job.status === "queued" && !screened && (
           <button
             disabled={locked}
             aria-busy={submitting}
@@ -910,6 +1004,7 @@ function JobDetail({
         {(job.digital || tok || job.traceone) && (
           <div className="probe-results">
             {job.digital && <Ranking result={job.digital} />}
+            <NumberHistory value={job.number_comparison} />
             {job.traceone && <TraceOutcome result={job.traceone} />}
             {job.stability && <StabilityCheck value={job.stability} />}
             {tok && (
@@ -975,6 +1070,9 @@ function BackendLog({ history: h }: { history: BackendHistory }) {
       </p>
       {h.conflicts > 0 && (
         <p>{t("{n} 条回执的标识冲突，已排除。", { n: h.conflicts })}</p>
+      )}
+      {h.receipts > 0 && h.with_id === 0 && h.conflicts === 0 && (
+        <p>{t("未获取到后端指纹，无法直接核对同名变更。")}</p>
       )}
       {h.unassigned > 0 && (
         <p>
@@ -1097,6 +1195,7 @@ function Queue({
               config.traceone,
               config.digital,
               config.tokenizer,
+              config.screening,
             ].join("-")}
             traceAvailable={!!data.traceone}
             config={config}

@@ -14,9 +14,12 @@ from .storage import dump, now
 TITLES = {
     "difference_observed": "同配置跨周行为出现差异",
     "same_name_change": "同一型号的固定题表现有变化",
+    "digital_preference_change": "两次数字测试最像的模型不同",
+    "digital_retest_mismatch": "数字复测与请求型号不符",
     "suspected_routing_change": "持续文本特征提示路由变化",
     "reported_reroute": "客户端报告重路由",
     "reported_switch": "客户端报告模型标识切换",
+    "backend_fingerprint_change": "同一型号的后端指纹发生变化",
     "reported_mismatch": "服务端报告与请求或配置不符",
     "response_mismatch": "响应体标识与请求或配置不符",
     "suspected_fingerprint_mismatch": "连续回复的指纹偏向其他型号（推测）",
@@ -26,6 +29,12 @@ TITLES = {
     "gray_catalog_added": "本机模型目录新增灰测标记",
     "gray_catalog_released": "本机模型目录显示灰测转正式",
 }
+TEXT_WARNINGS = (
+    "suspected_routing_change",
+    "suspected_fingerprint_mismatch",
+    "fingerprint_trend",
+    "reported_fingerprint_trend",
+)
 TRUSTED = """r.client='codex' AND r.source='live' AND r.phase='final'
  AND json_type(r.record,'$.metadata.background_main')='true'
  AND (json_type(r.record,'$.metadata.rollout_audited')='true'
@@ -80,6 +89,7 @@ def _allowed(store, db, since):
             (
                 "reported_reroute",
                 "reported_switch",
+                "backend_fingerprint_change",
                 "reported_mismatch",
                 "response_mismatch",
             )
@@ -92,11 +102,14 @@ def _allowed(store, db, since):
             kinds.append("difference_observed")
     if flags["drift_enabled"]:
         kinds.append("same_name_change")
+        kinds.append("digital_preference_change")
         if flags["inference_enabled"] and flags["receipts_enabled"]:
-            kinds.append("suspected_routing_change")
-            kinds.append("suspected_fingerprint_mismatch")
-            kinds.append("fingerprint_trend")
-            kinds.append("reported_fingerprint_trend")
+            from .probe_queue import confirm_mode
+
+            if confirm_mode(db):
+                kinds.append("digital_retest_mismatch")
+            else:
+                kinds.extend(TEXT_WARNINGS)
     return kinds
 
 
@@ -120,6 +133,16 @@ def list_alerts(store, limit=50):
 def _save(
     store, db, kind, key, time, source, evidence, refs, anchor, epoch, profile=None
 ):
+    if kind in TEXT_WARNINGS:
+        from .probe_queue import MODE, setting
+
+        # Re-enabling the legacy rule must not replay leads that were
+        # deliberately silent while confirmation was required.
+        mode = setting(db, MODE)
+        if mode.get("screening") or (
+            mode.get("screen_since") and _utc(time) <= _utc(mode["screen_since"])
+        ):
+            return None
     uid = store.key("monitor-alert-v1", kind, key)
     if anchor is not None:
         inserted = db.execute(
@@ -174,21 +197,42 @@ def _save(
     )
 
 
-def _prior(db, row, begin, model):
-    # Reconstruct the immediate earlier reported turn on the same live stream.
-    # Ambiguous ties, missing completion and overlapping intervals break the comparison.
+def _prior(db, row, begin, model, since):
+    # A historical change can link two known reports across a gap. Alerts
+    # require two adjacent, distinct and unambiguous completed turns.
     rows = db.execute(
-        f"""SELECT id,observed_at,updated_at,reported,({TRUSTED}) AS trusted
+        f"""SELECT id,observed_at,updated_at,reported,review,({TRUSTED}) AS trusted,
+                {START} AS started, {CANON} AS turn,
+                json_extract(record,'$.reported_models','$.conflicts','$.routing_conflict',
+                  '$.metadata.mixed_configuration','$.metadata.error_code',
+                  '$.metadata.branched_history','$.metadata.assisted',
+                  '$.response_header_model','$.response_model') AS checks
                 FROM replies r WHERE conversation_id=? AND source='live' AND client='codex'
-                AND reported IS NOT NULL AND observed_at<? ORDER BY observed_at DESC LIMIT 2""",
+                AND observed_at<=? ORDER BY observed_at DESC,id DESC LIMIT 3""",
         (row["conversation_id"], row["observed_at"]),
     ).fetchall()
-    if not rows or (len(rows) > 1 and rows[0]["observed_at"] == rows[1]["observed_at"]):
+    if (
+        len(rows) < 2
+        or rows[0]["id"] != row["id"]
+        or len({r["observed_at"] for r in rows}) != len(rows)
+        or rows[1]["turn"] == rows[0]["turn"]
+        or rows[1]["reported"] != model
+    ):
         return None
-    r = rows[0]
-    finished = _instant(r["updated_at"])
-    if r["trusted"] and r["reported"] == model and finished and finished < begin:
-        return r["id"]
+    for r in rows[:2]:
+        *invalid, header, body = json.loads(r["checks"])
+        if (
+            not r["trusted"]
+            or not r["turn"]
+            or r["review"] == "quarantined"
+            or any(invalid)
+            or any(v and v != r["reported"] for v in (header, body))
+        ):
+            return None
+    prior = rows[1]
+    start, end = _instant(prior["started"]), _instant(prior["updated_at"])
+    if start and end and since <= start <= end < begin:
+        return prior["id"]
     return None
 
 
@@ -239,7 +283,8 @@ def _events(store, db, since, current, allowed):
                json_extract(r.record,'$.requested_models','$.reported_models','$.conflicts',
                   '$.metadata.mixed_configuration','$.metadata.error_code','$.metadata.assisted',
                   '$.routing_conflict','$.response_model','$.metadata.model_slug','$.response_header_model') AS checks
-        FROM replies r WHERE {TRUSTED} AND r.updated_at>=? AND r.updated_at<=? AND (
+        FROM replies r WHERE {TRUSTED} AND r.review!='quarantined'
+            AND r.updated_at>=? AND r.updated_at<=? AND (
              coalesce(json_extract(r.record,'$.metadata.reroute_count'),0)>0 OR
              coalesce(r.reported,json_extract(r.record,'$.response_model')) !=
                  coalesce(json_extract(r.record,'$.requested_models[0]'),
@@ -306,8 +351,13 @@ def _events(store, db, since, current, allowed):
             evidence = json.loads(data)
             if kind == "reported_switch" and not cases:
                 before, after = map(_label, (evidence.get("from"), evidence.get("to")))
-                if before and after and before != after and after == reported:
-                    prior = _prior(db, row, begin, before)
+                if (
+                    before
+                    and after
+                    and before.casefold() != after.casefold()
+                    and after == reported
+                ):
+                    prior = _prior(db, row, begin, before, since)
                     if prior:
                         cases.append(
                             (
@@ -456,6 +506,8 @@ def update_alerts(store, since):
         return []
     from . import monitor_catalog
     from .monitor_signals import (
+        BACKEND_CHANGE,
+        BACKEND_CURSOR,
         prepare_alerts,
         prime_reported_trend,
         prime_trend,
@@ -488,6 +540,8 @@ def update_alerts(store, since):
             prime_trend(db, current.isoformat())
         if "reported_fingerprint_trend" in allowed and not reported_trend_since(db):
             prime_reported_trend(db, current.isoformat())
+        if BACKEND_CHANGE in allowed and not trend_since(db, BACKEND_CURSOR):
+            prime_trend(db, current.isoformat(), BACKEND_CURSOR)
         created = _events(store, db, since, current, allowed)
         if revision == db.execute("PRAGMA data_version").fetchone()[0]:
             if scan_catalog and "gray_model_observed" in allowed:

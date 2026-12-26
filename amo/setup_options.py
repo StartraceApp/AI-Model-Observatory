@@ -112,13 +112,22 @@ def _shell(action="Status", component="All"):
         ],
         cwd=ROOT,
         check=True,
-        timeout=25,
+        # A cold Windows shell hand-off can take longer than three seconds.
+        # Leave four seconds of the prompt hook's ten for the hook itself.
+        timeout=6 if action == "Start" else 25,
         creationflags=subprocess.CREATE_NO_WINDOW,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
     )
     values = json.loads(result.stdout)
+    if action == "Start":
+        if component != "Startup" or values != {
+            "Startup": "installed",
+            "request": "submitted",
+        }:
+            raise ValueError("Invalid startup response")
+        return {"startup": "installed"}
     if not isinstance(values, dict) or values.get("staged") is not False:
         raise ValueError("Invalid setup response")
     states = {}

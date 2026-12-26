@@ -87,6 +87,7 @@ def test_closed_set_lead_remains_visible_on_conflict_or_unlisted_run():
 def test_new_score_is_a_closed_set_lead_only_and_never_promotes_overlap():
     new = _numeric("alpha", 1.0)
     new["data"]["revision"] = dubias.info()["revision"]
+    new["data"]["stable_lead"] = True
     assert _check(digital=new) == ("single", "alpha")
     assert _check(digital=new, traceone=_trace()) == ("supported", "alpha")
     for trace in (_trace(evidence="ambiguous"), _item(label="alpha", partial=False)):
@@ -104,12 +105,48 @@ def test_numeric_revision_isolation_does_not_rewrite_saved_ranks():
     assert _check(digital=data) == ("insufficient", None)
     data["data"]["revision"] = station._LEGACY_REVISION
     assert _check(digital=data) == ("insufficient", None)
+    data["data"]["revision"] = station._PREVIOUS_SEQUENCE_REVISION
+    assert _check(digital=data) == ("single", "alpha")
     data["data"]["revision"] = station._SEQUENCE_REVISION
+    assert _check(digital=data) == ("insufficient", None)
+    data["data"]["stable_lead"] = True
     assert _check(digital=data) == ("single", "alpha")
     data["data"]["revision"] = "unknown-version"
     v = station.verdict({"digital": data, "traceone": _trace()})
     assert v["model"] is None and v["caution"] == "revision"
     assert v["candidate"] == "alpha"
+
+
+def test_duplicate_sequence_cannot_confirm_or_overrule_a_trace():
+    numeric = _numeric("alpha", 0.99)
+    numeric["data"].update(
+        revision=station._SEQUENCE_REVISION, stable_lead=False, repeated_sequence=True
+    )
+    assert _check(digital=numeric, traceone=_trace(evidence="ambiguous")) == (
+        "insufficient",
+        None,
+    )
+    for name in ("alpha", "other"):
+        v = station.verdict({"digital": numeric, "traceone": _trace(name)})
+        assert v["model"] == name and v["sources"] == ["traceone"]
+        assert v["reason"] == "trace_only"
+
+
+@pytest.mark.parametrize("value", [False, 1, "true", None])
+def test_unstable_lead_is_visible_but_cannot_confirm_a_model(value):
+    numeric = _numeric("alpha", 0.99)
+    numeric["data"].update(revision=station._SEQUENCE_REVISION, stable_lead=value)
+    decision = station.verdict({"digital": numeric})
+    assert decision["model"] is None and decision["candidate"] == "alpha"
+    assert decision["caution"] == "unstable"
+    assert _check(digital=numeric, traceone=_trace(evidence="ambiguous")) == (
+        "insufficient",
+        None,
+    )
+    with_trace = station.verdict({"digital": numeric, "traceone": _trace()})
+    assert with_trace["reason"] == "trace_only"
+    assert with_trace["sources"] == ["traceone"]
+    assert _check(digital=numeric, traceone=_trace("other")) == ("conflict", None)
 
 
 @pytest.mark.parametrize("name", ["alpha", "beta"])

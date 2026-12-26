@@ -11,6 +11,25 @@ export const monitorCopy = {
   响应体标识与请求或配置不符:
     "Response body ID differs from request or configuration",
   对照型号: "Comparison model",
+  同一型号的后端指纹发生变化: "The backend ID changed for the same model",
+  两次数字测试最像的模型不同: "The leading match changed between numeric checks",
+  数字复测与请求型号不符: "Numeric retest differs from the request",
+  "三题结果稳定，指向其他型号。复测是独立请求，不能证明原回复换模。": "Three numeric prompts consistently favored a different model. A separate retest cannot verify which model answered the original reply.",
+  上次更像: "Previous match",
+  本次更像: "Current match",
+  "两次各测了三道数字题，最像的模型不同。这不能证明日常聊天换了模型。":
+    "Two sets of three numeric questions gave different leading matches. This cannot confirm a model switch in everyday chats.",
+  "这次的数字题更像 {after}，上次更像 {before}。仅供核对，不能确认聊天换模。":
+    "The numbers resemble {after} this time and {before} last time. This cannot confirm a model switch in chat.",
+  "和上次一样，数字题最像 {after}。": "The closest numeric match is still {after}.",
+  "连续两份固定题答卷都偏离了原参照，且偏向同一组指纹。请核对整组结果，尚不能确认换模。":
+    "Two successive fixed-test answers diverged from the reference in the same direction. Check the full set before drawing any conclusion about a model switch.",
+  服务端响应字段: "Server response metadata",
+  上次指纹: "Previous backend ID",
+  本次指纹: "Current backend ID",
+  "指纹回到了此前见过的值。": "This backend ID has appeared before.",
+  "请求和回报的型号没变。后端配置可能有调整，无法据此确认换模或降级。":
+    "The requested and reported model stayed the same. A different backend ID alone cannot establish model substitution or a downgrade.",
   "多轮指纹偏离，建议核对":
     "Reply fingerprints diverged over several turns. Check the model.",
   回报与多轮指纹有差异:

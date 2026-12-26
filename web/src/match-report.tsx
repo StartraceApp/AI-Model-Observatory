@@ -4,6 +4,8 @@ import { useI18n, type Key } from "./i18n";
 import type { Row } from "./main";
 import {
   CaptionNearby,
+  catalogScope,
+  ScopeNote,
   ScoreSwitch,
   Glyph,
   ReportedNames,
@@ -437,6 +439,7 @@ function Traits({
 
 type MultiCheck = {
   review_suggested?: boolean;
+  review_backed?: boolean;
   leader: string;
   agreement: boolean;
   ambiguous: boolean;
@@ -499,11 +502,15 @@ function ExperimentalComparison({ check }: { check: MultiCheck }) {
                     total: turns,
                   })}
                 </p>
-                  {check.review_suggested && (
-                    <p className="check-limited">
-                      {t("连续三轮与声明型号有差异，建议核对回执。仅供参考。")}
-                    </p>
-                  )}
+                {check.review_suggested && (
+                  <p className="check-limited">
+                    {check.review_backed === true
+                      ? t("主、辅评分连续三轮都更支持这款型号。建议核对回执，不能据此确认换模。")
+                      : check.review_backed === false
+                        ? t("三轮参考与声明型号不同，其他评分未一致支持这一结果。")
+                        : t("连续三轮与声明型号有差异，建议核对回执。仅供参考。")}
+                  </p>
+                )}
               </>
             ) : (
               <>
@@ -604,14 +611,17 @@ export function MatchReport({
   const { t, locale } = useI18n();
   const { display, ranked, source, picked } = view;
   const rank = view.position;
+  const scope = catalogScope(row, view);
   const kind = picked
     ? t("所选模型")
     : {
-        inferred: view.sent
-          ? t("发送时预览")
-          : view.caption
-            ? t("终稿指纹")
-            : t("指纹推测"),
+        inferred: scope?.primary
+          ? t("文字识别")
+          : view.sent
+            ? t("发送时预览")
+            : view.caption
+              ? t("终稿指纹")
+              : t("指纹推测"),
         reported: view.multiple_reports
           ? t("本轮服务端报告了多个型号")
           : t("服务端报告的模型"),
@@ -624,7 +634,7 @@ export function MatchReport({
     maximumFractionDigits: 1,
   });
   const info = matchingExplanation(row, view);
-  const receipt = differentReceipt(row, view);
+  const receipt = scope ? undefined : differentReceipt(row, view);
   const inside = orderedTraits(info, true);
   const outside = orderedTraits(info, false);
   const language =
@@ -646,14 +656,14 @@ export function MatchReport({
               size={19}
             />
             {kind}
-            {rank > 0 && (
+            {!scope?.primary && rank > 0 && (
               <span>
                 {t("第 {rank} / {count} 名", { rank, count: ranked.length })}
               </span>
             )}
           </div>
           <h2 className="match-main-title">
-            {view.multiple_reports ? (
+            {scope?.primary ? t(scope.title) : view.multiple_reports ? (
               <ReportedNames models={view.models} />
             ) : (
               <span>
@@ -663,20 +673,21 @@ export function MatchReport({
                 )}
               </span>
             )}
-            {value != null && (
-              <strong data-label={t("相对匹配度")}>
+            {!scope?.primary && value != null && (
+              <strong data-label={scope ? t("库内相似度") : t("相对匹配度")}>
                 {value}
                 <em>%</em>
               </strong>
             )}
           </h2>
           {view.sent && <CaptionNearby models={view.models} />}
+          {scope && <ScopeNote scope={scope} similar={view.catalog ? display : undefined} />}
           {receipt && (
             <p className="report-disagreement">
               {t("终稿回报为 {model}，与指纹首位不同。仅凭这项差异无法判定换模。", { model: receipt })}
             </p>
           )}
-          {source === "inferred" && view.weak && (
+          {!scope && source === "inferred" && view.weak && (
             <p>{t(uncertaintyText(view))}</p>
           )}
           <Takeaway inside={inside} outside={outside} />

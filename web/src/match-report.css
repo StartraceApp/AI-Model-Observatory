@@ -112,6 +112,21 @@
   color: var(--warn);
   overflow-wrap: anywhere;
 }
+.catalog-scope {
+  margin-block: 12px;
+  overflow-wrap: anywhere;
+}
+.catalog-scope p {
+  font-size: 14px;
+  line-height: 1.65;
+  margin: 0;
+  color: var(--ink);
+}
+.catalog-scope p + p {
+  margin-top: 6px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
 .score-reason {
   position: relative;
 }

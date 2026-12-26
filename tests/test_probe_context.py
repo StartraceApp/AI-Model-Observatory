@@ -36,6 +36,7 @@ def _job(db, reason=q.STATION, *, items=("digital", "traceone"), at=START):
         "digital": {
             "status": "ok",
             "revision": station_verdict._SEQUENCE_REVISION,
+            "stable_lead": True,
             "valid": 3,
             "ranking": [{"model": PICK, "share": 0.94}],
         },
@@ -59,6 +60,20 @@ def _job(db, reason=q.STATION, *, items=("digital", "traceone"), at=START):
 def _save(db, job, *, legacy=False, end=DONE):
     ctx.seal(job, end, legacy=legacy)
     q.save(db, job)
+
+
+@pytest.mark.parametrize("bad", ["unstable", "missing", "previous"])
+def test_only_current_stable_digits_can_seed_a_numeric_check(db, bad):
+    job = _job(db, items=("digital",))
+    data = job["results"]["digital"]["data"]
+    if bad == "unstable":
+        data["stable_lead"] = False
+    elif bad == "missing":
+        data.pop("stable_lead")
+    else:
+        data["revision"] = station_verdict._PREVIOUS_SEQUENCE_REVISION
+    ctx.seal(job, DONE)
+    assert not job.get("daily_check")
 
 
 def _preview(

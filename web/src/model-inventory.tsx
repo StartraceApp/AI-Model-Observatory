@@ -50,6 +50,26 @@ type BalancedTrial = TrialCounts & {
   short_hits: number;
 };
 
+type ChannelCounts = {
+  n: number;
+  primary: number;
+  auxiliary: number;
+  combined: number;
+  gained: number;
+  lost: number;
+  both_wrong: number;
+};
+
+type Confusion = {
+  reported: string;
+  first: string;
+  n: number;
+  short_n: number;
+  primary: number;
+  auxiliary: number;
+  both: number;
+};
+
 type DailyAudit = AuditCounts & {
   version: string;
   total: number;
@@ -63,6 +83,9 @@ type DailyAudit = AuditCounts & {
   threads: number;
   preview_n: number;
   preview_hits: number;
+  preview_changed?: number;
+  preview_final_hits?: number;
+  channels?: { all?: ChannelCounts; zh_short?: ChannelCounts; confusions?: Confusion[] };
   rows: (AuditCounts & { model: string })[];
   lengths?: { band: "short" | "medium" | "long"; n: number; hits: number }[];
   calibration?: TrialCounts;
@@ -231,6 +254,78 @@ function AuditTrial({ trial }: { trial: TrialCounts & { used?: number } }) {
   );
 }
 
+function ChannelCheck({ channels }: { channels: DailyAudit["channels"] }) {
+  const en = useI18n().locale === "en";
+  const all = channels?.all;
+  if (!all?.n) return null;
+  const short = channels?.zh_short;
+  const misses = channels?.confusions;
+  const rows: [string, ChannelCounts][] = [[en ? "All paired replies" : "可对照回复", all]];
+  if (short?.n) rows.push([en ? "Short Chinese replies" : "普通中文短答", short]);
+  return (
+    <section className="audit-channels">
+      <h4>{en ? "Which score matched the receipt?" : "哪种评分认得更准？"}</h4>
+      <p>
+        {en
+          ? "Each row compares the same replies. A hit means the top match agreed with the final receipt."
+          : "只比较两路分数都能核实的回复。每行用同一批回复，首位与终稿回报一致算命中。"}
+      </p>
+      <table aria-label={en ? "Hits by scoring method" : "各评分方式命中条数"}>
+        <thead>
+          <tr>
+            <th scope="col">{en ? "Replies" : "回复范围"}</th>
+            <th scope="col">{en ? "Primary" : "主评分"}</th>
+            <th scope="col">{en ? "Auxiliary" : "辅助"}</th>
+            <th scope="col">{en ? "Combined" : "合并后"}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([label, row]) => (
+            <tr key={label}>
+              <th scope="row">{label}</th>
+              <td data-label={en ? "Primary" : "主评分"}>{row.primary}/{row.n}</td>
+              <td data-label={en ? "Auxiliary" : "辅助"}>{row.auxiliary}/{row.n}</td>
+              <td data-label={en ? "Combined" : "合并后"}>{row.combined}/{row.n}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p>
+        {en
+          ? `Compared with the primary score, combining corrected ${all.gained} and introduced ${all.lost} new errors. Both scores missed ${all.both_wrong}.`
+          : `相比只用主评分，合并后改对 ${all.gained} 条、改错 ${all.lost} 条。两路都没猜对的有 ${all.both_wrong} 条。`}
+      </p>
+      {!!misses?.length && (
+        <div className="audit-misses">
+          <h5>{en ? "Common differences · receipt → top match" : "常见分歧 · 终稿回报 → 指纹首位"}</h5>
+          {misses.map((m) => (
+            <div key={m.reported + "/" + m.first}>
+              <strong>{m.reported} <span>→</span> {m.first}</strong>
+              <span>
+                {en
+                  ? `${m.n} replies · ${m.short_n} short Chinese`
+                  : `${m.n} 条，其中普通中文短答 ${m.short_n} 条`}
+              </span>
+              <small>
+                {en
+                  ? `Also ranked it first · primary ${m.primary}, auxiliary ${m.auxiliary}, both ${m.both}`
+                  : `主评分也把它排第一的有 ${m.primary} 条，辅助评分 ${m.auxiliary} 条，两路都选它的有 ${m.both} 条。`}
+              </small>
+            </div>
+          ))}
+        </div>
+      )}
+      {!!short?.n && (
+        <small>
+          {en
+            ? "Short Chinese replies include 32–255 estimated tokens, excluding assisted turns and branches."
+            : "普通中文短答按本机估算长度 32–255 筛选，排除子代理参与和分支会话。"}
+        </small>
+      )}
+    </section>
+  );
+}
+
 function AuditSummary({ audit }: { audit: DailyAudit }) {
   const { locale } = useI18n();
   const en = locale === "en";
@@ -323,6 +418,20 @@ function AuditSummary({ audit }: { audit: DailyAudit }) {
       {(total > 0 || audit.short_context) && (
         <details>
           <summary>{en ? "Models and coverage" : "查看核对明细"}</summary>
+          <ChannelCheck channels={audit.channels} />
+          <p>
+            {preview_n > 0
+              ? en
+                ? `Among replies with a send-time preview, the first choice matched ${audit.preview_hits}/${preview_n} final receipts.`
+                : `其中 ${preview_n} 条保留了发送时预览，预览首位命中 ${audit.preview_hits} 条。`
+              : en
+                ? "No comparable send-time previews."
+                : "暂无可核对的发送时预览。"}
+            {preview_n > 0 && audit.preview_changed != null && audit.preview_final_hits != null &&
+              (en
+                ? ` The final ranking matched ${audit.preview_final_hits}/${preview_n}. The first choice changed on ${audit.preview_changed}.`
+                : `同一批终稿命中 ${audit.preview_final_hits} 条，页脚与终稿首位不同的有 ${audit.preview_changed} 条。`)}
+          </p>
           {audit.short_context && (
             <p>
               {en
@@ -395,15 +504,6 @@ function AuditSummary({ audit }: { audit: DailyAudit }) {
               ))}
             </ul>
           )}
-          <p>
-            {preview_n > 0
-              ? en
-                ? `Among replies with a send-time preview, the first choice matched ${audit.preview_hits}/${preview_n} final receipts.`
-                : `其中 ${preview_n} 条保留了发送时预览，预览首位命中 ${audit.preview_hits} 条。`
-              : en
-                ? "No comparable send-time previews."
-                : "暂无可核对的发送时预览。"}
-          </p>
           <small>
             {en
               ? `Missing receipts ${audit.missing} · Excluded ${audit.excluded} · Unscored ${audit.unscored}`

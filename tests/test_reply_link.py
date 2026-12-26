@@ -159,6 +159,67 @@ def test_stop_message_after_reply_before_task_complete(monitored_chat, monkeypat
     assert not stop_output(e)
 
 
+def test_stop_link_only_supplement_is_local_and_bound(monitored_chat, monkeypatch):
+    from amo import reply_snapshot
+    from amo.reply_link import stop_output
+
+    store, base = monitored_chat
+    thread, turn = base["session_id"], base["turn_id"]
+    url = reply_url(store, thread, turn)
+    receipt = {"detail_url": url, "reported_model": "demo"}
+    monkeypatch.setattr(reply_snapshot, "snapshot", lambda *a, **kw: receipt)
+    monkeypatch.setattr("amo.reply_link.time.sleep", lambda _: None)
+    monkeypatch.setattr("amo.reply_display.gray_names", lambda _: [])
+    event = {**base, "hook_event_name": "Stop", "prompt": "excluded"}
+    calls = []
+
+    def score(sid, tid, *, draft):
+        calls.append((sid, tid, draft))
+        return {
+            "detail_url": url,
+            "behavior_summary": {
+                "source": "inferred",
+                "weak": True,
+                "models": [{"name": "other", "percent": 31.8, "gray": False}],
+            },
+        }
+
+    monkeypatch.setattr(reply_snapshot, "draft_snapshot", score)
+    body = "这是一条独立的测试回复。"
+    link = f"[demo（配置）]({url})"
+    text = body + "\r\n\r\n" + link
+    e = dict(event, last_assistant_message=text)
+    assert stop_output(e) == {
+        "systemMessage": "AMO · 终稿型号头 demo · 指纹 other（31.8%） · 难以区分"
+    }
+    assert calls == [(thread, turn, body)]
+    calls.clear()
+    for sample in (
+        text.replace("demo（配置）", "demo（31.8%）"),
+        text.replace("demo（配置）", "回报 demo · 指纹 demo（31.8%）"),
+        text.replace("demo（配置）", "普通链接"),
+        text.replace(url, url + "0"),
+        link,
+    ):
+        assert "指纹" not in str(stop_output(dict(e, last_assistant_message=sample)))
+    assert not stop_output(dict(e, agent_type="subagent"))
+    assert not stop_output(dict(e, stop_hook_active=True))
+    assert not calls
+    receipt.pop("reported_model")
+    assert stop_output(e) == {"systemMessage": "AMO · 指纹 other（31.8%） · 难以区分"}
+    receipt["response_model"] = "body"
+    monkeypatch.setattr(reply_snapshot, "draft_snapshot", lambda *a, **kw: None)
+    assert stop_output(e) == {"systemMessage": "AMO · 终稿响应体 body"}
+
+    def fail(*a, **kw):
+        raise ValueError("invalid evidence")
+
+    monkeypatch.setattr(reply_snapshot, "draft_snapshot", fail)
+    assert stop_output(e) == {"systemMessage": "AMO · 终稿响应体 body"}
+    receipt["routing_conflict"] = True
+    assert "冲突" in stop_output(e)["systemMessage"]
+
+
 def test_footer_uses_one_clickable_line_for_this_turn(monitored_chat):
     store, base = monitored_chat
     thread = base["session_id"]

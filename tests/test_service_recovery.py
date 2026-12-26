@@ -162,3 +162,130 @@ def test_backoff_cap_and_generation(monkeypatch, tmp_path):
     assert not launches and not sleeps
     recovery.supervise(tmp_path, "current")
     assert sleeps == [2, 10, 30] and launches == [100, 101, 102]
+
+
+@pytest.fixture
+def lost_pair(tmp_path, monkeypatch):
+    from datetime import UTC, datetime
+
+    from amo import setup_options
+
+    if os.name != "nt":
+        pytest.skip("Windows shell")
+    monkeypatch.delenv("AMO_HOME", raising=False)
+    monkeypatch.setattr(recovery, "home", lambda: tmp_path)
+    monkeypatch.setattr(cli, "PORT", 18765)
+    monkeypatch.setattr(psutil, "pid_exists", lambda pid: False)
+    monkeypatch.setattr(psutil, "boot_time", lambda: time.time() - 3600)
+    monkeypatch.setattr(recovery, "_allowed", lambda root: True)
+    monkeypatch.setattr(setup_options, "_supported", lambda: True)
+    shell = []
+    monkeypatch.setattr(setup_options, "_shell", lambda *args: shell.append(args))
+    monkeypatch.setattr(
+        recovery.socket,
+        "socket",
+        lambda: nullcontext(SimpleNamespace(bind=lambda address: None)),
+    )
+    started = time.time() - 900
+    registration = {
+        "port": 18765,
+        "worker": [111, started],
+        "watcher": [222, started + 1],
+        "generation": "old",
+    }
+    recovery._save(tmp_path, registration)
+    (tmp_path / "process.json").write_text(
+        json.dumps({"port": 18765, "pid": 111, "created": started})
+    )
+    last = datetime.fromtimestamp(time.time() - 100, UTC).isoformat()
+    (tmp_path / "monitor-status.json").write_text(
+        json.dumps({"state": "running", "last_scan_at": last})
+    )
+    return tmp_path, registration, shell
+
+
+def test_concurrent_activity_asks_verified_login_shortcut_once(lost_pair):
+    root, _, shell = lost_pair
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        answers = list(pool.map(recovery.recover_on_activity, [root] * 8))
+    assert sum(answers) == 1
+    assert shell == [("Start", "Startup")]
+    assert not recovery.recover_on_activity(root)
+
+
+@pytest.mark.parametrize(
+    "condition",
+    [
+        "stop",
+        "clean",
+        "worker",
+        "watcher",
+        "young",
+        "unrelated",
+        "paused",
+        "lock",
+        "port",
+        "missing",
+        "fresh",
+        "retrying",
+        "busy",
+        "custom_home",
+        "wrong_install",
+        "corrupt",
+    ],
+)
+def test_activity_does_not_override_explicit_or_ambiguous_states(
+    lost_pair, monkeypatch, condition
+):
+    from amo import setup_options
+
+    root, record, shell = lost_pair
+    if condition == "stop":
+        recovery.disarm(root)
+    elif condition == "clean":
+        (root / "process.json").unlink()
+    elif condition in {"worker", "watcher"}:
+        monkeypatch.setattr(
+            psutil, "pid_exists", lambda pid: pid == record[condition][0]
+        )
+    elif condition == "young":
+        (root / "monitor-status.json").write_text(
+            json.dumps(
+                {"state": "running", "last_scan_at": "2001-01-01T00:00:00+00:00"}
+            )
+        )
+    elif condition == "unrelated":
+        recovery._save(root, dict(record, worker=[113, record["worker"][1]]))
+    elif condition == "paused":
+        monkeypatch.setattr(recovery, "_allowed", lambda root: False)
+    elif condition == "lock":
+        with recovery.lifecycle(root):
+            assert not recovery.recover_on_activity(root)
+            assert not shell
+            return
+    elif condition == "port":
+        monkeypatch.setattr(cli, "PORT", 19765)
+    elif condition == "missing":
+        (root / "monitor-status.json").unlink()
+    elif condition == "fresh":
+        (root / "monitor-status.json").write_text(
+            json.dumps({"state": "running", "last_scan_at": now()})
+        )
+    elif condition == "retrying":
+        recovery._save(root, dict(record, retrying=True))
+    elif condition == "busy":
+
+        def busy(address):
+            raise OSError("in use")
+
+        monkeypatch.setattr(
+            recovery.socket, "socket", lambda: nullcontext(SimpleNamespace(bind=busy))
+        )
+    elif condition == "custom_home":
+        monkeypatch.setenv("AMO_HOME", str(root))
+    elif condition == "wrong_install":
+        monkeypatch.setattr(setup_options, "_supported", lambda: False)
+    else:
+        (root / recovery.REGISTRY).write_text("[]")
+    assert not recovery.recover_on_activity(root)
+    assert not shell

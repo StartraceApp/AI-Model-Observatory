@@ -1,4 +1,4 @@
-"""Bounded, local fixed-prompt reference per monitor epoch, CLI and model."""
+"""Bounded local references for fixed and numeric probes by monitor epoch, CLI and model."""
 
 import json
 from datetime import UTC, datetime, timedelta
@@ -42,6 +42,116 @@ def summaries(db, version):
     }
 
 
+def _notify(store, db, job, epoch, state, stamp, risk):
+    """Lease at most one notice per episode, including its five-answer follow-up."""
+    kind = "same_name_change"
+    if (
+        state.get("active")
+        or epoch == "manual"
+        or kind not in monitor_alerts._allowed(store, db, epoch)
+    ):
+        return
+    monitor_alerts._save(
+        store,
+        db,
+        kind,
+        job["id"],
+        stamp,
+        "fixed_probe",
+        {"model": job["model"], "risk": risk},
+        [],
+        None,
+        datetime.fromisoformat(epoch),
+    )
+    state["active"] = True
+
+
+def _numeric_lead(job):
+    """Only the unambiguous, current-version decision sealed by the station."""
+    from .probe_context import VERSION
+    from .station_verdict import _SEQUENCE_REVISION
+
+    vote = job.get("daily_check") or {}
+    digital = ((job.get("results") or {}).get("digital") or {}).get("data") or {}
+    if (
+        job.get("status") in ("complete", "partial")
+        and (digital.get("revision") or job.get("revision")) == _SEQUENCE_REVISION
+        and vote.get("kind") in ("digital", "both")
+        and vote.get("version") == VERSION
+        and vote.get("observed_at") == job.get("finished_at")
+    ):
+        return q.model_id(vote.get("model"))
+
+
+def compare_numbers(store, db, job):
+    """Compare adjacent completed three-question probes, never ordinary replies.
+
+    Keep only a pointer to the last group. A missing, deleted or ambiguous
+    result breaks the chain. Do not look past it to pick a better reference.
+    """
+    version = job.pop("_digital_cli")
+    epoch = q.setting(db, "monitor_since") or "manual"
+    if epoch != "manual" and job["started"] < epoch:
+        return
+    model, stamp = job["model"], job["finished_at"]
+    key = "bg:numeric-check:" + store.key(epoch, model)
+    state = q.get(db, key)
+    if state.get("last") == job["id"]:
+        return
+    q.put(db, key, {"protocol": version, "last": job["id"], "updated": stamp})
+    if not version or not (current := _numeric_lead(job)):
+        return
+    if not _current(db, state, version):
+        return
+    previous = q.get(db, q.PREFIX + state["last"])
+    before = _numeric_lead(previous)
+    if (
+        not before
+        or previous.get("model") != model
+        or previous.get("finished_at") != state["updated"]
+        or state["updated"] >= job["started"]
+    ):
+        return
+    evidence = {"model": model, "prior_lead": before, "current_lead": current}
+    job["number_comparison"] = evidence
+    kind = "digital_preference_change"
+    if (
+        current != before
+        and epoch != "manual"
+        and kind in monitor_alerts._allowed(store, db, epoch)
+    ):
+        monitor_alerts._save(
+            store,
+            db,
+            kind,
+            job["id"],
+            stamp,
+            "numeric_probe",
+            evidence,
+            [],
+            None,
+            datetime.fromisoformat(epoch),
+        )
+
+
+def preview(store, db, job, version, rows):
+    """Inspect only the running station batch. Never persist a partial batch."""
+    epoch = q.setting(db, "monitor_since")
+    if not epoch or job.get("reason") != q.STATION or "continuity" not in job["items"]:
+        return
+    key = PREFIX + store.key(epoch, job["model"])
+    state = q.get(db, key)
+    if (
+        _current(db, state, version)
+        and state.get("last") != job["id"]
+        and not state.get("active")
+        and same_name.early_shift(state.get("base", []), rows)
+    ):
+        _notify(store, db, job, epoch, state, now(), "early")
+        if state.get("active"):
+            q.put(db, key, state)
+
+
 def observe(store, db, job, version, observations):
     """Commit together with the job. Never include answer features in the API."""
     n = same_name.WINDOW
@@ -69,6 +179,9 @@ def observe(store, db, job, version, observations):
     if len(rows) < n:
         state["pending"] = rows
         result.update(status="collecting", collected=len(rows))
+        if same_name.early_shift(base, rows):
+            result["risk"] = "early"
+            _notify(store, db, job, epoch, state, stamp, "early")
     else:
         state.pop("pending", None)
         if not base and result["recent"] >= 4:
@@ -78,22 +191,8 @@ def observe(store, db, job, version, observations):
         # the report only. Invalid observations never clear a previous alert.
         if result["status"] == "stable":
             state["active"] = False
-        if result["risk"] in ("repeated", "distribution") and not state.get("active"):
-            kind = "same_name_change"
-            if epoch != "manual" and kind in monitor_alerts._allowed(store, db, epoch):
-                monitor_alerts._save(
-                    store,
-                    db,
-                    kind,
-                    job["id"],
-                    stamp,
-                    "fixed_probe",
-                    {"model": model, "risk": result["risk"]},
-                    [],
-                    None,
-                    datetime.fromisoformat(epoch),
-                )
-                state["active"] = True
+        if result["risk"] in ("repeated", "distribution"):
+            _notify(store, db, job, epoch, state, stamp, result["risk"])
     result["baseline_at"] = state.get("baseline_at")
     state["summary"] = result
     # updated deliberately stays at the start of the oldest stored block, so

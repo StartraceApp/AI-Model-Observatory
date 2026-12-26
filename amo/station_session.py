@@ -97,6 +97,55 @@ def _trace(line):
     return json.loads(message[len(prefix) :])
 
 
+def _answer_identity(event):
+    """Only a completed assistant answer can identify its response body."""
+    meta = transport_metadata(event)
+    if not meta or meta["phase"] == "commentary" or meta["end_turn"] is False:
+        return None
+    parts = event["response"]["output"][-1]["content"]
+    if not parts or any(p["type"] != "output_text" for p in parts):
+        return None
+    digest = _hash("".join(p["text"] for p in parts))
+    return digest, None if meta.get("routing_conflict") else meta["model"]
+
+
+def probe_receipt(stderr, answer):
+    """One isolated exec per probe. Ambiguous or incomplete joins stay unknown."""
+    wanted = _hash(answer)
+    matches = {}
+    for line in stderr.splitlines():
+        if len(line) > _MAX_LINE or b"response.completed" not in line:
+            continue
+        try:
+            event = _trace(line)
+            if not isinstance(event, dict) or event.get("type") != "response.completed":
+                continue
+            body = event["response"]
+            rid = _identifier(body.get("id"))
+            if not rid or body.get("status") != "completed" or not body.get("output"):
+                continue
+            pair = _answer_identity(event)
+            if not pair:
+                continue
+            if rid in matches and matches[rid] != pair:
+                return None
+            matches[rid] = pair
+        except (
+            ValueError,
+            TypeError,
+            AttributeError,
+            KeyError,
+            IndexError,
+            RecursionError,
+        ):
+            continue
+    if len(matches) == 1:
+        digest, model = next(iter(matches.values()))
+        if digest == wanted:
+            return model
+    return None
+
+
 def _usage(data, keys):
     return tuple(
         v if type(v) is int and 0 <= v <= 10**8 else 0
@@ -134,16 +183,12 @@ class _Session:
         self.usage[rid] = _usage(
             body.get("usage") or {}, ("input_tokens", "output_tokens")
         )
-        meta = transport_metadata(event)
-        if not meta or meta["phase"] == "commentary" or meta["end_turn"] is False:
-            return
-        parts = body["output"][-1]["content"]
-        if not parts or any(p["type"] != "output_text" for p in parts):
+        evidence = _answer_identity(event)
+        if not evidence:
             return
         # Only a response body can name the model. Never substitute a request
         # label, an intermediate call, a header or a model's self-description.
-        evidence = (_hash("".join(p["text"] for p in parts)), meta["model"])
-        if meta.get("routing_conflict") or self.receipts.get(rid, evidence) != evidence:
+        if self.receipts.get(rid, evidence) != evidence:
             evidence = (evidence[0], None)
         self.receipts[rid] = evidence
         self.changed.set()

@@ -88,6 +88,7 @@ def seed(
     end = start + timedelta(seconds=15)
     chat = store.key("codex", "live", store.key(thread))
     r = {
+        "phase": phase,
         "training_message": "turn-" + str(n),
         "family_id": "family-" + str(n),
         "timing": {"started_at": start.isoformat()},
@@ -124,6 +125,224 @@ def seed(
             ),
         )
     return r
+
+
+def test_backend_change_and_return_need_no_behavior_or_new_requests(isolated):
+    from amo import background, probe_queue, reply_compare
+    from amo.engine import without_monitor_footer
+    from amo.reply_snapshot import format_snapshot
+
+    store, calls = isolated
+    with store.db(True) as db:
+        signals.prime_trend(db, START.isoformat(), signals.BACKEND_CURSOR)
+        background.configure(
+            db,
+            {
+                "drift_enabled": False,
+                "inference_enabled": False,
+                "rollouts_enabled": False,
+            },
+        )
+    a, b = "b" * 32, "7" * 32
+    for n, value in enumerate((a, a, b, None, a, b), 1):
+        seed(store, n, response_model="alpha", system_fingerprint=value)
+    results = alerts.update_alerts(store, START)
+    assert [v["kind"] for v in results] == [signals.BACKEND_CHANGE] * 3
+    assert [v["evidence"]["returning"] for v in results] == [False, True, True]
+    assert [v["evidence"]["from_fingerprint"] for v in results] == [a, b, a]
+    assert [v["evidence"]["to_fingerprint"] for v in results] == [b, a, b]
+    assert not calls and "PRIVATE" not in dump(results)
+    assert not alerts.update_alerts(Store(store.root), START)
+    assert len(alerts.pending_notifications(store, START)) == 3
+    assert not alerts.pending_notifications(store, START)
+    assert "之前见过" in toast._body(results[1]["kind"], results[1]["evidence"])
+    assert b not in toast._body(results[0]["kind"], results[0]["evidence"])
+    with store.db() as db:
+        assert not probe_queue.jobs(db)
+        assert probe_queue.options(db)["used"] == 0
+    with ExitStack() as stack:
+        index = ReadOnlyIndex(stack, store.root)
+        previous = reply_compare.previous_warning(
+            index, THREAD, "7", (START + timedelta(minutes=7)).isoformat()
+        )
+        assert previous == signals.BACKEND_CHANGE
+        result = {
+            "show_comparison": True,
+            "detail_url": "http://127.0.0.1:18765/#reply/" + "c" * 32,
+            "model_summary": {"source": "reported"},
+            "configured_model": "alpha",
+            "response_model": "alpha",
+            "previous_warning": previous,
+        }
+        line = format_snapshot(result)
+        assert "提示 上条后端指纹变化" in line and "⚠" not in line
+        assert without_monitor_footer("text\n" + line, "c" * 32) == "text"
+        assert "上条后端" not in format_snapshot(result | {"response_model": "beta"})
+    with store.db(True) as db:
+        db.execute("DELETE FROM replies WHERE id='5'")
+    assert len(alerts.list_alerts(store)) == 1
+    assert not alerts.update_alerts(store, START)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"system_fingerprint": None},
+        {"system_fingerprint": "bad id"},
+        {"response_model": None},
+        {"reported_models": ["b", "c"]},
+        {"response_header_model": "beta"},
+        {"request": None},
+        {"request": "beta"},
+        {"configured": "beta"},
+        {"routing_conflict": True},
+        {"fingerprint_conflict": True},
+        {"training_message": "turn-1"},
+        {"meta": {"mixed_configuration": True}},
+        {"meta": {"error_code": "error"}},
+        {"meta": {"reroute_count": 1}},
+        {"meta": {"background_main": False}},
+        {"meta": {"rollout_audited": False}},
+        {"thread": "other"},
+        {"phase": "partial"},
+    ],
+)
+def test_backend_alert_rejects_ambiguous_comparisons(isolated, change):
+    store, _ = isolated
+    with store.db(True) as db:
+        signals.prime_trend(db, START.isoformat(), signals.BACKEND_CURSOR)
+    seed(store, 1, response_model="alpha", system_fingerprint="fp_old")
+    seed(
+        store,
+        2,
+        **({"response_model": "alpha", "system_fingerprint": "fp_new"} | change),
+    )
+    assert not any(
+        item["kind"] == signals.BACKEND_CHANGE
+        for item in alerts.update_alerts(store, START)
+    )
+
+
+def test_backend_alert_is_quiet_on_upgrade_and_receipt_restart(isolated, monkeypatch):
+    from amo import background
+
+    store, _ = isolated
+
+    def observed(n):
+        seed(store, n, response_header_model="alpha", system_fingerprint=f"fp_test{n}")
+
+    def now(n):
+        monkeypatch.setattr(
+            alerts, "now", lambda: (START + timedelta(minutes=n)).isoformat()
+        )
+        monkeypatch.setattr(background, "now", alerts.now)
+
+    def update(n):
+        now(n)
+        return [
+            v
+            for v in alerts.update_alerts(store, START)
+            if v["kind"] == signals.BACKEND_CHANGE
+        ]
+
+    observed(1)
+    observed(2)
+    assert not update(3) and not update(4)
+    observed(5)
+    assert not update(6)
+    observed(7)
+    assert len(update(8)) == 1
+    with store.db(True) as db:
+        background.configure(db, {"receipts_enabled": False})
+    observed(9)
+    assert not update(10)
+    with store.db(True) as db:
+        background.configure(db, {"receipts_enabled": True})
+    observed(11)
+    assert not update(12)
+    observed(13)
+    assert len(update(14)) == 1
+
+
+@pytest.mark.parametrize(
+    ("case", "backed"),
+    [("agree", True), ("one_channel", False), ("mixed_basis", None), ("reused", None)],
+)
+def test_detail_crosscheck_reads_the_same_three_turns_only(
+    isolated, monkeypatch, case, backed
+):
+    from contextlib import closing
+
+    from fastapi.testclient import TestClient
+
+    from amo import multiturn, review_panel
+    from amo.api import create_app
+    from amo.fingerprint_trend import TRIO
+    from amo.multiturn import distribution, profile
+
+    store, _ = isolated
+    target, leader = TRIO[2], TRIO[0]
+    labels = [*TRIO, *(f"other-{i}" for i in range(31))]
+    catalog = {
+        "id": profile()["reference"],
+        "labels": labels,
+        "auxiliary": {"labels": labels, "version": 1, "weight": 0.4},
+    }
+    artifact = {
+        "source_version": "stable",
+        "labels": list(TRIO),
+        "artifact_sha256": "three-turn-" + case,
+        "ensemble": {"terms": {"id": TERMS}, "catalog": catalog},
+    }
+    for module in (multiturn, review_panel):
+        monkeypatch.setattr(module, "_reference_path", lambda _: store.root)
+        monkeypatch.setattr(module, "_load_snapshot", lambda _: ({}, artifact))
+    monkeypatch.setattr(signals, "_snapshot_for_reply", lambda *_: ({}, artifact))
+
+    def scores(index, key):
+        p = 0.8 + int(key) * 0.01
+        return sample(key) | {
+            "candidate_shares": dict(zip(TRIO, [p, 0.01, 0.99 - p], strict=True)),
+            "catalog_shares": distribution(dict.fromkeys(labels, 0) | {leader: 10.0}),
+        }
+
+    monkeypatch.setattr(signals, "match_stored", scores)
+    monkeypatch.setattr("amo.reply_similarity.match_stored", scores)
+    for n in range(1, 4):
+        ev = {
+            "id": catalog["id"],
+            "ranking": "uniform-v1",
+            "values": [9 + n] + [0] * 33,
+            "auxiliary": [10 + n] + [0] * 33,
+        }
+        if case == "one_channel" and n == 2:
+            ev["auxiliary"][0] = -1
+        seed(
+            store,
+            n,
+            request=target,
+            configured=target,
+            client="codex",
+            phase="final",
+            conflicts=[],
+            inference={},
+            response_model=None if case == "mixed_basis" and n == 2 else target,
+            features={
+                "catalog_evidence": ev,
+                "style_evidence": voice(1 if case == "reused" else n),
+            },
+        )
+    origin = "http://127.0.0.1:18765"
+    with closing(TestClient(create_app(store, 18765), base_url=origin)) as client:
+        client.headers["authorization"] = "Bearer " + store.pair(
+            store.pairing(), origin
+        )
+        detail = client.get("/api/records/3").json()
+    panel = detail["multi_check"]
+    assert panel["consensus"] == leader and panel["review_suggested"]
+    assert panel.get("review_backed") is backed
+    assert len(detail["catalog_shares"]) == 34 and "scores" not in panel
+    assert not alerts.list_alerts(store)
 
 
 def test_single_authoritative_mismatch_is_not_a_second_switch(isolated):
@@ -307,6 +526,7 @@ def test_preview_and_completed_streak_share_threshold_and_cache(isolated):
         {"reported_models": ["alpha", "beta"]},
         {"response_model": "alpha"},
         {"requested_models": ["alpha", "gamma"]},
+        {"request": None},  # Configuration alone must not bridge two observed requests.
         {"configured": "other"},
         {"family_id": "family-1"},
         {"thread": "different"},
@@ -319,6 +539,19 @@ def test_missing_or_conflicted_turn_breaks_streak(isolated, bad):
     seed(store, 2, **bad)
     seed(store, 3)
     assert not alerts.update_alerts(store, START)
+
+
+@pytest.mark.parametrize("request_name", [None, "alpha"])
+def test_three_fresh_turns_after_source_change_still_warn(isolated, request_name):
+    store, _ = isolated
+    seed(store, 1, request="alpha" if request_name is None else None)
+    for n in (2, 3):
+        seed(store, n, request=request_name)
+    assert not alerts.update_alerts(store, START)
+    seed(store, 4, request=request_name)
+    (alert,) = alerts.update_alerts(store, START)
+    assert alert["kind"] == KIND
+    assert alert["evidence"]["basis"] == ("requested" if request_name else "configured")
 
 
 def test_weak_or_different_prediction_breaks_streak(isolated, monkeypatch):

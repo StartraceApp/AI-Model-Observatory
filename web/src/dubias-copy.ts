@@ -167,13 +167,32 @@ export const dubiasCopy = {
   复测队列: "Retests",
   后端指纹: "Backend ID",
   后端指纹存在冲突: "Conflicting backend IDs",
-  未获取到后端指纹: "No backend fingerprint available",
+  "未获取到后端指纹，无法直接核对同名变更。":
+    "No backend fingerprint available. Changes under the same name cannot be checked directly.",
   按回复特征独立比对: "Based on reply features alone",
   "服务端返回的配置标识，单独变化不能证明换模。":
     "A configuration ID from the service. A change alone cannot prove a model switch.",
   新后端指纹: "New backend ID",
   型号连续不符: "Repeated model ID mismatch",
   行为指纹连续偏离: "Repeated behavior mismatch",
+  "回复特征异常 · 数字复测": "Unusual reply · Numeric retest",
+  "先复测，再提醒": "Confirm before alerting",
+  "发现新后端指纹或型号连续不符时，按下面勾选的项目复测。": "A new backend ID or repeated model mismatch runs the checks selected below.",
+  "回复特征异常时只发 3 道数字题，共用每日上限。结果稳定且与请求型号不符才提醒。": "An unusual reply runs three numeric prompts within the daily limit. A stable mismatch with the requested model triggers an alert.",
+  "自动复测或数字指纹已关闭，暂停筛查。": "Screening is paused. Enable automatic retests and numeric checks to resume.",
+  "请先开启后台监控、型号回执、回复指纹分析和变化监测。": "Enable background monitoring, model receipts, fingerprint analysis and change detection.",
+  "今日额度已用完，不会补测旧回复。": "Daily limit reached. Older replies will not start a test later.",
+  "没有独立数字参照的型号会跳过。服务端直接回报不符仍会提醒。": "Models without a distinct numeric reference are skipped. Server-reported mismatches still trigger direct alerts.",
+  复测相符: "Retest matched",
+  "今日已筛查 {n} 条回复": "Replies screened today · {n}",
+  "达到上限，跳过 {n} 次复测": "Skipped at the daily limit · {n}",
+  "缺少独立参照，跳过 {n} 次": "Skipped without a distinct reference · {n}",
+  "已有复测，跳过 {n} 次": "Skipped during another retest · {n}",
+  复测不符: "Retest mismatch",
+  证据不足: "Inconclusive",
+  "连续两条回复偏向同一候选，触发数字复测。": "Two replies favored the same alternative, triggering a numeric retest.",
+  "本条回复的特征超出常见范围，触发数字复测。": "An unusual reply triggered a numeric retest.",
+  "答卷或参照不足以确认差异，本次不提醒。": "The answers or references were inconclusive. No alert was sent.",
   手动发起: "Manual",
   待复测: "Queued",
   已排期: "Scheduled",
@@ -199,12 +218,17 @@ export const dubiasCopy = {
   "多次请求的回执不一致，无法合并判断。":
     "Responses reported inconsistent IDs. No combined verdict is available.",
   "有效回答 {n}/3": "{n}/3 valid",
+  "已解析 {n}/3": "{n}/3 parsed",
   "数列特征异常，无法给出可靠排名。":
     "Atypical number sequences. A ranking would be unreliable.",
   "仅显示参考排名，暂无可用的库内占比。":
     "Only rankings are available for these samples.",
   "百分比只在库内候选间分配。未收录的型号也可能与首选相似。":
     "Shares are relative to this bank. Unlisted models may also resemble the top candidate.",
+  "逐题剔除后，首选不稳定。以下排名仅供参考。":
+    "The leader is not consistent when one answer is left out. Treat this ranking as tentative.",
+  "检测到重复数字序列。请核对三份答卷，以下排名仅供参考。":
+    "Repeated number sequences detected. Check all three answers. Treat this ranking as tentative.",
   "换题会清空这三组回答。确认换题吗？":
     "Replace the prompts and clear all three responses?",
   "数字题生成失败。": "Could not generate prompts.",

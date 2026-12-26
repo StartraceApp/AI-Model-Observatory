@@ -5,6 +5,7 @@ import os
 import re
 from datetime import UTC, datetime, timedelta
 
+from .catalog_scope import CAPTIONS
 from .schema import Event, reply_body, scrub
 from .storage import Store, dump
 
@@ -15,14 +16,17 @@ _MODEL_PART = (
     r"（(?:\d{1,3}(?:\.\d)?%|服务端|配置|请求|推测|参考)）(?:【灰测】)?"
 )
 _ID_PART = r"[\w.:/-]{1,128}(?:【灰测】)?"
+_SCOPE_PART = "|".join(map(re.escape, CAPTIONS.values()))
 _COMPARISON_PART = re.compile(
+    rf"(?:{_SCOPE_PART})|库内最像 {_MODEL_PART}|"
     rf"(?:(?:近期双测|近期数字|近期TraceOne|综合参考) {_ID_PART}|近期专测分歧)|"
     rf"(?:(?:选择|配置|请求|回报|本轮回报|步骤回报|响应体) {_ID_PART}(?:、{_ID_PART})*|"
     rf"(?:指纹 )?{_MODEL_PART}|难以区分|弱倾向|回报未捕获|重启 Codex 接收回执|回执已关闭|回执未接入|回执入口异常|待终稿回执|后台离线|"
     r"⚠ (?:回报冲突|多个回报|回报不符|响应标识不符|配置不符|请求不符|指纹连续偏离)|"
-    r"⚠ 上条(?:回报不符|发生改道|响应标识不符|回报切换|疑似改道|指纹连续偏离)|"
+    r"⚠ 上条(?:回报不符|发生改道|响应标识不符|回报切换|疑似改道|指纹连续偏离|数字复测不符)|"
     r"提示 (?:上轮检测到)?多轮指纹偏离，建议核对|"
     r"提示 上轮回报与多轮指纹有差异，建议核对|"
+    r"提示 上条后端指纹变化|"
     rf"(?:新灰测|转正式) {_ID_PART}|上条首次出现灰测)"
 )
 
@@ -33,7 +37,12 @@ def _comparison_footer(line):
     parts = line[1:-1].split(" · ")
     # Unprefixed model percentages may follow the fingerprint lead, but
     # must not turn arbitrary link text into an apparent comparison line.
-    if any("（" in p for p in parts) and not any(p.startswith("指纹 ") for p in parts):
+    nearest = any(p.startswith("库内最像 ") for p in parts)
+    if nearest and not any(p in CAPTIONS.values() for p in parts):
+        return False
+    if any("（" in p for p in parts) and not any(
+        p.startswith(("指纹 ", "库内最像 ")) for p in parts
+    ):
         return False
     return any(
         p.startswith(
@@ -98,7 +107,7 @@ def _split_monitor_footer(text, reply):
         line = _CONSOLE_PADDING.sub("", original)
         # "提示 " intentionally separates a Chinese prefix from Chinese text.
         # Preserve it even if the terminal also split an adjacent marker.
-        line = re.sub(r"(?<= · 提示)(?=多轮指纹|上轮)", " ", line)
+        line = re.sub(r"(?<= · 提示)(?=多轮指纹|上轮|上条后端指纹变化)", " ", line)
         if _MONITOR_CAPTION.fullmatch(line) or _comparison_footer(line):
             return body.rstrip("\r\n"), line[1:-1]
     return text, None
@@ -120,13 +129,16 @@ def _caption_models(caption, labels):
     from .reply_display import CAPTION_LIMIT
 
     parts = caption.split(" · ")
-    start = next((i for i, part in enumerate(parts) if part.startswith("指纹 ")), None)
+    start = next(
+        (i for i, part in enumerate(parts) if part.startswith(("指纹 ", "库内最像 "))),
+        None,
+    )
     if start is None:
         return None
     shown = []
     for item in parts[start:]:
         match = _PREVIEW_SCORE.fullmatch(
-            item.removeprefix("指纹 ") if not shown else item
+            item.removeprefix("指纹 ").removeprefix("库内最像 ") if not shown else item
         )
         if not match:
             break

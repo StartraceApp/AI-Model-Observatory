@@ -9,8 +9,17 @@ import { once } from "node:events";
 // Windows can assign ephemeral ports a browser refuses to navigate to.
 async function browserAddress() {
   for (let attempt = 0; attempt < 20; attempt++) {
-    const socket = createServer().listen(0, "127.0.0.1");
-    await once(socket, "listening");
+    // Windows may hand out an entire run of low ports in sequence. After
+    // trying the OS choice, check a high loopback port for availability.
+    const port = attempt === 0 ? 0 : 49152 + Math.floor(Math.random() * 16384);
+    const socket = createServer().listen(port, "127.0.0.1");
+    try {
+      await once(socket, "listening");
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === "EADDRINUSE" || code === "EACCES") continue;
+      throw error;
+    }
     const address = socket.address();
     const closed = once(socket, "close");
     socket.close();

@@ -80,6 +80,59 @@ def test_same_cluster_distribution_and_isolated_vote_require_separate_evidence()
     assert single["risk"] == "isolated" and single["shifted"] == 1
 
 
+def test_early_signal_requires_distinct_consecutive_supported_answers(store):
+    from amo import monitor_notify
+
+    base = [row(digit=i) for i in range(5)]
+    a, b = [row(1, digit=i, outlier=True) for i in (2, 3)]
+    for invalid in (
+        [a],
+        [a, a],
+        [a, None],
+        [a, row(1)],
+        [a, row(2, outlier=True)],
+        [a, row()],
+        [None, a, b],
+        [a, b, a, b, a],
+    ):
+        assert not same_name.early_shift(base, invalid)
+    for invalid_base in (base[:4], base[:4] + [None], base[:4] + [a], [row(-1)] * 5):
+        assert not same_name.early_shift(invalid_base, [a, b])
+    assert same_name.early_shift(base, [a, b])
+    assert same_name.early_shift(base, [row(), a, b])
+    assert same_name.compare(base, [a, b])["status"] == "insufficient"
+    observe(store, "ref", base)
+    observe(store, "x", [a])
+    assert not monitor_alerts.list_alerts(store)
+    assert observe(store, "y", [b])["risk"] == "early"
+    (alert,) = monitor_alerts.list_alerts(store)
+    assert alert["evidence"] == {"model": MODEL, "risk": "early"}
+    assert "连续两份" in monitor_notify._body(alert["kind"], alert["evidence"])
+    for i in range(3):
+        final = observe(store, "rest" + str(i), [row()])
+    assert final["status"] == "changed" and final["risk"] == "repeated"
+    assert monitor_alerts.list_alerts(store) == [alert]
+    observe(store, "normal", base)
+    observe(store, "x2", [a])
+    observe(store, "y2", [b])
+    assert len(monitor_alerts.list_alerts(store)) == 2
+
+
+def test_early_signal_does_not_cross_versions_or_ignore_disabled_drift(store):
+    base = [row(digit=i) for i in range(5)]
+    a, b = [row(1, digit=i, outlier=True) for i in (2, 3)]
+    observe(store, "ref", base)
+    observe(store, "x", [a])
+    observe(store, "y", [b], version="v2")
+    assert not monitor_alerts.list_alerts(store)
+    with store.db(True) as db:
+        background.configure(db, {"drift_enabled": False})
+    observe(store, "ref-again", base)
+    observe(store, "x-new", [a])
+    observe(store, "y-new", [b])
+    assert not monitor_alerts.list_alerts(store)
+
+
 def test_four_valid_answers_still_require_five_attempts_on_each_side(store):
     four = [row()] * 4
     valid = four + [None]

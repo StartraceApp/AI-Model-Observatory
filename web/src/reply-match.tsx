@@ -63,6 +63,7 @@ export type ModelSummary = {
     | "reference"
     | "unknown";
   models: Model[];
+  catalog_scope?: { reason: keyof typeof scopeCopy };
   multiple_reports?: boolean;
   candidate_count?: number;
   weak?: boolean;
@@ -73,6 +74,46 @@ export function uncertaintyText(view: ModelSummary) {
   return view.tentative
     ? "弱倾向。几种评分的第一名相同，但领先幅度不足以确认型号。"
     : "难以区分，仅凭排名无法判断模型是否切换。";
+}
+
+const scopeCopy = {
+  unlisted_receipt: ["终稿型号未收录", "终稿回执中的型号不在本机目录中，可能是新型号。"],
+  unlisted_step: ["步骤型号未收录", "只有中间步骤回报了库外型号，终稿型号尚未确认。"],
+  unlisted_target: ["目标型号未收录", "请求或配置中的型号不在本机目录中。缺少终稿回执，不能据此确定实际型号。"],
+  unsupported: ["缺少文字样本", "目录中已有该型号，但缺少可供比对的文字样本。"],
+  atypical: ["可能是库外模型", "这条回复的文字特征明显偏离已有样本，仅凭文字无法确认新型号。"],
+  ambiguous: ["难以区分", "文字证据不足，无法确定是哪款模型。"],
+} as const;
+
+export function catalogScope(
+  row: Pick<ModelSummary, "catalog_scope">,
+  view?: ReturnType<typeof modelView>,
+) {
+  const reason = row.catalog_scope?.reason;
+  if (view?.sent || !reason || !Object.hasOwn(scopeCopy, reason)) return;
+  const [title, note] = scopeCopy[reason];
+  return { title, note, primary: view?.source === "inferred" && !view.picked };
+}
+
+export function ScopeNote({
+  scope, similar,
+}: {
+  scope: NonNullable<ReturnType<typeof catalogScope>>;
+  similar?: Model;
+}) {
+  const { t, locale } = useI18n();
+  return (
+    <div className="catalog-scope">
+      <p>{t(scope.note)}</p>
+      {scope.primary && similar?.percent != null && (
+        <p>
+          {t("库内相似度")} · <b>{similar.name}</b>
+          {similar.gray && <span className="match-gray">{t("【灰测】")}</span>}
+          {" "}{similar.percent.toLocaleString(locale, { maximumFractionDigits: 1 })}%
+        </p>
+      )}
+    </div>
+  );
 }
 
 export function recordSummary(r: Row): ModelSummary {
@@ -360,6 +401,7 @@ export function MatchPanel({
   const { source, models, ranked, display, picked, position } = view;
   const multiple = view.multiple_reports;
   const inferred = source === "inferred";
+  const scope = catalogScope(row, view);
   const lead = models[0];
   const nearby = models.slice(1);
   const kind = picked
@@ -368,11 +410,13 @@ export function MatchPanel({
         reported: multiple
           ? t("本轮服务端报告了多个型号")
           : t("服务端报告的模型"),
-        inferred: view.sent
-          ? t("发送时预览")
-          : view.caption
-            ? t("终稿指纹")
-            : t("指纹推测"),
+        inferred: scope?.primary
+          ? t("文字识别")
+          : view.sent
+            ? t("发送时预览")
+            : view.caption
+              ? t("终稿指纹")
+              : t("指纹推测"),
         configured: t("Codex 配置的模型"),
         requested: t("本轮请求的模型"),
         reference: t("参考模型"),
@@ -440,7 +484,7 @@ export function MatchPanel({
   return (
     <section
       className="match-panel"
-      aria-label={inferred && !picked ? t("推测模型") : kind}
+      aria-label={inferred && !picked && !scope ? t("推测模型") : kind}
       data-shares={canCompare}
     >
       <div className="match-main" key={row.id + source}>
@@ -473,7 +517,7 @@ export function MatchPanel({
           )}
         </div>
         <h2 className="match-main-title" aria-live="polite" aria-atomic="true">
-          {multiple ? (
+          {scope?.primary ? t(scope.title) : multiple ? (
             <ReportedNames models={models} />
           ) : (
             <span>
@@ -481,8 +525,8 @@ export function MatchPanel({
               {grayLabel(display)}
             </span>
           )}
-          {display?.percent != null && (
-            <strong key={display.percent} data-label={t("相对匹配度")}>
+          {!scope?.primary && display?.percent != null && (
+            <strong key={display.percent} data-label={scope ? t("库内相似度") : t("相对匹配度")}>
               {display.percent.toLocaleString(locale, {
                 maximumFractionDigits: 1,
               })}
@@ -491,7 +535,8 @@ export function MatchPanel({
           )}
         </h2>
         {view.sent && <CaptionNearby models={models} />}
-        {inferred && view.weak && !picked && (
+        {scope && <ScopeNote scope={scope} similar={view.catalog ? display : undefined} />}
+        {!scope && inferred && view.weak && !picked && (
           <p className="match-message">{t(uncertaintyText(view))}</p>
         )}
         {message && (

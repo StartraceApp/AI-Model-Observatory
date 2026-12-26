@@ -74,7 +74,7 @@ def behavior_summary(match, prediction=None, *, rollouts_enabled=True):
     )
 
 
-def preview(index, thread, record_id, result, draft):
+def preview(index, thread, record_id, result, draft, *, measured=None):
     """Use only completed, earlier turns and a locally measured draft."""
     requests = result.get("requested_models") or []
     if (
@@ -103,17 +103,23 @@ def preview(index, thread, record_id, result, draft):
     try:
         from .ml.features import extract
         from .monitor_signals import preview_warning
+        from .probe_queue import confirm_mode
         from .reply_similarity import add_text_evidence
         from .schema import reply_body
 
-        clean = reply_body(draft)
-        features = extract(clean)
-        path = index.db.execute("PRAGMA database_list").fetchone()[2]
-        if not path:
+        if index.db is None or confirm_mode(index.db):
             return False
-        from pathlib import Path
+        features = measured
+        if not features:
+            # Standalone callers may not have scored this draft yet.
+            from pathlib import Path
 
-        add_text_evidence(Path(path).parent, features, clean)
+            path = index.db.execute("PRAGMA database_list").fetchone()[2]
+            if not path:
+                return False
+            clean = reply_body(draft)
+            features = extract(clean)
+            add_text_evidence(Path(path).parent, features, clean)
         warning = preview_warning(
             index,
             thread,
@@ -150,6 +156,8 @@ _PREVIOUS = {
     "reported_reroute": "上条发生改道",
     "response_mismatch": "上条响应标识不符",
     "reported_switch": "上条回报切换",
+    "digital_retest_mismatch": "上条数字复测不符",
+    "backend_fingerprint_change": "上条后端指纹变化",
     "suspected_routing_change": "上条疑似改道",
     "suspected_fingerprint_mismatch": "上条指纹连续偏离",
     "fingerprint_trend": "上轮检测到多轮指纹偏离，建议核对",
@@ -194,6 +202,13 @@ def previous_warning(index, thread, current_id, started_at):
             (conversation, current_id, at, at, at),
         )
         kinds = {row[0] for row in rows}
+        if not kinds:
+            return None
+        from .monitor_alerts import TEXT_WARNINGS
+        from .probe_queue import confirm_mode
+
+        if confirm_mode(index.db):
+            kinds.difference_update(TEXT_WARNINGS)
         for kind in _PREVIOUS:
             if kind not in kinds:
                 continue
@@ -202,7 +217,7 @@ def previous_warning(index, thread, current_id, started_at):
                     continue
             elif not index.settings.get("receipts_enabled", True):
                 continue
-            if (kind.startswith("suspected_") or kind in _TREND_KINDS) and not (
+            if (kind in TEXT_WARNINGS or kind == "digital_retest_mismatch") and not (
                 index.settings["inference_enabled"] and index.settings["drift_enabled"]
             ):
                 continue
@@ -296,10 +311,14 @@ def comparison_caption(result):
                 "listening": "待终稿回执",
             }.get(result.get("receipt_connection"), "回报未捕获")
         )
-    if behavior.get("source") in ("inferred", "reference"):
-        parts.append("指纹 " + model_caption(behavior))
-    elif summary["source"] in ("inferred", "reference"):
-        parts.append("指纹 " + model_caption(summary))
+    from .catalog_scope import caption
+
+    scope = caption(result)
+    if scope:
+        parts.append(scope)
+    lead = behavior if behavior.get("source") in ("inferred", "reference") else summary
+    if lead["source"] in ("inferred", "reference"):
+        parts.append(("库内最像 " if scope else "指纹 ") + model_caption(lead))
     if recent := result.get("probe_check"):
         if recent.get("kind") == "conflict":
             parts.append("近期专测分歧")
@@ -334,11 +353,14 @@ def comparison_caption(result):
         if prior == "gray_model_observed":
             if not gray:
                 parts.append(_PREVIOUS[prior])
+        elif prior == "backend_fingerprint_change":
+            if not any(part.startswith("⚠ ") for part in parts):
+                parts.append("提示 " + _PREVIOUS[prior])
         elif prior not in _TREND_KINDS and not any(
             part.startswith("⚠ ") for part in parts
         ):
             parts.append("⚠ " + _PREVIOUS[prior])
-    if not any(part.startswith("⚠ ") for part in parts):
+    if not any(part.startswith(("⚠ ", "提示 ")) for part in parts):
         if result.get("fingerprint_trend") and not (reports or body):
             parts.append("提示 多轮指纹偏离，建议核对")
         elif prior in _TREND_KINDS:

@@ -1334,6 +1334,7 @@ export function Preferences({
                     plan.traceone,
                     plan.digital,
                     plan.tokenizer,
+                    plan.screening,
                   ].join("-")}
                   traceAvailable={!!probes.data?.traceone}
                   config={plan}

@@ -1,11 +1,34 @@
 // Per-reply comparisons use the same language catalogue as the monitor.
 export const reportCopy = {
+  文字识别: "Text analysis",
+  库内相似度: "Catalog similarity",
+  终稿型号未收录: "Unlisted final model",
+  "终稿回执中的型号不在本机目录中，可能是新型号。":
+    "The final receipt names a model outside the local catalog. It may be new.",
+  步骤型号未收录: "Unlisted step model",
+  "只有中间步骤回报了库外型号，终稿型号尚未确认。":
+    "Only an intermediate step reported an unlisted model. The final model is unconfirmed.",
+  目标型号未收录: "Unlisted target model",
+  "请求或配置中的型号不在本机目录中。缺少终稿回执，不能据此确定实际型号。":
+    "The requested or configured model is absent from the local catalog. Without a final receipt, the actual model remains unknown.",
+  缺少文字样本: "Missing text samples",
+  "目录中已有该型号，但缺少可供比对的文字样本。":
+    "The catalog lists this model but lacks text samples for comparison.",
+  可能是库外模型: "Possibly outside the catalog",
+  "这条回复的文字特征明显偏离已有样本，仅凭文字无法确认新型号。":
+    "This reply differs substantially from the reference texts. Wording alone cannot confirm a new model.",
+  "文字证据不足，无法确定是哪款模型。":
+    "The text provides too little evidence to identify the model.",
   "难以区分": "Inconclusive",
   "弱倾向": "Tentative",
   "弱倾向。几种评分的第一名相同，但领先幅度不足以确认型号。":
     "Tentative. The scoring methods agree on the leader, but its lead is too small to identify the model.",
   "难以区分，仅凭排名无法判断模型是否切换。": "Inconclusive. The closest text match cannot establish a model switch.",
   实验对照: "Experimental comparison",
+  "主、辅评分连续三轮都更支持这款型号。建议核对回执，不能据此确认换模。":
+    "Both scores favored this model over the declared one for three turns. Check the receipt. This does not establish a switch.",
+  "三轮参考与声明型号不同，其他评分未一致支持这一结果。":
+    "The three-turn result differs from the declared model. Other scores do not consistently support it.",
   "连续三轮与声明型号有差异，建议核对回执。仅供参考。":
     "Three turns differ from the declared model. Check the receipt. This is an experimental finding.",
   "对照最近几轮回复，看看最像的型号是否一致。": "See whether the same model ranks first across recent replies.",

@@ -27,7 +27,7 @@ _COLUMNS = """r.id,r.conversation_id,r.phase,r.review,r.observed_at,r.updated_at
     '$.metadata.background_main','$.metadata.rollout_audited','$.metadata.branched_history',
     '$.features.usable_tokens','$.features.style_evidence','$.routing_conflict',
     '$.response_header_model','$.metadata.model_slug','$.metadata.resolved_model_slug',
-    '$.fingerprint_conflict','$.metadata.receipt_audited') AS fields"""
+    '$.fingerprint_conflict','$.metadata.receipt_audited','$.system_fingerprint') AS fields"""
 _FIELDS = (
     "started",
     "turn",
@@ -53,6 +53,7 @@ _FIELDS = (
     "resolved",
     "fingerprint_conflict",
     "receipt_audited",
+    "backend_id",
 )
 _LIMIT = 64
 _RUN = 3
@@ -60,6 +61,8 @@ _KIND = "suspected_fingerprint_mismatch"
 _TREND = "fingerprint_trend"
 _REPORTED_TREND = "reported_fingerprint_trend"
 _REPORTED_CURSOR = "bg:reported-fingerprint-trend-v1"
+BACKEND_CURSOR = "bg:backend-fingerprint-v1"
+BACKEND_CHANGE = "backend_fingerprint_change"
 _WINDOW = 12
 _CURSOR = "bg:fingerprint-trend-v1"
 _cache = OrderedDict()
@@ -331,6 +334,7 @@ def _run(current, previous):
         if (
             not score
             or item["name"] != current["name"]
+            or item["basis"] != current["basis"]
             or score["name"] != candidate
             or score["version"] != version
             or item["style"]["id"] != current["style"]["id"]
@@ -429,6 +433,89 @@ def _warning(index, current, conversation, rid, at, since, activation, pending=(
     return kind, details, refs
 
 
+def _backend_changes(rows, since, until):
+    """Compare terminal IDs within one uninterrupted conversation and request.
+
+    No style score or probe is involved. A missing ID on an otherwise
+    compatible turn is a gap. It establishes neither a switch nor a return.
+    """
+    from .reply_transport import system_fingerprint
+
+    streams = {}
+    for row in rows:
+        thread = row["conversation_id"]
+        model = _request(row["request"], row["requests"])
+        if (
+            not thread
+            or not _valid_turn(row, since, until)
+            or not model
+            or any(
+                row[k]
+                for k in (
+                    "conflicts",
+                    "reports",
+                    "routing_conflict",
+                    "fingerprint_conflict",
+                    "reroute",
+                    "error",
+                    "mixed",
+                    "branched",
+                )
+            )
+            or any(
+                row[k] and row[k] != model
+                for k in (
+                    "configured",
+                    "reported",
+                    "header",
+                    "response",
+                    "slug",
+                    "resolved",
+                )
+            )
+        ):
+            streams.pop(thread, None)
+            continue
+        previous, known = streams.get(thread, (None, set()))
+        if previous and previous["model"] != model:
+            streams.pop(thread, None)
+            previous, known = None, set()
+        value = system_fingerprint(row["backend_id"])
+        if not value or not (row["response"] or row["header"]):
+            continue
+        if previous and (
+            previous["turn"] == row["turn"]
+            or previous["end"] >= _instant(row["started"])
+        ):
+            streams.pop(thread, None)
+            continue
+        if previous and previous["value"] != value:
+            yield (
+                BACKEND_CHANGE,
+                row["turn"],
+                row["updated_at"],
+                "response_metadata",
+                {
+                    "model": model,
+                    "returning": value in known,
+                    "from_fingerprint": previous["value"],
+                    "to_fingerprint": value,
+                },
+                [previous["id"], row["id"]],
+            )
+        known.add(value)
+        streams[thread] = (
+            {
+                "model": model,
+                "value": value,
+                "end": _instant(row["updated_at"]),
+                "turn": row["turn"],
+                "id": row["id"],
+            },
+            known,
+        )
+
+
 def prepare_alerts(store, db, since, current, allowed, catalog):
     """Bound work to recent anchors. Read direct predecessors, even if ineligible."""
     index = SimpleNamespace(db=db, key=store.key, settings=store.settings(db))
@@ -448,7 +535,10 @@ def prepare_alerts(store, db, since, current, allowed, catalog):
     reported_activation = (
         reported_trend_since(db) if _REPORTED_TREND in allowed else None
     )
-    for row in reversed(list(rows)):
+    rows = list(rows)[::-1]
+    if BACKEND_CHANGE in allowed and (active := trend_since(db, BACKEND_CURSOR)):
+        pending.extend(_backend_changes(rows, max(since, active), current))
+    for row in rows:
         if not _valid_turn(row, since, current):
             continue
         check_gray = "gray_model_observed" in allowed and row["audited"] == 1

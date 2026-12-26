@@ -53,6 +53,18 @@ def test_gate_accepts_real_gains_and_nulls_are_misses():
     assert report["groups"]["cli"]["n"] == 8
 
 
+@pytest.mark.parametrize("absent", [True, False])
+def test_complete_rankings_alone_do_not_establish_api_coverage(absent):
+    data = base()
+    if absent:
+        data = [item for item in data if item["truth"] != LABELS[-1]]
+    else:
+        next(item for item in data if item["truth"] == LABELS[-1])["new"] = None
+    report = evaluate(data, LABELS)
+    assert "api:incomplete_coverage" in report["failures"]
+    assert not report["passed"]
+
+
 def test_missing_a_difficult_model_cannot_pass():
     data = [r for r in base() if r["truth"] != FOCUS[1]]
     report = evaluate(data, LABELS)
@@ -83,6 +95,33 @@ def test_cannot_hide_losses_or_dilute_precision():
     assert hide["failures"] == ["cli_zh_short:clear_hits_down"]
     gone = evaluate(base() + [row("drop", True, None, old_weak=False)], LABELS)
     assert "cli_zh_short:clear_precision_down" in gone["failures"]
+
+
+@pytest.mark.parametrize("source", ["multi", "local"])
+def test_long_or_english_gains_cannot_mask_short_zh_loss(source):
+    data = base() + [
+        row("short", True, False, source=source),
+        row("long", False, True, source=source, tokens=256),
+        row("english", False, True, source=source, language="en"),
+    ]
+    report = evaluate(data, LABELS)
+    group = report["groups"][source]
+    assert (group["gained"], group["lost"]) == (2, 1)
+    assert f"{source}_zh_short:{FOCUS[0]}:hits_down" in report["failures"]
+    assert not report["passed"]
+
+
+def test_wrong_to_wrong_flip_cannot_hide_other_models_entering_the_trio():
+    mistake = row("other", False, False, truth=LABELS[-1], source="multi")
+    mistake["old"] = [LABELS[-2], *LABELS[:-2], LABELS[-1]]
+    report = evaluate(base() + [mistake], LABELS)
+    group = report["groups"]["multi_zh_short"]
+    assert group["old"] == group["new"] == 0
+    assert group["old_other_as_focus"] == 0 and group["new_other_as_focus"] == 1
+    assert "multi_zh_short:other_as_focus_up" in report["failures"]
+    assert not report["passed"]
+    mistake["new"], mistake["old"] = mistake["old"], mistake["new"]
+    assert evaluate(base() + [mistake], LABELS)["passed"]
 
 
 @pytest.mark.parametrize("source", ["multi", "local", "api"])

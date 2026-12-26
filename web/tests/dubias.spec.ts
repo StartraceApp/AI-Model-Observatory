@@ -256,6 +256,7 @@ test("number challenges, explicit consent and independent tokenizer retests", as
     limit: 1,
     used: 0,
     remaining: 1,
+    screen_activity: { checked: 12, limited: 0, unsupported: 1, busy: 0 },
     ready: true,
     reason: null,
     channel: "codex_cli",
@@ -285,6 +286,7 @@ test("number challenges, explicit consent and independent tokenizer retests", as
     input_tokens: 12452,
     output_tokens: 1556,
     digital,
+    number_comparison: { model: job.model, prior_lead: job.model, current_lead: job.model },
     tokenizer: { status: "ok", family: "o200k_base", calls: 12, match: true },
   };
   const state = {
@@ -314,7 +316,21 @@ test("number challenges, explicit consent and independent tokenizer retests", as
       tokenizer_classes: 3,
     },
     config,
-    jobs: [finished, job],
+    jobs: [
+      finished,
+      {
+        ...job,
+        id: "f".repeat(32),
+        model: "gpt-6.2-astra",
+        reason: "text_screen",
+        status: "complete",
+        screen_method: "repeated",
+        screen_result: "mismatch",
+        calls: 3,
+        digital,
+      },
+      job,
+    ],
   };
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("request", (r) => {
@@ -418,6 +434,7 @@ test("number challenges, explicit consent and independent tokenizer retests", as
     await history.locator("summary").click();
     await expect(page.locator(".probe-receipt")).toContainText("托盘");
     await expect(queue).toContainText("分词器与请求型号相符");
+    await expect(queue).toContainText("和上次一样，数字题最像 gpt-6.2-sol");
     await expect(queue).toContainText("12,452");
     await expect(queue.getByRole("link").first()).toHaveAttribute(
       "href",
@@ -430,12 +447,31 @@ test("number challenges, explicit consent and independent tokenizer retests", as
     await expect(budget).not.toContainText("今日自动复测");
     await expect(access.locator(".probe-warning")).toHaveCount(0);
     await access.getByLabel("发现异常时自动复测").check();
+    const confirmFirst = access.getByLabel("先复测，再提醒");
+    await expect(confirmFirst).not.toBeChecked();
+    await confirmFirst.check();
+    await expect(access).toContainText("只发 3 道数字题");
+    await access.getByLabel("自动检测数字指纹").uncheck();
+    await expect(access).toContainText("暂停筛查");
+    await expect(confirmFirst).toBeChecked();
+    await access.getByLabel("自动检测数字指纹").check();
+    await expect(access).not.toContainText("暂停筛查");
     await access.locator("select").selectOption("2");
     await expect(access).toContainText("30 次请求");
     expect(writes).toEqual([]);
     await checkWidths(320, 375, 768, 980, 1440);
     await screenshot("consent");
     await button("确认自动复测").click();
+    await expect(confirmFirst).toBeChecked();
+    await expect(access).toContainText("今日已筛查 12 条回复");
+    await expect(access).toContainText("缺少独立参照，跳过 1 次");
+    const screenJob = queue.locator(".probe-job").filter({ hasText: "复测不符" });
+    await screenJob.locator("summary").click();
+    await expect(screenJob).toContainText("已调用 3 次");
+    await expect(screenJob).toContainText("不能证明原回复换模");
+    await expect(screenJob).toContainText("连续两条回复");
+    await expect(screenJob.getByRole("button", { name: "复测此项" })).toHaveCount(0);
+    await screenshot("screened-retest");
     await expect(page.locator(".probe-manual-run")).toContainText(
       "使用 Codex 订阅，最多发送 15 次请求。",
     );
@@ -456,6 +492,7 @@ test("number challenges, explicit consent and independent tokenizer retests", as
           enabled: true,
           auto: true,
           digital: true,
+          screening: true,
           tokenizer: true,
           limit: 2,
         },

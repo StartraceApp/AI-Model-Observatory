@@ -4,11 +4,13 @@
 
 ## 随包数据
 
-本版固定 [Ikaleio/dubias 的 a948d008 提交](https://github.com/Ikaleio/dubias/tree/a948d008d14359abe101cb0945b7f27c524a62ba)，遵循 [MIT 许可证](../third_party/dubias/LICENSE)。采用 Python SDK lmfpd 0.4.0 和 [lmfpd-data 0.0.1797796594110](https://www.npmjs.com/package/lmfpd-data/v/0.0.1797796594110) 的对应检测器。2026 年 12 月 18 日的库包含 84 个候选、4,069 份回答对应的参考特征、62 种分词器和 72 个候选探针。部分候选合并了多款相近型号。
+本版固定 [Ikaleio/dubias 的 fec1f13a 提交](https://github.com/Ikaleio/dubias/tree/fec1f13a4a747eddbe6b787dd07d4d70a6eb5c08)，遵循 [MIT 许可证](../third_party/dubias/LICENSE)。采用 Python SDK lmfpd 0.4.0 和 [lmfpd-data 0.0.1797940686959](https://www.npmjs.com/package/lmfpd-data/v/0.0.1797940686959) 的对应检测器。2026 年 12 月 22 日的库包含 89 个候选、4,285 份回答对应的参考特征、62 种分词器和 72 个候选探针。部分候选合并了多款相近型号。
+
+本次新增 Claude Opus 5.6、Claude Sonnet 5.6、Mistral 5 Flash、Mistral 5 Nano 和 Kimi K3.2 Flash。原有 84 个候选的型号、显示名称、家族和参考数逐项一致。日常回复仍按完整的 34 款文字参考库评分。
 
 - `amo/dubias_vendor` 保留上游评分器、解码器、特征处理、类型、挑战生成和题面模板。仅将题面资源定位到实际包名，省去上游在线下载和远端调用逻辑。
 - `third_party/dubias/shared_detector.bin` 是上游完整的冻结检测器，包含参考数字序列、样本特征和校准参数。配套 `bank.json` 从上游元数据提取型号、家族和样本数。评分器先比较数字分布与位置，再按重复间隔、相邻数字的变化、三份回答之间的差异等特征，重新排列前四个候选。两个步骤共用原来的三道题。
-- `tokenizer_bank.json` 是原版探针、计数与模型别名库。`amo/dubias_tokenizer.py` 用 NumPy 实现上游 [后验估计](https://github.com/Ikaleio/dubias/blob/a948d008d14359abe101cb0945b7f27c524a62ba/shared/tokenizer-posterior.ts) 和 [选题流程](https://github.com/Ikaleio/dubias/blob/a948d008d14359abe101cb0945b7f27c524a62ba/shared/tokenizer-probe.ts)。
+- `tokenizer_bank.json` 是原版探针、计数与模型别名库。`amo/dubias_tokenizer.py` 用 NumPy 实现上游 [后验估计](https://github.com/Ikaleio/dubias/blob/fec1f13a4a747eddbe6b787dd07d4d70a6eb5c08/shared/tokenizer-posterior.ts) 和 [选题流程](https://github.com/Ikaleio/dubias/blob/fec1f13a4a747eddbe6b787dd07d4d70a6eb5c08/shared/tokenizer-probe.ts)。
 
 开发目录使用 `third_party/dubias/`。Windows 发行包将该目录内的五个文件一起放在 `models/dubias/`。两个位置共用同一份 [SHA-256 清单](../third_party/dubias/manifest.json)。仅当开发目录不存在时才查找发行包目录，若文件损坏则停止加载。程序首次加载时核对固定的清单摘要、每份文件、模型顺序、参考数量、生成时间和校准参数。文本摘要统一按 LF 验证，二进制按原始字节验证。
 
@@ -18,10 +20,18 @@
 
 1. `info()` 返回经校验的模型列表、版本、样本数、探针数及二进制摘要。
 2. `challenges()` 生成三道多语言随机题，每题含 `id`、`prompt` 和目标个数 `count`，目标在 292 至 332 之间且各不相同。调用方按原顺序取三份回答。
-3. `analyze(questions, answers)` 按上游严格规则计分。每份至少需要 80 个且达到要求数量的 55%，超过目标的部分不计分。返回有效份数 `valid`、解析数量 `counts` 和参考库版本 `revision`。有效回答不足时为 `insufficient`，序列形态异常时为 `atypical`，这两种都不排名。成功时 `status=ok`，`ranking` 按原始分数 `score` 降序排列。`share` 是在 84 个候选内部校准的相对份额，所有候选相加为 1。未收录的型号也可能得到高分。
+3. `analyze(questions, answers)` 按上游严格规则计分。每份至少需要 80 个且达到要求数量的 55%，超过目标的部分不计分。返回有效份数 `valid`、解析数量 `counts` 和参考库版本 `revision`。有效回答不足时为 `insufficient`，序列形态异常时为 `atypical`，这两种都不排名。成功时 `status=ok`，`ranking` 按原始分数 `score` 降序排列。`share` 是在 89 个候选内部校准的相对份额，所有候选相加为 1。未收录的型号也可能得到高分。
 4. `probe_tokenizer(count_tokens, model, max_calls=12)` 调用同步回调 `count_tokens(prompt: str) -> int`。回调只接收探针文本，返回该请求实际报告的完整输入 token 数，不能用输出 token 或估算值代替。预算包含开头与结尾两次基线测量，默认至多 12 次，上限 22 次。预算低于 6 时不调用。回调异常直接抛给调用方，检测器不会自动重试。
 
 分词器结果中，`kind=exact` 表示最像已知类别，`related` 表示像某类的未收录变体，`unknown` 表示未识别。类别在 `family`，该判断对应的概率在 `share`。`claim_share` 针对声明型号的预期分词器计算。仅当类别为 `exact` 且概率至少 90% 时才给出一致性判断。此时声明型号的概率至少为 90% 则 `match` 为真，至多 10% 则为假。其他情况或型号映射未知时为空。
+
+### 怎样理解首选稳定性
+
+三份答卷有效时，星鉴先检查实际参与评分的数字。如果两份完全相同，或较短的一份完整出现在另一份的开头，结果标为 `repeated_sequence`。重复答卷只保留原始排名，不参与确认、提醒或跨次分布比较。只重合几个开头数字不会触发这项限制。
+
+三份数字序列互异时，星鉴用原答卷再做三次本地比较，每次剔除不同的一题。只有每次剩下的两题都把原首选单独排在第一位，`stable_lead` 才为真。复核不增加请求、不会重排候选，也不会保留原答卷。
+
+体检站展示原始首选。新版数字指纹要成为单项线索，还须超过库内总份额的一半、通过稳定性检查且能够区分单个型号。首选不稳定时，不能用它建立数字对照基线或佐证 TraceOne。两者冲突时仍报告冲突。历史 84 类体检报告保留当时的判读，不能与新版直接比较。
 
 ## 输入计数不稳定时
 
@@ -39,16 +49,19 @@ Codex 封装中的固定前后缀会随基线一起扣除。离线给 62 类探�
 
 ## 复核和更新
 
-按[上游报告](https://github.com/Ikaleio/dubias/blob/a948d008d14359abe101cb0945b7f27c524a62ba/holdout/report/latest.json)选中的尝试序号，逐组回放[公开答卷](https://github.com/Ikaleio/dubias/blob/a948d008d14359abe101cb0945b7f27c524a62ba/holdout/samples.jsonl)。仅将每组三个目标数量和三份数字回答交给评分器，再与上游的型号标签和前三名核对。
+按[上游报告](https://github.com/Ikaleio/dubias/blob/fec1f13a4a747eddbe6b787dd07d4d70a6eb5c08/holdout/report/latest.json)选中的尝试序号，逐组回放[公开答卷](https://github.com/Ikaleio/dubias/blob/fec1f13a4a747eddbe6b787dd07d4d70a6eb5c08/holdout/samples.jsonl)。仅将每组三个目标数量和三份数字回答交给评分器，再与上游的型号标签和前三名核对。用[上版检测器](https://github.com/Ikaleio/dubias/tree/a948d008d14359abe101cb0945b7f27c524a62ba)重打同一批答卷，未入库的型号也计入分母。
 
 | 对照范围 | 结果 |
 | --- | --- |
-| 新版 168 个完整组 | 156 组首选正确，12 组错误。165 组的前三名包含标注型号。全部 168 组的前三名顺序与上游一致，份额最大绝对误差小于 0.000000000001。 |
-| 与[旧版](https://github.com/Ikaleio/dubias/blob/63661b98e1581599a4b3483aa328bba97e4483e9/holdout/report/latest.json)共用的 166 组 | 同样本、同尝试序号。首选正确由 152 组变为 154 组，4 组改对、2 组改错。配对精确 McNemar 检验双侧 p = 0.6875，数据不足以证明普遍提升。 |
-| 体检站的额外核对 | 数字单项可见全部 168 个原始首选。另给出 162 条单项线索，其中 152 对、10 错。其余 6 组暂缓具体判断。 |
-| 上游首次尝试 | 计划 170 组中首次仅 103 组答齐，94 组首选正确。完整组的 92.9% 无法代表一次发题的成功率。 |
+| 上游选定的 178 个完整组 | 原始首选正确由 156 组增至 166 组，前三命中由 165 组增至 174 组。新版前三顺序与上游全部一致，份额最大绝对误差小于 0.000000000001。另两组未答齐。 |
+| 原有型号与新增型号 | 原有 168 组首位均为 156 组正确，前三从 165 降到 164。新增五款的 10 组全部命中，每款只有两组。 |
+| 体检站的数字单项线索 | 旧版 152 对、15 错、11 组暂缓。新版只用多数和共享组规则时 162 对、11 错、5 组暂缓。复核后 146 对、1 错、31 组暂缓，所有原始首选仍可查。 |
+| 每题最早记录的尝试 | 计划 180 组，仅 109 组首次答齐。原始首选正确由 94 组增至 101 组，新增型号贡献 6 组。新版单项线索 87 对、2 错，20 组暂缓。四组的首次记录编号并非 1。 |
+| 同题的其他答卷 | 排除与选定答卷内容重复的样本后，逐题取最早的其他合格答卷，可组成 25 组。原始首选 16 对，稳定性复核后 5 对、5 错、15 组暂缓。难题仍可能反复误判。 |
 
 本次核对仅针对公开数字专用题。同一批答案用于核实实现，不能当作全新盲测。TraceOne 和 Dubias 的公开组没有共同的实测会话，无法由两张表估算综合体检、同名灰测或日常聊天的准确率。
+
+另用上述 178 组和已存档的 128 组公开答卷检查重复回传。每组分别模拟三份完全相同、其中两份相同、以及同一份按两个目标长度截取，共 918 个情形。11 个原本就不可评分，其余 907 个均识别出重复。增加重复检查前有 798 次型号判断，其中 40 次判错。检查后无一用重复序列确认型号。306 组原样答卷的每一项排名、份额与判定均未变化。这项检查只验证重复输入的处理，不代表正常答卷的错误率。
 
 离线运行 `python -m pytest -q tests/test_dubias.py tests/test_station_verdict.py`。测试使用上游一组三份公开数字序列核对校准排名，用样本库中的计数核对探针顺序、份额、预算和异常处理，并验证新旧版本的判读规则。
 

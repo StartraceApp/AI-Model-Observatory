@@ -3,17 +3,18 @@
 import hashlib
 import json
 from functools import lru_cache
+from itertools import combinations
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "third_party" / "dubias"
 if not DATA.exists():
     DATA = ROOT / "models" / "dubias"
-MANIFEST_SHA256 = "a98bbf94db6287dc48fcce1e61f1e843bde431ca6eefcb7cc4610fd78aa51da6"
+MANIFEST_SHA256 = "05229cf1d1c8f4e882d157292c0b39fee18ff29884edd13987f36f3f750555c2"
 
 
 def _read(path, expected):
-    limit = 12_459_328 if path.name == "shared_detector.bin" else 8_000_000
+    limit = 13_127_708 if path.name == "shared_detector.bin" else 8_000_000
     if path.is_symlink() or not path.is_file() or path.stat().st_size > limit:
         raise ValueError("Dubias 组件不可用")
     data = path.read_bytes()
@@ -137,7 +138,7 @@ def analyze(questions, answers):
         }
         for row in result["results"]
     ]
-    return {
+    report = {
         "status": status,
         "revision": _bank()[2]["revision"],
         "ranking": ranking,
@@ -145,6 +146,61 @@ def analyze(questions, answers):
         "counts": [d["parsed_numbers"] for d in result["diagnostics"]],
         "scope": "reference-closed-set" if status == "ok" else None,
     }
+    if status == "ok":
+        # All entry points use the same three answers before discarding them.
+        # This flag cannot reorder the upstream ranking or its shares.
+        check = _lead_status(questions, answers, report)
+        report["stable_lead"] = check == "stable"
+        if check == "repeated":
+            report["repeated_sequence"] = True
+    return report
+
+
+def stable_lead(questions, answers, result):
+    """Require distinct sequences and a consistent winner on every pair."""
+    return _lead_status(questions, answers, result) == "stable"
+
+
+def _lead_status(questions, answers, result):
+    """Recheck a scored packet after omitting each answer. No new prompts."""
+    if (
+        result.get("status") != "ok"
+        or result.get("valid") != 3
+        or len(questions) != 3
+        or len(answers) != 3
+        or not result.get("ranking")
+    ):
+        return "unstable"
+    from .dubias_vendor._features import _has_letter, parse_numbers
+
+    try:
+        lead = result["ranking"][0]["model"]
+        ranker = _bank()[0].ranker
+        # Match the SDK's parser and truncation. These two-answer ranks only
+        # veto a completed result. They can never create a positive decision.
+        rows = [
+            parse_numbers(text)[: question["count"]]
+            for text, question in zip(answers, questions, strict=True)
+        ]
+        # A pasted or replayed answer may be formatted differently or
+        # truncated at two different requested lengths. Reject exact copies
+        # of the entire shorter scored sequence, not merely similar starts.
+        for left, right in combinations(rows, 2):
+            n = min(len(left), len(right))
+            if left[:n] == right[:n]:
+                return "repeated"
+        for pair in combinations(rows, 2):
+            rank = ranker.rank(list(pair))
+            if (
+                ranker.model_ids[rank.argmax()] != lead
+                or (rank == rank.max()).sum() != 1
+            ):
+                return "unstable"
+        return "stable"
+    except (ArithmeticError, ValueError, KeyError, TypeError, IndexError):
+        return "unstable"
+    finally:
+        _has_letter.cache_clear()
 
 
 def probe_tokenizer(count_tokens, model, *, max_calls=12):

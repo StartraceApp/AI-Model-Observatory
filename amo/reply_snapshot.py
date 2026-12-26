@@ -286,6 +286,8 @@ def read_turn(
             result["step_model"] = live["step_model"]
         if live.get("response_header_model"):
             reports.append(live["response_header_model"])
+            if result["state"] == "final":
+                result["response_header_model"] = live["response_header_model"]
         if live.get("response_model"):
             if result.get("response_model") not in (None, live["response_model"]):
                 result["routing_conflict"] = True
@@ -367,6 +369,15 @@ def snapshot(
             if terminal and terminal["state"] in {"active", "final"}:
                 terminal["detail_url"] = reply_url(index, thread, turn)
                 # A reroute notice may belong to an earlier generation.
+                from .catalog_scope import annotate
+
+                if index.settings["inference_enabled"] and (
+                    verified.get("response_model") or verified.get("response_header_model")
+                ):
+                    checked = terminal | verified
+                    annotate(data_root or home(), checked, None, receipts=True, terminal=True)
+                    if "catalog_scope" in checked:
+                        terminal["catalog_scope"] = checked["catalog_scope"]
                 terminal["reported_model"] = verified.pop("response_header_model", None)
                 terminal.update(verified)
                 return terminal
@@ -424,7 +435,9 @@ def snapshot(
                               json_extract(record,'$.requested_models'),
                               json_extract(record,'$.system_fingerprint'),
                               json_extract(record,'$.fingerprint_conflict'),
-                              json_extract(record,'$.text_check.recent')
+                              json_extract(record,'$.text_check.recent'),
+                              json_extract(record,'$.response_header_model'),
+                              review, json_extract(record,'$.metadata.reroute_count')
                        FROM replies
                        WHERE id=? AND client='codex' AND source='live' AND phase='final'
                          AND json_extract(record,'$.metadata.background_main')=1""",
@@ -433,9 +446,15 @@ def snapshot(
                 if row:
                     if row[8]:
                         frozen_probe = json.loads(row[8])
+                    if row[10] == "quarantined":
+                        result["review"] = row[10]
+                    if row[11]:
+                        result["reroute_count"] = row[11]
                     if index.settings["receipts_enabled"]:
                         stored = json.loads(row[1]) if row[1] else []
-                        _merge_reports(result, [row[0], *stored])
+                        _merge_reports(result, [row[0], *stored, row[9]])
+                        if _valid_model(row[9]):
+                            result["response_header_model"] = row[9]
                         if _valid_model(row[2]):
                             if result.get("response_model") not in (None, row[2]):
                                 result["routing_conflict"] = True
@@ -559,6 +578,7 @@ def _decorate(
 ):
     reported = result.get("reported_model") or result.get("reported_models")
     prediction = match = None
+    warning_features = {}
     if not reported:
         from .reply_prediction import reply_prediction
 
@@ -578,7 +598,8 @@ def _decorate(
         # into the content-only scorer.
         neutral = {k: result[k] for k in ("state", "started_at")}
         candidate = historical_match(
-            index, thread, turn, neutral, draft=draft, record_id=record_id
+            index, thread, turn, neutral, draft=draft, record_id=record_id,
+            warning_features=warning_features,
         )
         if reported:
             if candidate and candidate.get("pool") == "controlled_reference":
@@ -594,6 +615,14 @@ def _decorate(
         result.get("prediction"),
         rollouts_enabled=index.settings["rollouts_enabled"],
     )
+    if index.settings["inference_enabled"]:
+        from .catalog_scope import annotate
+
+        annotate(
+            data_root or home(), result, match,
+            receipts=index.settings["receipts_enabled"],
+            terminal=result["state"] == "final",
+        )
     if (
         match
         and (scores := match.get("catalog_shares"))
@@ -620,6 +649,7 @@ def _decorate(
         or result.get("selected_model")
         or result.get("response_model")
         or result.get("step_model")
+        or result.get("catalog_scope")
         or (match or {}).get("catalog_shares")
     ):
         from .reply_display import gray_names
@@ -646,12 +676,12 @@ def _decorate(
         if not reply_reminders_on(index.settings):
             result["reminders_enabled"] = False
             return result
-        if (
-            not branch
-            and not unbound
-            and (warning := preview(index, thread, record_id, result, draft))
-        ):
-            result[warning] = True
+        if not branch and not unbound:
+            warning = preview(
+                index, thread, record_id, result, draft, measured=warning_features
+            )
+            if warning:
+                result[warning] = True
         if draft and result["state"] == "active" and not unbound:
             from .reply_compare import catalog_hint, previous_warning
 

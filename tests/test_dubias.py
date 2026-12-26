@@ -15,9 +15,16 @@ QUESTIONS = [{"count": n} for n in (322, 303, 312)]
 def test_verified_bank_and_multilingual_challenges():
     info = dubias.info()
     assert info["version"] == "0.4.0"
-    assert info["revision"] == "a948d008d14359abe101cb0945b7f27c524a62ba"
-    assert len(info["models"]) == 84
-    assert info["reference_count"] == 4069
+    assert info["revision"] == "fec1f13a4a747eddbe6b787dd07d4d70a6eb5c08"
+    assert len(info["models"]) == 89
+    assert info["reference_count"] == 4285
+    assert {
+        "claude-opus-5.6",
+        "claude-sonnet-5.6",
+        "mistral-5-flash",
+        "mistral-5-nano",
+        "kimi-k3.2-flash",
+    }.issubset(info["models"])
     assert (info["tokenizer_classes"], info["tokenizer_probes"]) == (62, 72)
     questions = dubias.challenges()
     assert (
@@ -27,7 +34,7 @@ def test_verified_bank_and_multilingual_challenges():
         292 <= x["count"] <= 332 and str(x["count"]) in x["prompt"] for x in questions
     )
     info["models"].clear()
-    assert len(dubias.info()["models"]) == 84
+    assert len(dubias.info()["models"]) == 89
 
 
 def test_public_holdout_ranking_and_probability():
@@ -43,9 +50,95 @@ def test_public_holdout_ranking_and_probability():
         "gpt-6.2-astra",
         "gpt-6-astra",
     ]
-    assert ranked[0]["share"] == pytest.approx(0.9989179025257026, abs=1e-9)
+    assert ranked[0]["share"] == pytest.approx(0.9989778681555842, abs=1e-9)
     assert sum(r["share"] for r in ranked) == pytest.approx(1)
-    assert len(ranked) == 84
+    assert len(ranked) == 89
+    assert result["stable_lead"] is True
+    assert not result.get("repeated_sequence")
+
+
+@pytest.mark.parametrize("kind", ["all", "pair", "truncated", "reformatted", "prefix"])
+def test_repeated_sequence_keeps_raw_ranking_but_never_confirms(kind):
+    from amo import probes, station_verdict
+    from amo.dubias_vendor._features import parse_numbers
+
+    numbers = parse_numbers(SAMPLES[0])
+    other = ", ".join(map(str, numbers))
+    questions = [dict(q) for q in QUESTIONS]
+    answers = [SAMPLES[0], SAMPLES[0], SAMPLES[2]]
+    if kind == "all":
+        answers[2] = SAMPLES[0]
+    if kind == "reformatted":
+        answers[1] = other
+    if kind == "truncated":
+        answers[1] = " ".join(map(str, numbers[:260]))
+    if kind == "prefix":
+        # Extra numbers beyond the expected count do not enter the ranking.
+        questions[1] = {"count": 240}
+        answers[1] = " ".join(map(str, numbers[:240])) + " 77 88"
+    result = dubias.analyze(questions, answers)
+    assert result["status"] == "ok" and result["valid"] == 3
+    assert result["ranking"][0]["model"] == "gpt-6.3-astra"
+    assert result["stable_lead"] is False and result["repeated_sequence"] is True
+    assert dubias.stable_lead(questions, answers, result) is False
+    assert probes._profile(result) is None
+    packed = probes._ranked(result)
+    assert packed["repeated_sequence"] is True and len(packed["ranking"]) == 5
+    assert all(text not in json.dumps(packed) for text in answers)
+    v = station_verdict.verdict({"digital": {"status": "ok", "data": result}})
+    assert v["candidate"] == "gpt-6.3-astra" and v["model"] is None
+    assert v["reason"] == "repeated_sequence"
+
+
+def test_similar_start_with_distinct_scored_numbers_is_not_a_copy():
+    from amo.dubias_vendor._features import parse_numbers
+
+    seq = parse_numbers(SAMPLES[0])
+    seq[302] = 1 if seq[302] != 1 else 2
+    result = dubias.analyze(
+        QUESTIONS, [SAMPLES[0], " ".join(map(str, seq)), SAMPLES[2]]
+    )
+    assert result["status"] == "ok" and not result.get("repeated_sequence")
+
+
+def test_repeated_probe_cannot_supply_a_daily_hint_or_mismatch(monkeypatch):
+    from amo import probe_context, probe_queue, probes, screen_jobs
+
+    questions = [{**q, "prompt": str(i)} for i, q in enumerate(QUESTIONS)]
+    monkeypatch.setattr(dubias, "challenges", lambda: questions)
+    call = Mock(return_value=(SAMPLES[0], 0))
+    data, profile = probes.digital_probe(dubias, call, check_stability=True)
+    assert call.call_count == 3 and profile is None
+    assert data["repeated_sequence"] and data["stable_lead"] is False
+    assert data["ranking"][0]["share"] > 0.9
+    job = {
+        "model": "gpt-6.2-sol",
+        "reason": probe_queue.SCREEN,
+        "status": "complete",
+        "revision": dubias.info()["revision"],
+        "calls": 3,
+        "digital": data,
+    }
+    probe_context.seal(job, "finished")
+    assert not job.get("daily_check")
+    assert screen_jobs.verdict(job) is None
+
+
+@pytest.mark.parametrize("screen", [False, True])
+def test_check_existing_answers_once_without_storing_them(monkeypatch, screen):
+    from amo import probes
+
+    questions = [{**q, "prompt": str(i)} for i, q in enumerate(QUESTIONS)]
+    monkeypatch.setattr(dubias, "challenges", lambda: questions)
+    check = Mock(return_value="unstable")
+    monkeypatch.setattr(dubias, "_lead_status", check)
+    send = Mock(side_effect=lambda i: (SAMPLES[int(i)], 0))
+    result, profile = probes.digital_probe(dubias, send, check_stability=screen)
+    assert send.call_count == 3 and check.call_count == 1
+    assert result["stable_lead"] is False
+    assert result["ranking"][0]["model"] == "gpt-6.3-astra"
+    assert len(profile) == 89
+    assert all(text not in json.dumps(result) for text in SAMPLES)
 
 
 def test_no_false_ranking_with_missing_or_abnormal_answers():

@@ -296,7 +296,6 @@
 .st-check[data-disabled="false"]:hover {
   background: color-mix(in srgb, var(--accent) 4%, transparent);
 }
-.st-assessment,
 .st-verdict {
   display: flex;
   flex-wrap: wrap;
@@ -314,10 +313,49 @@
 .st-assessment[data-state="supported"] strong {
   color: var(--accent);
 }
-.st-assessment[data-state="conflict"] strong {
+.st-assessment[data-state="conflict"] strong,
+.st-assessment[data-different="true"] strong,
+.st-assessment[data-different="true"] dd strong + small,
+.st-comparison dd[data-warn="true"] {
   color: var(--negative);
 }
-.st-assessment > div,
+.st-comparison {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0 0 9px;
+  padding-bottom: 10px;
+  gap: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.st-comparison dt,
+.st-comparison small {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 450;
+}
+.st-comparison dd {
+  margin: 5px 0 0;
+  font-weight: 600;
+}
+.st-comparison dd[data-warn="true"] small:last-child {
+  color: inherit;
+}
+@media (max-width: 940px) {
+  .st-comparison {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  .st-comparison > div {
+    display: grid;
+    grid-template-columns: minmax(0, 30%) minmax(0, 1fr);
+    gap: 4px 10px;
+  }
+  .st-comparison dd {
+    grid-column: 2;
+    margin: 0;
+  }
+}
 .st-verdict > div {
   flex: 1 1 235px;
   min-width: 0;

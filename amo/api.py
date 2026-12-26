@@ -127,6 +127,7 @@ class ProbePolicy(Strict):
     traceone: StrictBool = False
     digital: StrictBool = True
     tokenizer: StrictBool = True
+    screening: StrictBool | None = None
 
 
 class TraceAnswer(Strict):
@@ -744,19 +745,34 @@ def create_app(store=None, port=None):
         # monitoring heartbeat, or send full feature records to the timeline.
         if any(not re.fullmatch(r"[a-f0-9]{32}", rid) for rid in body.ids):
             raise HTTPException(422)
+        from .catalog_scope import RECEIPT_PATHS, annotate
+
+        paths = ",".join(f"'$.{key}'" for key in RECEIPT_PATHS)
+        keys = tuple(key.split(".")[-1] for key in RECEIPT_PATHS)
         result = {}
         with store.db() as db:
             index = SimpleNamespace(db=db, settings=store.settings(db))
             for rid in dict.fromkeys(body.ids):
                 row = db.execute(
-                    """SELECT json_extract(record,'$.inference') FROM replies
+                    f"""SELECT json_extract(record,'$.inference'),review,
+                       json_extract(record,{paths})
+                       FROM replies
                     WHERE id=? AND client='codex' AND phase='final'""",
                     (rid,),
                 ).fetchone()
                 if row:
-                    result[rid] = reply_behavior(
+                    behavior, reference, _, _ = reply_behavior(
                         index, rid, json.loads(row[0] or "{}")
-                    )[0]
+                    )
+                    if index.settings["inference_enabled"]:
+                        info = dict(zip(keys, json.loads(row[2]), strict=True), review=row[1])
+                        annotate(
+                            store.root, info, reference,
+                            receipts=index.settings["receipts_enabled"], terminal=True,
+                        )
+                        if scope := info.get("catalog_scope"):
+                            behavior["catalog_scope"] = scope
+                    result[rid] = behavior
         return result
 
     @app.get("/api/records/{rid}")
@@ -772,6 +788,7 @@ def create_app(store=None, port=None):
 
             record = summary(row)
             record.pop("catalog_shares", None)
+            record.pop("catalog_scope", None)
             features = record.get("features")
             catalog_evidence = (
                 features.pop("catalog_evidence", None)
@@ -782,7 +799,9 @@ def create_app(store=None, port=None):
             if record["client"] == "codex" and record["phase"] == "final":
                 from .reply_display import model_summary
 
-                index = SimpleNamespace(db=db, settings=store.settings(db))
+                index = SimpleNamespace(
+                    db=db, settings=store.settings(db), key=store.key
+                )
                 if index.settings["inference_enabled"] and isinstance(
                     catalog_evidence, dict
                 ):
@@ -801,6 +820,14 @@ def create_app(store=None, port=None):
                         k: v for k, v in reference.items() if k != "catalog_shares"
                     }
                 record["behavior_summary"] = behavior
+                if index.settings["inference_enabled"]:
+                    from .catalog_scope import annotate
+
+                    annotate(
+                        store.root, record, reference,
+                        receipts=index.settings["receipts_enabled"],
+                        terminal=True,
+                    )
                 recent = (record.get("text_check") or {}).pop("recent", None)
                 if (
                     recent

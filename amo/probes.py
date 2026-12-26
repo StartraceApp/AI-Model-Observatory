@@ -25,7 +25,7 @@ def _detector():
 
 def _ranked(result):
     # Never let generated numbers, prompts or provider details reach storage.
-    return {
+    ranked = {
         "valid": result["valid"],
         "counts": result["counts"],
         "status": result["status"],
@@ -34,6 +34,11 @@ def _ranked(result):
             for r in result["ranking"][:5]
         ],
     }
+    if type(result.get("stable_lead")) is bool:
+        ranked["stable_lead"] = result["stable_lead"]
+    if result.get("repeated_sequence") is True:
+        ranked["repeated_sequence"] = True
+    return ranked
 
 
 def _trace_bank():
@@ -45,7 +50,11 @@ def _trace_bank():
 
 def _profile(result):
     """Only keep anonymous model shares, in stable order within one Dubias revision."""
-    if result["status"] != "ok" or result["valid"] != 3:
+    if (
+        result["status"] != "ok"
+        or result["valid"] != 3
+        or result.get("repeated_sequence")
+    ):
         return None
     values = [
         r.get("share") for r in sorted(result["ranking"], key=lambda r: r["model"])
@@ -57,12 +66,16 @@ def _profile(result):
     return values if math.isclose(math.fsum(values), 1, abs_tol=1e-6) else None
 
 
-def digital_probe(sdk, call):
+def digital_probe(sdk, call, *, check_stability=False):
     questions = sdk.challenges()
     if len(questions) != 3:
         raise transport.ProbeError("invalid_response")
-    result = sdk.analyze(questions, [call(item["prompt"])[0] for item in questions])
-    return _ranked(result), _profile(result)
+    answers = [call(item["prompt"])[0] for item in questions]
+    result = sdk.analyze(questions, answers)
+    ranked = _ranked(result)
+    if check_stability and "stable_lead" not in ranked:
+        ranked["stable_lead"] = sdk.stable_lead(questions, answers, result)
+    return ranked, _profile(result)
 
 
 def tokenizer_probe(sdk, call, model, maximum=12):
@@ -90,6 +103,7 @@ def _stability(job, history):
         prev
         for prev in history
         if prev["id"] != job["id"]
+        and prev.get("reason") != q.SCREEN
         and prev["model"] == job["model"]
         and prev.get("revision") == job["revision"]
         and prev["status"] in ("complete", "partial")
@@ -161,6 +175,20 @@ class Probes:
             jobs = q.jobs(db, include_station=False)
             config["busy"] = q.busy(db)
             permitted = q.policy(db)
+            flags = self.store.settings(db)
+            config["screen_checks"] = bool(
+                permitted and flags["inference_enabled"] and flags["drift_enabled"]
+            )
+            if config["screening"]:
+                from .screen_jobs import activity
+
+                counts = activity(db)
+                config["screen_activity"] = {
+                    "checked": sum(counts.values()),
+                    "limited": counts.get("limit", 0),
+                    "unsupported": counts.get("unsupported", 0),
+                    "busy": counts.get("busy", 0),
+                }
             history = q.backend_history(db)
         bank = self._bank()
         reason = None
@@ -181,7 +209,20 @@ class Probes:
             "config": config,
             "backend_history": history,
             "jobs": [
-                {k: v for k, v in j.items() if k not in ("profile", "trace_consent")}
+                {
+                    k: v
+                    for k, v in j.items()
+                    if k
+                    not in (
+                        "profile",
+                        "trace_consent",
+                        "_auto_epoch",
+                        "_trace_epoch",
+                        "_digital_cli",
+                        "_screen_refs",
+                        "_screen_digital_calls",
+                    )
+                }
                 for j in jobs
                 if j["reason"] != q.GRAY
             ][:40],
@@ -321,6 +362,9 @@ class Probes:
                 AND json_extract(state,'$.status')='scheduled' LIMIT 1""").fetchone()
             job = json.loads(row[0]) if row else None
             if job and not q.job_allowed(db, job, automatic=job["automatic"]):
+                if job["reason"] == q.SCREEN:
+                    job.update(status="cancelled", error="policy")
+                    q.save(db, job)
                 return None
             if (
                 not job
@@ -336,9 +380,9 @@ class Probes:
                 rows = db.execute(
                     """SELECT state FROM cursors WHERE id GLOB 'probe:job:*'
                     AND json_extract(state,'$.status')='queued'
-                    AND json_extract(state,'$.created_at') >= ?
-                    ORDER BY json_extract(state,'$.created_at'),rowid""",
-                    (cutoff,),
+                    AND (json_extract(state,'$.created_at') >= ? OR json_extract(state,'$.reason')=?)
+                    ORDER BY json_extract(state,'$.reason')=?,json_extract(state,'$.created_at'),rowid""",
+                    (cutoff, q.SCREEN, q.SCREEN),
                 ).fetchall()
                 for row in rows:
                     candidate = json.loads(row[0])
@@ -347,6 +391,9 @@ class Probes:
                     ):
                         job = candidate
                         break
+                    if candidate["reason"] == q.SCREEN:
+                        candidate.update(status="cancelled", error="policy")
+                        q.save(db, candidate)
             if job:
                 job.update(status="running", started=now())
                 q.save(db, job)
@@ -388,7 +435,8 @@ class Probes:
                     raise transport.ProbeError("policy")
                 job["calls"] += 1
             if observations:
-                from .same_history import observe
+                from .same_history import observe, preview
+                from .same_name import WINDOW
 
                 if (
                     not q.job_allowed(db, job, automatic=job["automatic"])
@@ -397,6 +445,11 @@ class Probes:
                     raise transport.ProbeError("policy")
                 versions, rows = zip(*observations, strict=True)
                 version = versions[0] if len(set(versions)) == 1 else None
+                if 1 < len(rows) < WINDOW:
+                    # The per-call budget and progress have already been saved.
+                    # Do not mark a running five-answer test as complete.
+                    preview(self.store, db, job, version, rows)
+                    return
                 data = observe(self.store, db, job, version, list(rows))
                 if "continuity" in job.get("results", {}):
                     status = (
@@ -409,6 +462,18 @@ class Probes:
                 from .probe_context import seal
 
                 seal(job, now())
+                if job["reason"] == q.SCREEN:
+                    from .screen_jobs import finish
+
+                    finish(self.store, db, job)
+                elif "_digital_cli" in job:
+                    from .same_history import compare_numbers
+
+                    if job["reason"] == "new_fingerprint" and job.get("_screen_refs"):
+                        from .screen_jobs import finish
+
+                        finish(self.store, db, job)
+                    compare_numbers(self.store, db, job)
             q.save(db, job)
 
     def execute(self, job):
@@ -454,7 +519,18 @@ class Probes:
             with transport.subscription(job["model"]) as send:
                 if job.get("run_digital", True):
                     item = "digital"
-                    job["digital"], job["profile"] = digital_probe(sdk, call)
+                    shared = (
+                        job["reason"] == "new_fingerprint"
+                        and job["automatic"]
+                        and bool(job.get("_screen_refs"))
+                    )
+                    start = job["calls"]
+                    job["digital"], job["profile"] = digital_probe(
+                        sdk, call, check_stability=job["reason"] == q.SCREEN or shared
+                    )
+                    if shared:
+                        job["_screen_digital_calls"] = job["calls"] - start
+                    job["_digital_cli"] = getattr(send, "protocol", None)
                     self._update(job)
                 if job.get("trace_consent"):
                     item = "traceone"
@@ -487,7 +563,7 @@ class Probes:
                     job["tokenizer"] = tokenizer_probe(
                         sdk, tokenizer_call, job["model"], min(12, q.CAP - start)
                     )
-                if sdk:
+                if sdk and job["reason"] != q.SCREEN:
                     with self.store.db() as db:
                         previous = q.jobs(db, include_station=False)
                     job["stability"] = _stability(job, previous)

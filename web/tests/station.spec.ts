@@ -295,6 +295,11 @@ test("receipts count final responses only and correlated text tests never vote a
     maximum: 26,
     status: "complete",
     items: Object.keys(costs),
+    number_comparison: {
+      model,
+      prior_lead: "gpt-6.2-sol",
+      current_lead: model,
+    },
     verdict: {
       status: "supported",
       model,
@@ -387,6 +392,50 @@ test("receipts count final responses only and correlated text tests never vote a
       }),
     },
   };
+  const luna = "gpt-5.6-luna";
+  const receipt = { reported: [model], mismatches: 0 };
+  const differing = {
+    ...full,
+    id: "f".repeat(32),
+    items: ["digital", "traceone"],
+    calls: 4,
+    maximum: 4,
+    number_comparison: undefined,
+    verdict: { ...full.verdict, model: luna },
+    results: {
+      digital: ok(3, {
+        ranking: [{ model: luna, share: 0.79 }],
+        ...receipt,
+        receipts: 3,
+        receipt_total: 3,
+      }),
+      traceone: ok(1, {
+        label: luna,
+        ...receipt,
+        receipts: 1,
+        receipt_total: 1,
+      }),
+    },
+  };
+  const partialReceipts = {
+    ...differing,
+    id: "1".repeat(32),
+    results: {
+      digital: ok(3, {
+        ranking: [{ model: luna, share: 0.79 }],
+        ...receipt,
+        receipts: 1,
+        receipt_total: 3,
+      }),
+      traceone: ok(1, {
+        label: luna,
+        reported: [],
+        mismatches: 0,
+        receipts: 0,
+        receipt_total: 1,
+      }),
+    },
+  };
   const writes: string[] = [];
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -403,7 +452,15 @@ test("receipts count final responses only and correlated text tests never vote a
           trace_models: [model],
           gray_models: [],
           gray_generic: true,
-          jobs: [full, incomplete, empty, tokenizer, legacy],
+          jobs: [
+            full,
+            incomplete,
+            empty,
+            tokenizer,
+            legacy,
+            differing,
+            partialReceipts,
+          ],
         },
       });
     });
@@ -415,7 +472,15 @@ test("receipts count final responses only and correlated text tests never vote a
       verdict = page.locator(".st-verdict");
     await jobs.first().click();
     await expect(verdict).toContainText("9/9 份与所选型号一致");
+    await expect(verdict).toContainText("文本测试回执");
+    const summary = page.locator(".st-comparison");
+    const receipts = summary.locator("div").nth(1);
+    await expect(receipts).toContainText("未记录回执");
+    await expect(receipts).not.toContainText(model);
     await expect(page.locator(".st-assessment")).toContainText("最像 " + model);
+    await expect(page.locator(".st-assessment")).toContainText(
+      "这次的数字题更像 " + model + "，上次更像 gpt-6.2-sol",
+    );
     await expect(page.locator(".st-assessment")).not.toContainText(other);
     await expect(verdict).toHaveAttribute("data-warn", "false");
     await expect(verdict).not.toContainText(other);
@@ -494,6 +559,38 @@ test("receipts count final responses only and correlated text tests never vote a
     await expect(page.locator(".st-result")).toContainText(
       "gpt-6.2-sol · 63.0%",
     );
+    await jobs.nth(5).click();
+    await expect(verdict).toHaveCount(0);
+    await expect(summary.locator("div").first()).toContainText(model);
+    await expect(receipts.locator("dd")).toHaveText([
+      "数字指纹 · 3/3" + model,
+      "TraceOne · 1/1" + model,
+    ]);
+    await expect(page.locator(".st-assessment")).toHaveAttribute(
+      "data-different",
+      "true",
+    );
+    await expect(summary).toContainText("最像 " + luna);
+    await expect(summary).toContainText("两项指纹都指向其他型号");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.locator(".station").screenshot({
+      path: info.outputPath("same-receipt-different-probes.png"),
+    });
+    await page.setViewportSize({ width: 320, height: 800 });
+    await jobs.nth(6).click();
+    await expect(receipts.locator("dd")).toHaveText([
+      "数字指纹 · 1/3" + model,
+      "TraceOne · 0/1未捕获回执",
+    ]);
+    await expect(summary).toContainText("最像 " + luna);
+    await expect(page.locator(".st-assessment")).toContainText(
+      "回执不参与指纹判断",
+    );
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
     expect(writes).toEqual([]);
     expect(errors).toEqual([]);
   } finally {

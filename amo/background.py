@@ -20,7 +20,7 @@ EVALUATE_SECONDS = 300
 
 
 def reset_epoch(db, *, keep_standalone=False):
-    from .monitor_signals import prime_reported_trend, prime_trend
+    from .monitor_signals import BACKEND_CURSOR, prime_reported_trend, prime_trend
     from .probe_queue import cancel_pending, prime
 
     cancel_pending(db, keep_standalone=keep_standalone)
@@ -34,6 +34,7 @@ def reset_epoch(db, *, keep_standalone=False):
     if Store.settings(db)["monitor_enabled"]:
         prime_trend(db, start)
         prime_reported_trend(db, start)
+        prime_trend(db, start, BACKEND_CURSOR)
 
 
 def configure(db, updates):
@@ -80,7 +81,9 @@ def configure(db, updates):
         for k in ("receipts_enabled", "drift_enabled", "inference_enabled")
     ):
         from .monitor_signals import prime_reported_trend, prime_trend
+        from .probe_queue import reset_screen
 
+        reset_screen(db)
         start = now()
         prime_trend(db, start)
         prime_reported_trend(db, start)
@@ -91,8 +94,10 @@ def configure(db, updates):
         # changes to the model catalog that happened while auditing was off.
         db.execute("DELETE FROM cursors WHERE id=?", (CURSOR,))
     if before["receipts_enabled"] != after["receipts_enabled"]:
+        from .monitor_signals import BACKEND_CURSOR, prime_trend
         from .probe_queue import cancel_pending
 
+        prime_trend(db, now(), BACKEND_CURSOR)
         db.execute("DELETE FROM cursors WHERE id GLOB 'bg:receipt-v1:*'")
         db.execute(
             "DELETE FROM cursors WHERE id GLOB 'bg:probe-*' AND id NOT GLOB 'bg:probe-fixed:*'"

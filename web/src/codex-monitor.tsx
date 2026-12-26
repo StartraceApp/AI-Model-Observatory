@@ -77,6 +77,9 @@ export function dashboardOnly(delivery: MonitorReport["delivery"]) {
 }
 
 export const modelAlertKeys: Record<string, Key> = {
+  digital_preference_change: "两次数字测试最像的模型不同",
+  digital_retest_mismatch: "数字复测与请求型号不符",
+  backend_fingerprint_change: "同一型号的后端指纹发生变化",
   reported_mismatch: "服务端报告与请求或配置不符",
   response_mismatch: "响应体标识与请求或配置不符",
   suspected_fingerprint_mismatch: "连续回复的指纹偏向其他型号（推测）",
@@ -95,10 +98,12 @@ const alertKeys: Record<string, Key> = {
   reported_switch: "客户端报告模型标识切换",
 };
 const sourceKeys: Record<string, Key> = {
+  response_metadata: "服务端响应字段",
   reply_fingerprint: "回复指纹",
   model_catalog: "型号目录",
   weekly_behavior: "每周行为检验",
   fixed_probe: "同名灰测",
+  numeric_probe: "数字指纹",
   behavior_classifier: "文本行为分类器",
   codex_event: "Codex 客户端事件",
 };
@@ -106,6 +111,10 @@ const fieldKeys: Record<string, Key> = {
   requested: "对照型号",
   response_model: "响应体",
   model: "模型",
+  from_fingerprint: "上次指纹",
+  prior_lead: "上次更像",
+  current_lead: "本次更像",
+  to_fingerprint: "本次指纹",
   basis: "标识来源",
   min_share: "最低匹配度",
   min_margin: "最小领先幅度",
@@ -252,6 +261,21 @@ function Evidence({ alert }: { alert: AlertItem }) {
     : [];
   return (
     <div className="monitor-evidence">
+      {alert.kind === "digital_retest_mismatch" && (
+        <p>{t("三题结果稳定，指向其他型号。复测是独立请求，不能证明原回复换模。")}</p>
+      )}
+      {alert.kind === "digital_preference_change" && (
+        <p>{t("两次各测了三道数字题，最像的模型不同。这不能证明日常聊天换了模型。")}</p>
+      )}
+      {alert.kind === "same_name_change" && fields.risk === "early" && (
+        <p>{t("连续两份固定题答卷都偏离了原参照，且偏向同一组指纹。请核对整组结果，尚不能确认换模。")}</p>
+      )}
+      {alert.kind === "backend_fingerprint_change" && (
+        <p>
+          {fields.returning === true && t("指纹回到了此前见过的值。")}
+          {t("请求和回报的型号没变。后端配置可能有调整，无法据此确认换模或降级。")}
+        </p>
+      )}
       {alert.kind === "fingerprint_trend" && (
         <p>{t("缺少最终回报，仅根据回复特征提示核对。")}</p>
       )}

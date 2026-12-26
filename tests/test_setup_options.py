@@ -18,6 +18,21 @@ URL = "http://127.0.0.1:18765"
 PATH = "/api/setup/options"
 
 
+def test_startup_allows_cold_shell_within_prompt_budget(monkeypatch, tmp_path):
+    monkeypatch.setenv("SystemRoot", str(tmp_path))
+    monkeypatch.setattr(setup.subprocess, "CREATE_NO_WINDOW", 0, raising=False)
+    calls = []
+
+    def handoff(command, **options):
+        calls.append(command[-4:])
+        assert 4 < options["timeout"] <= 6
+        return SimpleNamespace(stdout=b'{"Startup":"installed","request":"submitted"}')
+
+    monkeypatch.setattr(setup.subprocess, "run", handoff)
+    assert setup._shell("Start", "Startup") == {"startup": "installed"}
+    assert calls == [["-Action", "Start", "-Component", "Startup"]]
+
+
 @pytest.fixture
 def sandbox(monkeypatch, tmp_path):
     root = tmp_path / "profile"

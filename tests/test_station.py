@@ -16,6 +16,7 @@ from amo.api import create_app
 from amo.storage import Store, dump, now
 
 MODEL = "gpt-6.2-sol"
+_subscription, _exec = t.subscription, t._run
 
 
 @pytest.fixture
@@ -80,6 +81,159 @@ def anomaly(worker, model=MODEL):
         return q.create_job(db, secrets.token_hex(16), model, "repeated_mismatch")["id"]
 
 
+def _numbers(worker, candidate, *, share=0.95, auto=False):
+    from amo.station_verdict import _SEQUENCE_REVISION
+
+    sdk = probes._detector()
+    sdk.info = lambda: {"revision": _SEQUENCE_REVISION}
+    sdk.analyze = lambda *a: {
+        "status": "ok",
+        "stable_lead": True,
+        "valid": 3,
+        "counts": [300] * 3,
+        "ranking": [{"model": candidate, "share": share}],
+    }
+    if auto:
+        anomaly(worker)
+    else:
+        station.request(worker, **request("digital"))
+    job = worker._next()
+    worker.execute(job)
+    assert job["status"] == "complete" and job["calls"] == 3
+    assert "_digital_cli" not in job
+    return job
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_specialist_probes_keep_only_their_own_receipts(worker, monkeypatch, enabled):
+    import json
+    from subprocess import CompletedProcess
+
+    requested, different = "gpt-6.3-astra", "gpt-5.6-luna"
+    reports = iter([requested, None, different, requested])
+    with worker.store.db(True) as db:
+        background.configure(db, {"receipts_enabled": enabled})
+
+    def run(args, **opts):
+        model = next(reports)
+        worker.sent.append(opts["input"])
+        assert ("RUST_LOG" in opts["env"]) == enabled
+        assert ("LOG_FORMAT" in opts["env"]) == enabled
+        assert ("log_dir=" in " ".join(args)) == enabled
+        body = "SYNTHETIC_PRIVATE_ANSWER"
+        message = {
+            "type": "message",
+            "role": "assistant",
+            "phase": "final_answer",
+            "content": [{"type": "output_text", "text": body}],
+        }
+        completed = {
+            "type": "response.completed",
+            "response": {
+                "status": "completed",
+                "model": model,
+                "id": "resp_test",
+                "output": [message],
+            },
+        }
+        stderr = (
+            b"TRACE codex_api::sse::responses: SSE event: "
+            + json.dumps(completed).encode()
+        )
+        events = [
+            {"type": "item.completed", "item": {"type": "agent_message", "text": body}},
+            {
+                "type": "turn.completed",
+                "usage": {"input_tokens": 14, "output_tokens": 5},
+            },
+        ]
+        return CompletedProcess(
+            args, 0, "\n".join(map(json.dumps, events)).encode(), stderr
+        )
+
+    monkeypatch.setattr(t, "subscription", _subscription)
+    monkeypatch.setattr(t, "_run", _exec)
+    monkeypatch.setattr(t.subprocess, "run", run)
+    station.request(worker, **request("digital", "traceone", model=requested))
+    job = worker._next()
+    worker.execute(job)
+    assert len(worker.sent) == 4
+    public = station.snapshot(worker)["jobs"][0]
+    assert "SYNTHETIC_PRIVATE" not in dump(public) and "resp_test" not in dump(public)
+    digital = public["results"]["digital"]["data"]
+    trace = public["results"]["traceone"]["data"]
+    assert digital["receipt_total"] == 3 and trace["receipt_total"] == 1
+    assert digital["reported"] == ([requested, different] if enabled else [])
+    assert digital["receipts"] == (2 if enabled else 0)
+    assert digital["mismatches"] == int(enabled)
+    assert trace["reported"] == ([requested] if enabled else [])
+    assert trace["receipts"] == int(enabled) and trace["mismatches"] == 0
+
+
+def test_numeric_compare_crosses_manual_and_automatic_without_new_calls(worker):
+    from amo import monitor_alerts, monitor_notify
+
+    other = "gpt-6.2-astra"
+    worker.configure(enabled=True, auto=True, limit=1, digital=True, tokenizer=False)
+    assert "number_comparison" not in _numbers(worker, MODEL)
+    automatic = _numbers(worker, other, auto=True)
+    again = _numbers(worker, other)
+    assert automatic["automatic"] and not again["automatic"]
+    assert again["number_comparison"]["prior_lead"] == other
+    evidence = {"model": MODEL, "prior_lead": MODEL, "current_lead": other}
+    assert automatic["number_comparison"] == evidence
+    (alert,) = monitor_alerts.list_alerts(worker.store)
+    assert alert["kind"] == "digital_preference_change"
+    assert alert["evidence"] == evidence
+    assert other in monitor_notify._body(alert["kind"], evidence)
+    assert len(worker.sent) == 9 and not worker._next()
+    with worker.store.db() as db:
+        assert q.options(db)["used"] == 1
+        start = q.setting(db, "monitor_since")
+    assert len(monitor_alerts.pending_notifications(worker.store, start)) == 1
+    assert not monitor_alerts.pending_notifications(worker.store, start)
+    for public in (station.snapshot(worker), worker.snapshot()):
+        assert not any(
+            x in dump(public) for x in ("PRIVATE_", "test-v1", "_digital_cli")
+        )
+
+
+@pytest.mark.parametrize(
+    "boundary",
+    ["weak", "version", "bank", "deleted", "restart", "drift", "mute", "receipts"],
+)
+def test_numeric_compare_respects_boundaries(worker, boundary):
+    from amo import monitor_alerts
+
+    prior = _numbers(worker, MODEL)
+    if boundary == "weak":
+        assert "number_comparison" not in _numbers(worker, MODEL, share=0.5)
+    with worker.store.db(True) as db:
+        epoch = q.setting(db, "monitor_since")
+        if boundary == "version":
+            cursor = "bg:numeric-check:" + worker.store.key(epoch, MODEL)
+            q.put(db, cursor, q.get(db, cursor) | {"protocol": "other-cli"})
+        if boundary == "bank":
+            prior["results"]["digital"]["data"]["revision"] = "other-bank"
+            q.save(db, prior)
+        if boundary == "deleted":
+            db.execute("DELETE FROM cursors WHERE id=?", (q.PREFIX + prior["id"],))
+        if boundary == "restart":
+            background.configure(db, {"monitor_enabled": False})
+            background.configure(db, {"monitor_enabled": True})
+        if boundary in ("drift", "mute", "receipts"):
+            option = "reminders" if boundary == "mute" else boundary
+            background.configure(db, {option + "_enabled": False})
+    after = _numbers(worker, "gpt-6.2-astra")
+    assert ("number_comparison" in after) == (boundary in ("drift", "mute", "receipts"))
+    assert len(monitor_alerts.list_alerts(worker.store)) == int(
+        boundary in ("mute", "receipts")
+    )
+    assert len(monitor_alerts.pending_notifications(worker.store, epoch)) == int(
+        boundary == "receipts"
+    )
+
+
 def test_station_all_progress_and_redaction_without_permanent_consent(
     worker, monkeypatch
 ):
@@ -119,6 +273,45 @@ def test_station_all_progress_and_redaction_without_permanent_consent(
         station.request(worker, **request("digital"))
         worker.execute(worker._next())
     assert len(station.snapshot(worker)["jobs"]) == 5
+
+
+@pytest.mark.parametrize("items", [("continuity",), ("traceone", "continuity")])
+def test_fixed_probe_can_notify_before_fifth_without_extra_calls(
+    worker, monkeypatch, items
+):
+    from amo import monitor_alerts, same_history, same_name
+
+    monkeypatch.setattr(same_history, "protocol", lambda cli: "test-v1")
+    k = len(same_name._profiles())
+    counts = []
+
+    def feature(answer):
+        i = len(worker.sent)
+        counts.append(len(monitor_alerts.list_alerts(worker.store)))
+        if i == 8:
+            job = station.snapshot(worker)["jobs"][0]
+            assert job["results"]["continuity"]["status"] == "running"
+            assert job["calls"] == 8 - 5
+        score = [0] + [0.5] * k + [0.0] * k + [float(j == i % 10) for j in range(10)]
+        if i > 5:
+            score[0] = 1
+            score[1] = 0.01
+            score[k + 2] = 0.2
+        return score
+
+    monkeypatch.setattr(same_name, "feature", feature)
+    for _ in range(2):
+        station.request(worker, **request(*items))
+        worker.execute(worker._next())
+    job = station.snapshot(worker)["jobs"][0]
+    assert len(worker.sent) == 10 and job["calls"] == job["maximum"] == 5
+    assert counts == [0] * 7 + [1] * 3
+    assert job["results"]["continuity"]["data"]["risk"] == "repeated"
+    (alert,) = monitor_alerts.list_alerts(worker.store)
+    assert alert["evidence"]["risk"] == "early"
+    assert not worker._next()
+    with worker.store.db() as db:
+        assert q.options(db)["used"] == 0
 
 
 def test_fixed_probe_shared_accounting_and_sealed_reference(worker, monkeypatch):
@@ -377,7 +570,10 @@ def test_automatic_selections_never_change_manual_defaults_or_share_quota(
 
 def test_auto_trace_only_skips_unknown_without_debit_and_no_retroactive_expansion(
     worker,
+    monkeypatch,
 ):
+    stamp = q.now()
+    monkeypatch.setattr(q, "now", lambda: stamp)
     worker.configure(
         enabled=True, auto=True, limit=1, digital=False, tokenizer=False, traceone=True
     )
@@ -389,6 +585,24 @@ def test_auto_trace_only_skips_unknown_without_debit_and_no_retroactive_expansio
     assert worker._next() is None
     anomaly(worker)
     assert worker._next()["automatic"]
+
+
+def test_trace_grant_does_not_expand_existing_job_on_same_clock_tick(
+    worker, monkeypatch
+):
+    stamp = q.now()
+    monkeypatch.setattr(q, "now", lambda: stamp)
+    worker.configure(enabled=True, auto=True, limit=2, digital=True, tokenizer=False)
+    anomaly(worker)
+    worker.configure(
+        enabled=True, auto=True, limit=2, digital=True, tokenizer=False, traceone=True
+    )
+    old = worker._next()
+    assert old["run_digital"] and not old.get("trace_consent")
+    worker.execute(old)
+    assert len(worker.sent) == 3
+    anomaly(worker)
+    assert worker._next().get("trace_consent")
 
 
 def test_switching_off_automatic_policy_does_not_revoke_one_shot_station(worker):

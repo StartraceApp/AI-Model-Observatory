@@ -522,6 +522,9 @@ test("daily audit compares the same replies, including weak results, without a n
   };
   let audit: Omit<typeof first, "lengths"> & {
     lengths?: typeof first.lengths;
+    channels?: Record<string, Record<string, number>>;
+    preview_changed?: number;
+    preview_final_hits?: number;
     calibration?: typeof trial;
     short_context?: typeof short;
     zh_offset?: (typeof trial & { model: string })[];
@@ -571,6 +574,16 @@ test("daily audit compares the same replies, including weak results, without a n
     await expect(history).not.toContainText("二选一");
     audit = {
       ...first, calibration: trial, short_context: short,
+      channels: {
+        all: { n: 11, primary: 6, auxiliary: 4, combined: 7, gained: 2, lost: 1, both_wrong: 3 },
+        zh_short: { n: 2, primary: 0, auxiliary: 1, combined: 0, gained: 0, lost: 0, both_wrong: 1 },
+        confusions: [
+          { reported: first.rows[0].model, first: "other-long-synthetic-model-name", n: 3,
+            short_n: 2, primary: 2, auxiliary: 1, both: 1 },
+        ],
+      },
+      preview_changed: 3,
+      preview_final_hits: 6,
       recent: [{
         model: first.rows[0].model, n: 5, base_hits: 2, hits: 3, gained: 2, lost: 1,
         short_n: 3, short_base_hits: 1, short_hits: 2,
@@ -663,6 +676,12 @@ test("daily audit compares the same replies, including weak results, without a n
     );
     await expect(panel.locator("li")).toHaveCount(1);
     await expect(panel).toContainText("预览首位命中 5 条");
+    await expect(panel).toContainText("同一批终稿命中 6 条，页脚与终稿首位不同的有 3 条");
+    const channels = panel.locator(".audit-channels");
+    await expect(channels.locator("tbody td")).toHaveText(["6/11", "4/11", "7/11", "0/2", "1/2", "0/2"]);
+    await expect(channels).toContainText("合并后改对 2 条、改错 1 条");
+    await expect(channels).toContainText("3 条，其中普通中文短答 2 条");
+    await expect(channels).toContainText("两路都选它的有 1 条");
     await expect(panel).not.toContainText("二选一");
     await expect(panel).toContainText(
       "缺少回执 2 条 · 已排除 1 条 · 未评分 2 条",
@@ -672,6 +691,9 @@ test("daily audit compares the same replies, including weak results, without a n
     await page.getByLabel("语言").selectOption("en");
     await page.emulateMedia({ colorScheme: "dark" });
     await expect(panel).toContainText("Only one model reported");
+    await expect(channels).toContainText("Short Chinese replies");
+    await expect(channels).toContainText("primary 2, auxiliary 1, both 1");
+    await expect(panel).toContainText("The first choice changed on 3.");
     await expect(signature).toContainText("final response body");
     await expect(recent).toContainText("Did recent checks help?");
     await expect(signature).toContainText("current → candidate");
@@ -731,6 +753,7 @@ test("daily audit compares the same replies, including weak results, without a n
     };
     await page.clock.fastForward(31000);
     await expect(lengths.locator("span")).toHaveCount(2);
+    await expect(channels).toHaveCount(0);
     await expect(signature).toHaveCount(0);
     await expect(offset).toHaveCount(0);
     await expect(balanced).toHaveCount(0);

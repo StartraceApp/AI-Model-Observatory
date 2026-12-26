@@ -11,9 +11,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 REPO = "Ikaleio/dubias"
-COMMIT = "a948d008d14359abe101cb0945b7f27c524a62ba"
-NPM = "0.0.1797796594110"
-BINARY_SIZE = 12_459_328
+COMMIT = "fec1f13a4a747eddbe6b787dd07d4d70a6eb5c08"
+NPM = "0.0.1797940686959"
+BINARY_SIZE = 13_127_708
 ROOT = Path(__file__).resolve().parents[1]
 PYTHON = "sdk/python/src/lmfpd/"
 VENDOR = ROOT / "amo" / "dubias_vendor"
@@ -64,7 +64,7 @@ def release():
 
     import pyarrow as pa
 
-    expected = "6ohtCeQSnmxqK4FthYyRmW2LNXS7aIwXrswFJSqjdF4LVJefNMSvd65bhML52Jg2Bw8Fzj9yiY1z2StAJfLUmQ=="
+    expected = "1dud2HttmlQSm1WNeWH47mB/c5tScTNK7xIoZ+BE0sqSfTH4LueA7lLjtkT3nUxG49N6wtIj3QG4ltqs1BzuMg=="
     tgz = subprocess.check_output(
         [
             "curl.exe",
@@ -90,7 +90,7 @@ def release():
     if (
         len(chunks) != desc["bytes"]
         or hashlib.sha256(data).hexdigest()
-        != "fcb574e118f6ed1a5d60594284125d9fa9c69ff1dc286b7b94fd7bf162646fd2"
+        != "3910a6041914fdcee18b55bbd7e210a1d59164087365d81e934023549a8b0a82"
     ):
         raise ValueError("Invalid reference archive")
     return bank, data

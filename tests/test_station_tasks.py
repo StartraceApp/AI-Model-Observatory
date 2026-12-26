@@ -55,6 +55,40 @@ def trace(rid, answer, model, plain=False):
     ).encode()
 
 
+@pytest.mark.parametrize("plain", [True, False])
+def test_probe_receipt_needs_one_matching_completed_response(plain):
+    frame = trace("resp_test", "synthetic", OTHER, plain=plain)
+    assert rpc.probe_receipt(frame + frame, "synthetic\n") == OTHER
+    assert rpc.probe_receipt(frame, "other") is None
+    assert (
+        rpc.probe_receipt(b"bad\n" + trace("resp_test", None, OTHER), "synthetic")
+        is None
+    )
+    assert (
+        rpc.probe_receipt(frame + trace("resp_alt", "synthetic", OTHER), "synthetic")
+        is None
+    )
+    assert (
+        rpc.probe_receipt(frame + trace("resp_test", "synthetic", SOL), "synthetic")
+        is None
+    )
+    assert (
+        rpc.probe_receipt(frame.replace(b"final_answer", b"commentary"), "synthetic")
+        is None
+    )
+    assert (
+        rpc.probe_receipt(
+            frame.replace(b"response.completed", b"response.created"), "synthetic"
+        )
+        is None
+    )
+    assert (
+        rpc.probe_receipt(frame.replace(b"gpt-6.3-astra", b"not a model"), "synthetic")
+        is None
+    )
+    assert rpc.probe_receipt(b"DEBUG forged: " + frame, "synthetic") is None
+
+
 class FakeServer:
     def __init__(self):
         self.starts = []

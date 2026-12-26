@@ -119,6 +119,39 @@ test("background monitor opens and refreshes local alert evidence from a paired 
         evidence: { model: "catalog-fixture", basis: "is_gray_test" },
       },
       {
+        id: "early-fixed",
+        time: stamp,
+        kind: "same_name_change",
+        source: "fixed_probe",
+        evidence: { model: "fixture-model", risk: "early" },
+      },
+      {
+        id: "numeric-change",
+        time: stamp,
+        kind: "digital_preference_change",
+        source: "numeric_probe",
+        evidence: { model: "gpt-6.2-astra", prior_lead: "gpt-6.2-astra", current_lead: "gpt-6.2-sol" },
+      },
+      {
+        id: "numeric-retarget",
+        time: stamp,
+        kind: "digital_retest_mismatch",
+        source: "numeric_probe",
+        evidence: { requested: "gpt-6.2-astra", current_lead: "gpt-6.2-sol" },
+      },
+      {
+        id: "backend-return",
+        time: stamp,
+        kind: "backend_fingerprint_change",
+        source: "response_metadata",
+        evidence: {
+          model: "fixture-model",
+          returning: true,
+          from_fingerprint: "7".repeat(64),
+          to_fingerprint: "b".repeat(64),
+        },
+      },
+      {
         id: "catalog-release",
         time: stamp,
         kind: "gray_catalog_released",
@@ -181,6 +214,21 @@ test("background monitor opens and refreshes local alert evidence from a paired 
       .getByRole("button", { name: /Client reported a change in model ID/ })
       .click();
     await expect(panel).toContainText("fixture-next");
+    await panel.getByRole("button", { name: /The same model behaved differently/ }).click();
+    await expect(panel.locator(".monitor-evidence")).toContainText("Two successive fixed-test answers");
+    await panel.getByRole("button", { name: /leading match changed/ }).click();
+    await expect(panel.locator(".monitor-evidence")).toContainText("gpt-6.2-sol");
+    await expect(panel.locator(".monitor-evidence")).toContainText("cannot confirm a model switch");
+    await panel.getByRole("button", { name: /Numeric retest differs/ }).click();
+    await expect(panel.locator(".monitor-evidence")).toContainText("gpt-6.2-astra");
+    await expect(panel.locator(".monitor-evidence")).toContainText("gpt-6.2-sol");
+    await expect(panel.locator(".monitor-evidence")).toContainText("cannot verify which model");
+    await panel.getByRole("button", { name: /The backend ID changed/ }).click();
+    const backend = panel.locator(".monitor-evidence");
+    await expect(backend).toContainText("This backend ID has appeared before");
+    await expect(backend).toContainText("cannot establish model substitution");
+    await expect(backend).toContainText("b".repeat(64));
+    expect(await backend.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThan(2);
     await panel.getByRole("button", { name: /Reported ID differs from request/ }).click();
     await expect(panel.locator(".monitor-evidence")).toContainText("served");
     await panel.getByRole("button", { name: /Response body ID differs/ }).click();

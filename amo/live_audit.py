@@ -12,15 +12,22 @@ from collections import Counter
 from datetime import timedelta
 from types import SimpleNamespace
 
-from . import balanced_trial, codex_calibration, probe_context, signature_trial
+from . import (
+    balanced_trial,
+    codex_calibration,
+    dynamic_evidence,
+    probe_context,
+    signature_trial,
+)
 from .model_inventory import (
     UNIFORM_RANKING,
     _shares,
+    catalog_mix,
     catalog_ranking,
     without_primary_offset,
 )
 from .monitor_alerts import TRUSTED, _instant
-from .multiturn import signal, winner
+from .multiturn import _signal_with_channels, signal, winner
 from .reply_similarity import _enabled, _load_snapshot, _target
 
 VERSION = "daily-uniform-geo3-v2"
@@ -64,8 +71,11 @@ def separation(artifact, evidence, scores):
         cat = artifact["ensemble"]["catalog"]
         if not auxiliary_weight(cat) or set(scores) != set(cat["labels"]):
             return weak
-        check = signal(artifact, evidence)
-        if not check or not check["agreement"] or check["top"] != winner(scores):
+        result = _signal_with_channels(artifact, evidence)
+        if not result:
+            return weak
+        check, main, aux = result
+        if not check["agreement"] or check["top"] != winner(scores):
             return weak
         if evidence.get("ranking") != UNIFORM_RANKING or "reader" in evidence:
             # Other blends were not part of the two-channel replay.
@@ -78,13 +88,9 @@ def separation(artifact, evidence, scores):
 
         if not leads(scores) or not leads(check["scores"]):
             return weak
-        for channel in ("values", "auxiliary"):
-            # A large combined margin can come entirely from just one channel.
-            channel_scores = _shares(
-                cat, {"id": cat["id"], "values": evidence[channel]}
-            )
-            if not leads(channel_scores):
-                return {"weak": True, "tentative": True}
+        # A large combined margin can come entirely from just one channel.
+        if not leads(main) or not leads(aux):
+            return {"weak": True, "tentative": True}
         return {"weak": False}
     except _INVALID:
         return weak
@@ -119,6 +125,7 @@ def _context(meta):
         for k in (
             "error_code",
             "mixed_configuration",
+            "assisted",
             "reroute_count",
             "branched_history",
             "rollout_tool_context_mixed",
@@ -153,7 +160,7 @@ def _window(db, artifact, thread, message, start, meta, family, since, current):
         '$.metadata.branched_history','$.metadata.rollout_tool_context_mixed',
         '$.timing.started_at','$.family_id','$.features.catalog_evidence',
         '$.text_check.version','$.text_check.top','$.text_check.text_revision',
-        '$.features.usable_tokens')
+        '$.features.usable_tokens','$.metadata.assisted')
         FROM replies WHERE client='codex' AND source='live' AND conversation_id=?
         AND id!=? ORDER BY observed_at DESC,id DESC LIMIT 2""",
         (thread, message),
@@ -180,6 +187,7 @@ def _window(db, artifact, thread, message, start, meta, family, since, current):
             top,
             revision,
             tokens,
+            assisted,
         ) = json.loads(packed)
         begin, finish, observed_at = _instant(began), _instant(end), _instant(observed)
         if (
@@ -187,7 +195,7 @@ def _window(db, artifact, thread, message, start, meta, family, since, current):
             or review == "quarantined"
             or not main
             or not audited
-            or any((error, mixed, rerouted, branch, tools))
+            or any((error, mixed, rerouted, branch, tools, assisted))
             or (conf, req, env, context) != boundary
             or not begin
             or not finish
@@ -258,6 +266,38 @@ def _short_check(catalog, features, current, prior, start):
     return result
 
 
+def _bounded_check(catalog, features, current, prior, start):
+    """Keep the experimental result separate. Never feed it to the scorer or alerts."""
+    cutoff = _instant(start)
+    if (
+        not cutoff
+        or len(prior) != 2
+        or catalog.get("id") != codex_calibration.REFERENCE
+        or len(current) != dynamic_evidence.N
+        or any(not cutoff - SHORT_WINDOW <= end < cutoff for _, _, _, end in prior)
+    ):
+        return None
+    for ev in [features.get("catalog_evidence"), *(row[1] for row in prior)]:
+        if (
+            not isinstance(ev, dict)
+            or ev.get("id") != catalog["id"]
+            or ev.get("ranking") != UNIFORM_RANKING
+            or "reader" in ev
+            or not ev.get("auxiliary")
+        ):
+            return None
+    trial = dynamic_evidence.evaluate(current, [row[0] for row in prior])
+    if trial:
+        scores, distance = trial
+        return {
+            "version": dynamic_evidence.VERSION,
+            "top": winner(scores),
+            "zh": features.get("language") == "zh",
+            "shift": distance > dynamic_evidence.SHIFT_CUTOFF,
+        }
+    return None
+
+
 def freeze(
     root,
     db,
@@ -295,6 +335,10 @@ def freeze(
         )
         alternate, turns = combine(current, [frame[0] for frame in prior])
         known = meta.get("configured_model") or meta.get("requested_model_slug")
+        if known and (
+            bounded := _bounded_check(catalog, features, current, prior, start)
+        ):
+            result["bounded"] = bounded
         if short := _short_check(
             catalog, features, current, prior if known else [], start
         ):
@@ -342,6 +386,10 @@ def freeze(
         separation_flags = separation(
             artifact, features.get("catalog_evidence"), current
         )
+        from .catalog_scope import text_reason
+
+        if reason := text_reason(catalog, features, current, separation_flags["weak"]):
+            result["text_scope"] = reason
         if (
             probe_scope
             and (features.get("catalog_evidence") or {}).get("ranking")
@@ -372,7 +420,33 @@ def freeze(
         return None
 
 
-def _summarize(rows, labels):
+def _paired_choices(catalog, evidence, top):
+    """Only split scores that reproduce the original, complete two-channel ranking."""
+    if (
+        not isinstance(evidence, dict)
+        or evidence.get("ranking") != UNIFORM_RANKING
+        or "reader" in evidence
+    ):
+        return None
+    try:
+        mixed = catalog_mix(catalog, evidence)
+        # catalog_mix validates the version and both vectors against this
+        # catalog. A paired count needs no model-specific calibration.
+        if not mixed or not 0 < mixed[1] < 1:
+            return None
+        labels = catalog["labels"]
+
+        def order(values):
+            return sorted(zip(labels, values, strict=True), key=lambda p: (-p[1], p[0]))
+
+        if [k for k, _ in order(mixed[0])[:3]] != top:
+            return None
+        return order(evidence["values"])[0][0], order(evidence["auxiliary"])[0][0]
+    except _INVALID:
+        return None
+
+
+def _summarize(rows, labels, *, catalog=None):
     counts = Counter(
         dict.fromkeys(
             (
@@ -389,16 +463,21 @@ def _summarize(rows, labels):
                 "pooled",
                 "preview_n",
                 "preview_hits",
+                "preview_changed",
+                "preview_final_hits",
             ),
             0,
         )
     )
     groups = {}
     lengths = {}
+    channels = {}
+    mismatches = {}
     calibration = {"n": 0, "hits": 0, "base_hits": 0, "gained": 0, "lost": 0}
     short_context = {**calibration, "used": 0}
     zh_offset = {}
     balanced = {}
+    bounded = {}
     signature = {}
     recent = {}
     threads = set()
@@ -417,6 +496,7 @@ def _summarize(rows, labels):
             reports,
             preview,
             tokens,
+            *detail,
         ) = json.loads(packed)
         if (
             review == "quarantined"
@@ -442,8 +522,39 @@ def _summarize(rows, labels):
             counts["unscored"] += 1
             continue
         hit = top[0] == receipt
+        if catalog and len(detail) == 4:
+            evidence, language, assisted, branched = detail
+            choices = _paired_choices(catalog, evidence, top)
+            if choices:
+                primary, auxiliary = choices
+                bands = ["all"]
+                if (
+                    language == "zh"
+                    and type(tokens) is int
+                    and 32 <= tokens < 256
+                    and not assisted
+                    and not branched
+                ):
+                    bands.append("zh_short")
+                if not hit:
+                    miss = mismatches.setdefault((receipt, top[0]), Counter())
+                    miss["n"] += 1
+                    miss["short_n"] += "zh_short" in bands
+                    miss["primary"] += primary == top[0]
+                    miss["auxiliary"] += auxiliary == top[0]
+                    miss["both"] += primary == auxiliary == top[0]
+                for band in bands:
+                    paired = channels.setdefault(band, Counter())
+                    paired["n"] += 1
+                    paired["primary"] += primary == receipt
+                    paired["auxiliary"] += auxiliary == receipt
+                    paired["combined"] += hit
+                    paired["gained"] += hit and primary != receipt
+                    paired["lost"] += not hit and primary == receipt
+                    paired["both_wrong"] += primary != receipt and auxiliary != receipt
         for key, version, bucket in (
             ("balanced", balanced_trial.VERSION, balanced),
+            ("bounded", dynamic_evidence.VERSION, bounded),
             ("signature", signature_trial.VERSION, signature),
             ("recent", probe_context.VERSION, recent),
         ):
@@ -470,6 +581,9 @@ def _summarize(rows, labels):
                 row["short_n"] += zh_short
                 row["short_base_hits"] += zh_short and hit
                 row["short_hits"] += zh_short and correct
+                if key == "bounded":
+                    row["previous_hits"] += check["alt"] == receipt
+                    row["shifts"] += trial.get("shift") is True
         offset = check.get("zh_offset")
         if (
             type(tokens) is int
@@ -542,12 +656,27 @@ def _summarize(rows, labels):
         if preview in labels:
             counts["preview_n"] += 1
             counts["preview_hits"] += preview == receipt
+            counts["preview_changed"] += preview != top[0]
+            counts["preview_final_hits"] += hit
+    if mismatches:
+        # Bounded diagnostics only. No individual id, timestamp or score vector.
+        channels["confusions"] = [
+            {"reported": k[0], "first": k[1], **v}
+            for k, v in sorted(
+                mismatches.items(), key=lambda pair: (-pair[1]["n"], pair[0])
+            )[:2]
+        ]
     return {
         **counts,
+        "channels": channels,
         "version": VERSION,
         "threads": len(threads),
         "calibration": calibration,
         "short_context": short_context,
+        "bounded": [
+            {"model": k, **v}
+            for k, v in sorted(bounded.items(), key=lambda p: (-p[1]["n"], p[0]))
+        ],
         "balanced": [
             {"model": k, **v}
             for k, v in sorted(balanced.items(), key=lambda p: (-p[1]["n"], p[0]))
@@ -594,14 +723,15 @@ def audit(store):
                 '$.text_check','$.response_model','$.response_header_model','$.routing_conflict',
                 '$.fingerprint_conflict','$.metadata.mixed_configuration','$.metadata.reroute_count',
                 '$.metadata.error_code','$.conflicts','$.reported_models','$.caption_models[0].name',
-                '$.features.usable_tokens')
+                '$.features.usable_tokens','$.features.catalog_evidence','$.features.language',
+                '$.metadata.assisted','$.metadata.branched_history')
                 FROM replies r WHERE {TRUSTED}
                 AND json_extract(r.record,'$.text_check.version')=?
                 AND json_extract(r.record,'$.text_check.catalog')=?
                 ORDER BY r.observed_at DESC,r.id DESC LIMIT ?""",
                 (VERSION, cat["id"], _LIMIT),
             )
-            stats = _summarize(rows, set(cat["labels"]))
+            stats = _summarize(rows, set(cat["labels"]), catalog=cat)
             if not store.settings(db).get("probe_context_enabled"):
                 stats.pop("recent")
             if cat.get("id") != codex_calibration.REFERENCE:

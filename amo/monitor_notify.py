@@ -14,9 +14,12 @@ HELPER = Path(__file__).with_name("windows_toast.ps1")
 _TITLES = {
     "difference_observed": "同配置回复的周分布出现差异",
     "same_name_change": "同一型号的固定题表现有变化",
+    "digital_preference_change": "两次数字测试最像的模型不同",
+    "digital_retest_mismatch": "数字复测与请求型号不符",
     "suspected_routing_change": "行为证据达到疑似路由变化阈值",
     "reported_reroute": "客户端报告了模型重路由",
     "reported_switch": "客户端报告的模型标识发生变化",
+    "backend_fingerprint_change": "同一型号的后端指纹发生变化",
     "reported_mismatch": "服务端报告与请求或配置不符",
     "response_mismatch": "响应体标识与请求或配置不符",
     "suspected_fingerprint_mismatch": "连续回复的指纹偏向其他型号（推测）",
@@ -65,6 +68,19 @@ def _model(value):
 
 
 def _body(kind, evidence):
+    if kind == "digital_retest_mismatch":
+        requested = _model(evidence.get("requested"))
+        lead = _model(evidence.get("current_lead"))
+        return f"请求 {requested}，三道数字题更像 {lead}。复测是独立请求，不能证明原回复换模。"
+    if kind == "digital_preference_change":
+        before = _model(evidence.get("prior_lead"))
+        after = _model(evidence.get("current_lead"))
+        return (
+            f"上次更像 {before}，这次更像 {after}。仅反映数字题表现，不能确认聊天换模。"
+        )
+    if kind == "backend_fingerprint_change":
+        action = "回到了之前见过的值" if evidence.get("returning") else "发生了变化"
+        return f"{_model(evidence.get('model'))} 的后端指纹{action}。仅凭这一点无法确认换模或降级。"
     if kind == "gray_catalog_added":
         return f"本机目录已将 {_model(evidence.get('model'))} 标为灰测。"
     if kind == "gray_catalog_released":
@@ -112,6 +128,8 @@ def _body(kind, evidence):
         )
         return f"{basis}型号 {_model(evidence.get('model'))} 带有明确灰测标记。"
     if kind == "same_name_change":
+        if evidence.get("risk") == "early":
+            return f"{_model(evidence.get('model'))} 连续两份固定题答卷都偏向另一组指纹。请核对整组结果，尚不能确认换模。"
         return f"{_model(evidence.get('model'))} 的答题偏好与历史参照不同。可能是版本或路由变化，建议复测。"
     if kind == "difference_observed":
         return f"{_count(evidence.get('flagged_groups'))} / {_count(evidence.get('tested_groups'))} 个同配置组达到周检验阈值。"

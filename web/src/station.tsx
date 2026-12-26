@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { LocalApi } from "./gray-lab";
 import { useI18n } from "./i18n";
+import { NumberHistory, type NumberComparison } from "./number-comparison";
 
 type Say = (zh: string, en: string) => string;
 function useText(): Say {
@@ -89,6 +90,8 @@ type FixedReport = {
 type Evidence = {
   contrast?: { model: string; only_here: string[]; only_there: string[] };
   ranking?: { model: string; share: number | null }[];
+  stable_lead?: boolean;
+  repeated_sequence?: boolean;
   leader?: string;
   share?: number | null;
   label?: string;
@@ -104,6 +107,7 @@ type Evidence = {
   match?: boolean | null;
   reported?: string[];
   receipts?: number;
+  receipt_total?: number;
   mismatches?: number;
   changed?: boolean | null;
   divergence?: number | null;
@@ -127,6 +131,7 @@ type Result = {
   error?: string;
 };
 type Job = {
+  number_comparison?: NumberComparison;
   id: string;
   created_at: string;
   model: string;
@@ -338,6 +343,12 @@ function describe(s: Say, k: ReportKey, r: Result) {
       bits.push(
         d.support + "/" + d.scored + s(" 轮排第一", " turns ranked it first"),
       );
+    if (k === "digital" && d.repeated_sequence)
+      bits.push(s("检测到重复数字序列", "Repeated number sequences"));
+    else if (k === "digital" && d.stable_lead === false)
+      bits.push(
+        s("逐题剔除后首选不稳定", "Unstable under leave-one-out checks"),
+      );
   }
   if (k === "traceone" && d.partial)
     bits.push(
@@ -415,10 +426,10 @@ function describe(s: Say, k: ReportKey, r: Result) {
     bits.push(
       d.recovered ? s("已恢复", "Recovered") : s("未恢复", "No recovery"),
     );
-  if (d.reported?.length)
+  if (text && d.reported?.length)
     bits.push(s("回执 ", "Reported ") + d.reported.join(", "));
-  if (d.receipts === 0) bits.push(s("未捕获回执", "No receipt"));
-  else if (d.receipts && d.turns && d.receipts < d.turns)
+  if (text && d.receipts === 0) bits.push(s("未捕获回执", "No receipt"));
+  else if (text && d.receipts && d.turns && d.receipts < d.turns)
     bits.push(
       s("只收到 ", "Captured ") +
         d.receipts +
@@ -426,7 +437,7 @@ function describe(s: Say, k: ReportKey, r: Result) {
         d.turns +
         s(" 份回执", " receipts"),
     );
-  if (d.mismatches)
+  if (text && d.mismatches)
     bits.push(
       s(
         d.mismatches + " 次回执与所选型号不符",
@@ -474,7 +485,7 @@ function ReceiptSummary({ job }: { job: Job }) {
   const count = (mismatches || receipts) + "/" + receipts;
   return (
     <div className="st-verdict" data-warn={mismatches > 0}>
-      <b>{s("终稿回执", "Final receipts")}</b>
+      <b>{s("文本测试回执", "Text test receipts")}</b>
       <div>
         <strong>
           {!receipts
@@ -489,6 +500,15 @@ function ReceiptSummary({ job }: { job: Job }) {
         <p>
           {s("所选型号 ", "Selected ")}
           {job.model}
+          {" · " +
+            job.items
+              .filter((key) => textChecks.has(key))
+              .map((key) =>
+                key === "pair"
+                  ? s("历史对比", "Legacy comparison")
+                  : checks(s)[key][0],
+              )
+              .join(" / ")}
           {missing > 0 &&
             s(
               " · 另有 " + missing + " 轮未核对",
@@ -508,6 +528,11 @@ function Report({ job }: { job: Job }) {
   const s = useText();
   const v = job.verdict;
   const names = checks(s);
+  const probes = job.items.filter((k) => k === "digital" || k === "traceone");
+  const different =
+    v?.status === "supported" &&
+    !!v.model &&
+    v.model.toLowerCase() !== job.model.toLowerCase();
   const labels = {
     pending: s("待测", "Queued"),
     running: s("检测中", "Running"),
@@ -561,37 +586,103 @@ function Report({ job }: { job: Job }) {
           {status(s, job)} · {job.calls}/{job.maximum} {s("轮", "turns")}
         </small>
       </div>
+      {!active(job) && probes.length > 0 && (
+        <div
+          className="st-assessment"
+          data-state={v?.status}
+          data-different={different}
+        >
+          <dl className="st-comparison">
+            <div>
+              <dt>{s("本次选择", "Selected model")}</dt>
+              <dd>{job.model}</dd>
+            </div>
+            <div>
+              <dt>{s("专用题回执", "Probe receipts")}</dt>
+              {probes.map((k) => {
+                const { data, calls } = job.results[k];
+                const total = data?.receipt_total;
+                const count = data?.receipts;
+                const captured =
+                  count && data?.reported?.length
+                    ? data.reported.join(", ")
+                    : null;
+                return (
+                  <dd key={k} data-warn={!!data?.mismatches}>
+                    <small>
+                      {names[k][0]}
+                      {total != null &&
+                        total > 0 &&
+                        count != null &&
+                        " · " + count + "/" + total}
+                    </small>
+                    {captured ??
+                      (!calls
+                        ? s("未运行", "Not run")
+                        : count === 0
+                          ? s("未捕获回执", "No receipt captured")
+                          : s("未记录回执", "No receipt on record"))}
+                    {!!data?.mismatches && (
+                      <small>
+                        {s(
+                          data.mismatches + " 份与所选不符",
+                          data.mismatches + " differ from selection",
+                        )}
+                      </small>
+                    )}
+                  </dd>
+                );
+              })}
+            </div>
+            <div>
+              <dt>{s("专用指纹", "Probe verdict")}</dt>
+              <dd>
+                <strong>
+                  {!v
+                    ? s("未记录判断", "No verdict on record")
+                    : v.status === "conflict"
+                      ? s("结果有冲突", "Conflicting results")
+                      : v.status === "insufficient"
+                        ? s("暂时无法判断", "Inconclusive")
+                        : (v.status === "single"
+                            ? s("单项线索 · ", "One clue · ")
+                            : s("最像 ", "Best match ")) + v.model}
+                </strong>
+                {different && (
+                  <small>
+                    {s(
+                      "两项指纹都指向其他型号",
+                      "Both probes point to a different model",
+                    )}
+                  </small>
+                )}
+              </dd>
+            </div>
+          </dl>
+          <div>
+            <p>
+              {s(
+                "回执不参与指纹判断。",
+                "Receipts do not affect the fingerprint verdict. ",
+              )}
+              {v && s(v.summary, v.summary_en)}
+            </p>
+            <NumberHistory value={job.number_comparison} />
+            {v && !v.model && v.candidate && (
+              <p>
+                {(v.candidate_source === "digital"
+                  ? s("数字指纹库首选 ", "Number reference leader ")
+                  : s("单项首选 ", "Single-test leader ")) +
+                  v.candidate +
+                  s("，仅供参考", " (unconfirmed)")}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
       {!active(job) && job.items.some((k) => textChecks.has(k)) && (
         <ReceiptSummary job={job} />
       )}
-      {!active(job) &&
-        v &&
-        job.items.some((k) => k === "digital" || k === "traceone") && (
-          <div className="st-assessment" data-state={v.status}>
-            <b>{s("指纹判断", "Fingerprint verdict")}</b>
-            <div>
-              <strong>
-                {v.status === "conflict"
-                  ? s("结果有冲突", "Conflicting results")
-                  : v.status === "insufficient"
-                    ? s("暂时无法判断", "Inconclusive")
-                    : (v.status === "single"
-                        ? s("单项线索 · ", "One clue · ")
-                        : s("最像 ", "Best match ")) + v.model}
-              </strong>
-              <p>{s(v.summary, v.summary_en)}</p>
-              {!v.model && v.candidate && (
-                <p>
-                  {(v.candidate_source === "digital"
-                    ? s("数字指纹库首选 ", "Number reference leader ")
-                    : s("单项首选 ", "Single-test leader ")) +
-                    v.candidate +
-                    s("，仅供参考", " (unconfirmed)")}
-                </p>
-              )}
-            </div>
-          </div>
-        )}
       {groups
         .filter((group) => group.items.length)
         .map(({ title, note, items }) => (

@@ -533,6 +533,42 @@
 .probe-access .setting select {
   padding: 5px 8px;
 }
+.probe-access .probe-screen,
+.probe-screen-result {
+  margin-block: 12px 4px;
+  border-inline-start: 2px solid color-mix(in srgb, var(--muted) 28%, transparent);
+  padding: 2px 0 2px 14px;
+}
+.probe-access .probe-screen[data-enabled="true"],
+.probe-screen-result {
+  border-color: var(--accent);
+}
+.probe-access .probe-screen .setting {
+  padding: 0;
+  border: none;
+}
+.probe-access .probe-screen p,
+.probe-screen-result p {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.probe-job summary b[data-state="matched"] {
+  color: var(--accent);
+}
+.probe-screen-count {
+  display: grid;
+  font-variant-numeric: tabular-nums;
+}
+.probe-screen-count strong {
+  color: var(--accent);
+  font-weight: 600;
+}
+.probe-job summary b[data-state="mismatch"] {
+  color: var(--warn);
+}
 .probe-access .lab-row:last-child {
   margin-top: 18px;
 }

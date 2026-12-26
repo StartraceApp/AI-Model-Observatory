@@ -28,6 +28,7 @@ test("experimental evidence stays separate from the final selection and chat pre
   };
   const comparison = {
     review_suggested: true,
+    review_backed: true,
     leader: "experiment-with-a-long-model-name-to-check-small-screen-layout",
     agreement: false,
     ambiguous: true,
@@ -71,6 +72,7 @@ test("experimental evidence stays separate from the final selection and chat pre
     await expect(panel).toContainText("证据不足，不能据此判断模型切换");
     await expect(panel).toContainText("2 / 3 轮");
     await expect(panel).toContainText("建议核对回执");
+    await expect(panel).toContainText("连续三轮都更支持这款型号");
     await expect(panel).toContainText("同类操作紧接着成功 1 次");
     await expect(panel).toContainText("通过 7 项，失败 0 项");
     await expect(panel).toContainText("工具占比差异为 0。");
@@ -87,6 +89,7 @@ test("experimental evidence stays separate from the final selection and chat pre
     await page.getByLabel("语言").selectOption("en");
     await expect(panel).toHaveAccessibleName("Experimental comparison");
     await expect(panel).toContainText("Ranked first in 2 of 3 turns");
+    await expect(panel).toContainText("This does not establish a switch");
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth - innerWidth,
@@ -96,6 +99,12 @@ test("experimental evidence stays separate from the final selection and chat pre
       path: info.outputPath("comparison-mobile.png"),
       animations: "disabled",
     });
+
+    multi_check = { ...comparison, review_backed: false };
+    await page.reload();
+    await expect(panel).toContainText("Other scores do not consistently support it");
+    await expect(panel).not.toContainText("Check the receipt");
+    await expect(title).toContainText("35%");
 
     multi_check = {
       ...comparison,

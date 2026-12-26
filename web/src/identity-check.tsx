@@ -216,11 +216,13 @@ export function IdentityCheck({
             </details>
           </dd>
         ) : hasReceipt ? (
-          <dd className="id-detail">{t("未获取到后端指纹")}</dd>
+          <dd className="id-detail">
+            {t("未获取到后端指纹，无法直接核对同名变更。")}
+          </dd>
         ) : null}
       </div>
       <div>
-        <dt>{sentLead ? t("即时指纹") : t("独立指纹推测")}</dt>
+        <dt>{sentLead ? t("即时指纹") : row.catalog_scope && row.catalog_shares ? t("库内相似度") : t("独立指纹推测")}</dt>
         <dd data-empty={!lead}>
           {lead ? (
             <>

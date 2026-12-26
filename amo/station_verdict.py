@@ -10,7 +10,8 @@ from . import traceone
 # votes or multiply their scores. Numeric shares depend on the exact bank and
 # calibration. Keep the previous thresholds only for historical reports.
 _LEGACY_REVISION = "63661b98e1581599a4b3483aa328bba97e4483e9"
-_SEQUENCE_REVISION = "a948d008d14359abe101cb0945b7f27c524a62ba"
+_PREVIOUS_SEQUENCE_REVISION = "a948d008d14359abe101cb0945b7f27c524a62ba"
+_SEQUENCE_REVISION = "fec1f13a4a747eddbe6b787dd07d4d70a6eb5c08"
 _LEGACY_CORROBORATING = 0.75
 _LEGACY_STRONG = 0.90
 _TOKEN_STRONG = 0.90
@@ -189,7 +190,11 @@ def _assessment(results, digital, trace, top):
             "The response is incomplete or atypical for this candidate. No verdict.",
             ("traceone",),
         )
-    if name and not legacy and revision != _SEQUENCE_REVISION:
+    # The 89-class bank retains all 84 previous descriptors, including shared
+    # groups. Display their saved verdicts under the original majority rule.
+    # Only the current revision can supply a new cross-check or history link.
+    known = revision in (_SEQUENCE_REVISION, _PREVIOUS_SEQUENCE_REVISION)
+    if name and not legacy and not known:
         return _result(
             "insufficient",
             "revision",
@@ -209,7 +214,24 @@ def _assessment(results, digital, trace, top):
             "Several models share this numeric profile. It cannot identify a single model.",
             ("digital",),
         )
-    if label and group and label in group:
+    if digital.get("repeated_sequence") is True:
+        if not label or evidence != "typical":
+            return _result(
+                "insufficient",
+                "repeated_sequence",
+                "检测到重复数字序列，无法用三份独立答卷确认。仅保留原始排名。",
+                "Repeated number sequences prevent an independent three-answer check. Only the original ranking is shown.",
+                ("digital",),
+            )
+        out = _result(
+            "single",
+            "trace_only",
+            "检测到重复数字序列，目前只有 TraceOne 提供线索。",
+            "Number sequences repeat. Only TraceOne provides a lead.",
+            ("traceone",),
+            label,
+        )
+    elif label and group and label in group:
         out = _result(
             "single",
             "shared_group",
@@ -225,6 +247,30 @@ def _assessment(results, digital, trace, top):
             "两项专用指纹指向不同型号，建议在相同条件下复测。",
             "The two probes disagree. Repeat under the same conditions.",
             both,
+        )
+    elif (
+        name
+        and compare
+        and revision == _SEQUENCE_REVISION
+        and digital.get("stable_lead") is not True
+    ):
+        # A fragile majority cannot confirm another result, settle an
+        # ambiguous TraceOne decision, or establish a numeric baseline.
+        if not label or evidence != "typical":
+            return _result(
+                "insufficient",
+                "unstable",
+                "数字首选未通过逐题剔除复核，仅保留原始排名。",
+                "The numeric leader failed the leave-one-out check. Only the original ranking is shown.",
+                ("digital",),
+            )
+        out = _result(
+            "single",
+            "trace_only",
+            "数字首选未通过逐题剔除复核，目前只有 TraceOne 提供线索。",
+            "The numeric leader failed the leave-one-out check. Only TraceOne provides a lead.",
+            ("traceone",),
+            label,
         )
     elif label and label == name and (compare if evidence == "typical" else strong):
         out = _result(

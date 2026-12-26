@@ -18,7 +18,8 @@ BUSY = ("running", "scheduled")
 CAP = 15
 GRAY = "gray_lab"
 STATION = "health_station"
-TRIGGERS = ("new_fingerprint", "fingerprint_mismatch", "repeated_mismatch")
+SCREEN = "text_screen"
+TRIGGERS = ("new_fingerprint", "fingerprint_mismatch", "repeated_mismatch", SCREEN)
 
 
 def setting(db, name):
@@ -61,9 +62,18 @@ def policy(db):
 
 
 def job_allowed(db, job, *, automatic):
+    if job["reason"] == SCREEN:
+        from .screen_jobs import still_valid
+
+        return automatic and policy(db) and still_valid(db, job)
     # Station and closed-book runs use only synthetic prompts. They require
     # their own explicit request, never an active chat collector.
     return (not automatic and job["reason"] in (STATION, GRAY)) or policy(db)
+
+
+def confirm_mode(db):
+    """Never fall back to a text warning when digital tests are paused."""
+    return setting(db, MODE).get("screening") is True
 
 
 def options(db):
@@ -86,6 +96,7 @@ def options(db):
         "auto": enabled and flags.get("auto") is True,
         "digital": flags.get("digital", True) is True,
         "tokenizer": flags.get("tokenizer", True) is True,
+        "screening": flags.get("screening") is True,
         "traceone": enabled and flags.get("traceone") is True,
         "channel": "codex_cli",
         "limit": limit,
@@ -246,6 +257,12 @@ def create_job(db, uid, model, reason, reply=None, fingerprint=None, *, at=None)
         "input_tokens": 0,
         "output_tokens": 0,
     }
+    if reason in TRIGGERS:
+        # A queued anomaly can predate consent even on the same clock tick.
+        # Use the policy in effect at insertion as well as the event time.
+        mode = setting(db, MODE)
+        job["_auto_epoch"] = mode.get("auto_epoch", 0)
+        job["_trace_epoch"] = mode.get("trace_epoch", 0)
     db.execute(
         "INSERT OR IGNORE INTO cursors(id,state) VALUES (?,?)",
         (PREFIX + uid, dump(job)),
@@ -257,8 +274,9 @@ def forget_reply(db, rid):
     db.execute("DELETE FROM cursors WHERE id=?", ("bg:probe-turn:" + rid,))
     db.execute(
         """DELETE FROM cursors WHERE id GLOB 'probe:job:*'
-        AND json_extract(state,'$.reply_id')=?""",
-        (rid,),
+        AND (json_extract(state,'$.reply_id')=? OR
+        EXISTS (SELECT 1 FROM json_each(state,'$._screen_refs') WHERE key=?))""",
+        (rid, rid),
     )
 
 
@@ -283,8 +301,33 @@ def cancel_pending(
     )
 
 
+def cancel_screen(db, *, queued_only=False):
+    db.execute(
+        """UPDATE cursors SET state=json_set(state,'$.status','cancelled','$.error','policy')
+        WHERE id GLOB 'probe:job:*' AND json_extract(state,'$.reason')=?
+        AND (json_extract(state,'$.status')='queued' OR
+             (?=0 AND json_extract(state,'$.status') IN ('scheduled','running')))""",
+        (SCREEN, int(queued_only)),
+    )
+
+
+def reset_screen(db):
+    mode = setting(db, MODE)
+    if mode.get("screening"):
+        cancel_screen(db)
+        set_value(db, MODE, mode | {"screen_since": now()})
+
+
 def configure(
-    db, *, enabled, auto, limit, traceone=False, digital=True, tokenizer=True
+    db,
+    *,
+    enabled,
+    auto,
+    limit,
+    traceone=False,
+    digital=True,
+    tokenizer=True,
+    screening=None,
 ):
     if (
         type(enabled) is not bool
@@ -292,6 +335,7 @@ def configure(
         or type(traceone) is not bool
         or type(digital) is not bool
         or type(tokenizer) is not bool
+        or (screening is not None and type(screening) is not bool)
         or (auto and not any((digital, tokenizer, traceone)))
         or type(limit) is not int
         or not 1 <= limit <= 3
@@ -300,6 +344,8 @@ def configure(
     ):
         raise ValueError("bad probe settings")
     previous = options(db)
+    if screening is None:
+        screening = previous["screening"]
     if not enabled and previous["enabled"]:
         cancel_pending(db, keep_station=True)
     elif not auto and previous["auto"]:
@@ -308,8 +354,36 @@ def configure(
     expanded = (digital and not previous["digital"]) or (
         tokenizer and not previous["tokenizer"]
     )
-    since = old.get("since") if previous["auto"] and auto and not expanded else now()
+    keep = previous["auto"] and auto and not expanded
+    since = old.get("since") if keep else now()
     consent = old.get("trace_since") if previous["traceone"] and traceone else now()
+    boundary = old.get("screen_since")
+    if previous["screening"] != screening:
+        from .monitor_alerts import TEXT_WARNINGS
+        from .monitor_signals import prime_reported_trend, prime_trend
+
+        boundary = now()
+        prime_trend(db, boundary)
+        prime_reported_trend(db, boundary)
+        # Preserve history while retiring old undelivered text notifications.
+        kinds = ",".join("?" for _ in TEXT_WARNINGS)
+        db.execute(
+            f"""UPDATE monitor_alerts SET delivery_status='muted',delivery_token=NULL
+             WHERE kind IN ({kinds}) AND delivery_status IN ('pending','leased','retry')""",
+            TEXT_WARNINGS,
+        )
+        cancel_screen(db)
+        if screening:
+            # A legacy text-only lead must not consume the full multi-probe
+            # allowance after switching to confirmation. Keep manual work.
+            db.execute("""UPDATE cursors SET state=json_set(state,
+                '$.status','cancelled','$.error','policy')
+                WHERE id GLOB 'probe:job:*'
+                AND json_extract(state,'$.reason')='fingerprint_mismatch'
+                AND json_extract(state,'$.status')='queued'""")
+    elif screening and (previous["auto"] != auto or previous["digital"] != digital):
+        boundary = now()
+        cancel_screen(db)
     set_value(
         db,
         MODE,
@@ -318,10 +392,15 @@ def configure(
             "auto": auto,
             "limit": limit,
             "since": since,
+            "auto_epoch": old.get("auto_epoch", 0) + int(auto and not keep),
+            "trace_epoch": old.get("trace_epoch", 0)
+            + int(traceone and not previous["traceone"]),
             "digital": digital,
             "tokenizer": tokenizer,
             "traceone": traceone,
             "trace_since": consent,
+            "screening": screening,
+            "screen_since": boundary,
         },
     )
 
@@ -329,17 +408,20 @@ def configure(
 def reserve(db, job, *, automatic, traceone=False, trace_models=()):
     conf = options(db)
     station = job["reason"] == STATION
+    screen = job["reason"] == SCREEN
     if (
         not job_allowed(db, job, automatic=automatic)
         or (not conf["enabled"] and not station)
         or not model_id(job["model"])
     ):
         return False
+    mode = setting(db, MODE)
     if automatic and (
         job["reason"] not in TRIGGERS
         or not conf["auto"]
         or not conf["remaining"]
-        or job["created_at"] < setting(db, MODE)["since"]
+        or job["created_at"] < mode["since"]
+        or job.get("_auto_epoch", 0) != mode.get("auto_epoch", 0)
     ):
         return False
     if job["status"] != "queued" or get(db, PREFIX + job["id"]) != job or busy(db):
@@ -349,10 +431,16 @@ def reserve(db, job, *, automatic, traceone=False, trace_models=()):
     if (
         (automatic or traceone)
         and conf["traceone"]
-        and job["reason"] not in (GRAY, STATION)
+        and job["reason"] not in (GRAY, STATION, SCREEN)
     ):
-        since = setting(db, MODE).get("trace_since")
-        if since and (not automatic or job["created_at"] >= since):
+        since = mode.get("trace_since")
+        if since and (
+            not automatic
+            or (
+                job["created_at"] >= since
+                and job.get("_trace_epoch", 0) == mode.get("trace_epoch", 0)
+            )
+        ):
             job["trace_consent"] = since
     if traceone and not job.get("trace_consent"):
         return False
@@ -364,14 +452,20 @@ def reserve(db, job, *, automatic, traceone=False, trace_models=()):
         ):
             return False
         job.update(
-            day=today(), run_digital=conf["digital"], run_tokenizer=conf["tokenizer"]
+            day=today(),
+            run_digital=conf["digital"],
+            run_tokenizer=conf["tokenizer"] and not screen,
         )
         set_value(
             db,
             USAGE,
             {"date": job["day"], "used": conf["used"] + 1, "automatic_only": True},
         )
-    if not station:
+        if not screen and conf["remaining"] == 1:
+            cancel_screen(db, queued_only=True)
+    if screen:
+        job["maximum"] = 3
+    elif not station:
         job["maximum"] = 1 if job["reason"] == GRAY else CAP
     job.update(status="scheduled", automatic=automatic)
     save(db, job)
@@ -439,12 +533,14 @@ def _enqueue(db, store, row, epoch):
         if not get(db, key):
             put(db, key, {"updated": now()})
             reason = "new_fingerprint"
-    # The exact main-turn final receipt is independent of the writing style
-    # of any helpers. Keep assisted text out of mismatch triggers.
-    if assisted and not reason:
+    screen = confirm_mode(db)
+    # Assisted text still cannot trigger a warning. The new screen accepts
+    # only a separately receipted main final, isolated from solo history.
+    if assisted and not reason and not screen:
         return
     if (
         not reason
+        and not screen
         and db.execute(
             """SELECT 1 FROM monitor_alerts a
         JOIN monitor_alert_receipts d ON d.id=a.id WHERE d.anchor=? AND a.epoch=?
@@ -453,9 +549,13 @@ def _enqueue(db, store, row, epoch):
         ).fetchone()
     ):
         reason = "fingerprint_mismatch"
-    if not reason and _streak(db, row, model, epoch):
+    if not reason and not assisted and _streak(db, row, model, epoch):
         reason = "repeated_mismatch"
     if not reason:
+        if screen:
+            from .screen_jobs import consider
+
+            return consider(store, db, row, model, epoch)
         return
     if reason != "new_fingerprint":
         key = "bg:probe-streak:" + store.key(row["conversation_id"], model, reason)
@@ -463,7 +563,13 @@ def _enqueue(db, store, row, epoch):
             return
         put(db, key, {"updated": now(), "date": today()})
     uid = store.key("probe-v1", epoch, model, rid, reason)
-    create_job(db, uid, model, reason, rid, fingerprint, at=row["updated_at"])
+    job = create_job(db, uid, model, reason, rid, fingerprint, at=row["updated_at"])
+    if reason == "new_fingerprint" and screen and job["status"] == "queued":
+        # A backend change already owns this turn. Reuse its authorized
+        # digital answers if the independent text screen also fires.
+        from .screen_jobs import consider
+
+        return consider(store, db, row, model, epoch, shared=job)
 
 
 def prime(db):
@@ -503,7 +609,9 @@ def discover(store, since):
             (cursor["since"], stamp, since, cursor["since"], cursor.get("floor", 0)),
         ).fetchall()
         for row in rows:
-            _enqueue(db, store, row, since)
-            put(db, "bg:probe-turn:" + row["id"], {"updated": stamp})
+            marker = {"updated": stamp}
+            if result := _enqueue(db, store, row, since):
+                marker.update(screen=result, screen_day=today())
+            put(db, "bg:probe-turn:" + row["id"], marker)
         if rows:
             put(db, WATCH, cursor | {"updated": stamp})

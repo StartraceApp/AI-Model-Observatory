@@ -149,6 +149,78 @@ def test_reported_switch_requires_the_immediate_previous_live_turn_to_be_trusted
     assert alerts.list_alerts(store) == []
 
 
+@pytest.mark.parametrize(
+    "boundary",
+    [
+        "missing",
+        "conflict",
+        "prior_conflict",
+        "quarantine",
+        "mixed",
+        "error",
+        "branch",
+        "alias_case",
+        "overlap",
+        "epoch",
+        "duplicate",
+        "tied",
+        "prior_tie",
+        "prior_body",
+        "body",
+        "valid",
+    ],
+)
+def test_a_switch_needs_two_adjacent_independent_reports(store, boundary):
+    from amo.engine import refresh_thread
+
+    before = "gpt-6.2-astra"
+    after = before.upper() if boundary == "alias_case" else "gpt-6.2-sol"
+    add(
+        store,
+        "a",
+        END,
+        model=before,
+        start=SINCE - timedelta(minutes=1) if boundary == "epoch" else None,
+    )
+    if boundary == "missing":
+        add(store, "gap", END + timedelta(seconds=1))
+    at = END + timedelta(seconds=2)
+    add(
+        store,
+        "b",
+        at,
+        model=after,
+        turn="turn-a" if boundary == "duplicate" else None,
+        start=END if boundary == "overlap" else None,
+    )
+    if boundary in ("tied", "prior_tie"):
+        add(store, "tie", at if boundary == "tied" else END)
+    with store.db(True) as db:
+        if boundary == "quarantine":
+            db.execute("UPDATE replies SET review='quarantined' WHERE id='a'")
+        fields = {
+            "conflict": ("b", "$.routing_conflict", True),
+            "prior_conflict": ("a", "$.routing_conflict", True),
+            "mixed": ("b", "$.metadata.mixed_configuration", True),
+            "error": ("a", "$.metadata.error_code", "failed"),
+            "branch": ("a", "$.metadata.branched_history", True),
+            "prior_body": ("a", "$.response_model", after),
+            "body": ("b", "$.response_model", before),
+        }
+        if boundary in fields:
+            key, path, value = fields[boundary]
+            db.execute(
+                "UPDATE replies SET record=json_set(record,?,?) WHERE id=?",
+                (path, value, key),
+            )
+        refresh_thread(db, "thread")
+    batch = alerts.update_alerts(store, SINCE)
+    assert [x["kind"] for x in batch] == (
+        ["reported_switch"] if boundary == "valid" else []
+    )
+    assert alerts.update_alerts(store, SINCE) == []
+
+
 def test_classifier_requires_actual_supported_alert_and_frozen_reference(store):
     add(
         store,

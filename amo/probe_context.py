@@ -112,7 +112,7 @@ def seal(job, stamp, *, legacy=False):
             or (((job.get("results") or {}).get("continuity") or {}).get("data"))
             or {}
         )
-        if drift.get("risk") in ("repeated", "distribution") or (
+        if drift.get("risk") in ("early", "repeated", "distribution") or (
             job.get("stability") or {}
         ).get("tokenizer_changed"):
             result = {"kind": "conflict"}
@@ -135,6 +135,7 @@ def _latest(db, target, start, epoch):
     query = """SELECT json_extract(state,'$.started','$.finished_at','$.daily_check',
                    '$.automatic','$.reason','$.fingerprint')
         FROM cursors WHERE id GLOB 'probe:job:*'
+        AND json_extract(state,'$.reason') IS NOT ?
         AND json_extract(state,'$.status') IN ('complete','partial')
         AND json_extract(state,'$.model')=?
         AND json_extract(state,'$.started')>=? AND json_extract(state,'$.started')<?
@@ -143,7 +144,14 @@ def _latest(db, target, start, epoch):
              OR json_type(state,'$.digital')='object' OR json_type(state,'$.traceone')='object')
         ORDER BY json_extract(state,'$.started') DESC, rowid DESC LIMIT 1"""
     row = db.execute(
-        query, (target, cutoff.isoformat(), begin.isoformat(), begin.isoformat())
+        query,
+        (
+            queue.SCREEN,
+            target,
+            cutoff.isoformat(),
+            begin.isoformat(),
+            begin.isoformat(),
+        ),
     ).fetchone()
     if not row:
         return None
