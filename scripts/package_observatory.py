@@ -12,6 +12,7 @@ import gzip
 import hashlib
 import io
 import json
+import lzma
 import os
 import re
 import stat
@@ -29,6 +30,7 @@ MAX_BYTES = 100_000_000
 DUBIAS_INDEX = "third_party/dubias/manifest.json"
 DUBIAS_DIGEST = "05229cf1d1c8f4e882d157292c0b39fee18ff29884edd13987f36f3f750555c2"
 LIBRARY = "models/controlled/aux34-dec18.json.gz"
+BUNDLED = LIBRARY.removesuffix(".gz") + ".xz"
 COMPRESSED = "3f1e380f200eab6772da48e6380af3a64ceafe01a8002ff1202f0b8036e86c5a"
 PLAIN = "96fc334229df78d34f92479f5cb22c3d8d4a6ec2aee54ddd7583edd6de0ef633"
 
@@ -139,9 +141,10 @@ def read(name, budget, pinned=None):
         if sha(data) != COMPRESSED:
             raise ValueError("Unreviewed reference library")
         with gzip.GzipFile(fileobj=io.BytesIO(data)) as stream:
-            if sha(stream.read(MAX_BYTES + 1)) != PLAIN:
-                raise ValueError("Unverified reference library contents")
-        return data
+            plain = stream.read(MAX_BYTES + 1)
+        if sha(plain) != PLAIN:
+            raise ValueError("Unverified reference library contents")
+        return lzma.compress(plain, preset=6)
     if name == "amo/screen34.npz":
         if (
             sha(data)
@@ -217,7 +220,7 @@ def collect():
         except FileNotFoundError:
             missing.add(name)
             continue
-        files[name] = data
+        files[BUNDLED if name == LIBRARY else name] = data
         size += len(data)
         # Follow the Vite entry and lazy imports only. No wildcard export of
         # stale chunks, source maps, developer overrides or files under public/.
@@ -245,9 +248,10 @@ def collect():
     if files["web/public/amo-orbit.svg"] != files["web/dist/amo-orbit.svg"]:
         raise ValueError("Rebuild the dashboard icon")
     for source in (ROOT / "web/src").rglob("*"):
-        if source.suffix in {".ts", ".tsx", ".css"} and source.relative_to(
-            ROOT
-        ).as_posix() not in files:
+        if (
+            source.suffix in {".ts", ".tsx", ".css"}
+            and source.relative_to(ROOT).as_posix() not in files
+        ):
             raise ValueError(f"Review unlisted dashboard source: {source.name}")
     for kind in (b"index-", b"plots-", b"evaluation-"):
         if (
@@ -421,7 +425,10 @@ def main():
         with zipfile.ZipFile(archive, "x") as z:
             for name, data in sorted(files.items()):
                 # Fixed timestamps. Do not embed workstation filesystem metadata.
-                z.writestr(zipfile.ZipInfo(name), data, zipfile.ZIP_DEFLATED, 9)
+                if name == BUNDLED:
+                    z.writestr(zipfile.ZipInfo(name), data, zipfile.ZIP_STORED)
+                else:
+                    z.writestr(zipfile.ZipInfo(name), data, zipfile.ZIP_DEFLATED, 9)
         smoke(archive, files, temp)
         if args.check:
             return

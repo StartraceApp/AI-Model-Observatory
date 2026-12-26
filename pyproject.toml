@@ -1,6 +1,6 @@
 [project]
 name = "ai-model-observatory"
-version = "0.3.8"
+version = "0.3.9"
 description = "Local model evidence, behavior and capability observatory"
 requires-python = ">=3.12,<3.13"
 dependencies = [

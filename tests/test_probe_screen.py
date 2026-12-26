@@ -221,6 +221,34 @@ def offline(
     return prompts
 
 
+@pytest.mark.parametrize("prior_auto", [False, True])
+@pytest.mark.parametrize("old", [False, True])
+@pytest.mark.parametrize("mixed", [False, True])
+def test_same_tick_screen_grant(p, monkeypatch, prior_auto, old, mixed):
+    enable(p, auto=prior_auto, screening=False)
+    stamp = now()
+    monkeypatch.setattr(q, "now", lambda: stamp)
+    first = {"n": 1, "z": 1.35} if mixed else {}
+    if old:
+        add(p, stamp=stamp, **first)
+    enable(p, screening=True)
+    if not old:
+        add(p, stamp=stamp, **first)
+    if mixed:
+        # Advance the discovery clock as well as the second reply.
+        stamp = (datetime.fromisoformat(stamp) + timedelta(microseconds=1)).isoformat()
+        add(p, n=2, z=1.4, stamp=stamp)
+    with p.store.db() as db:
+        epoch = q.setting(db, "monitor_since")
+    q.discover(p.store, epoch)
+    job = p._next()
+    if old:
+        assert job is None
+    else:
+        assert job and job["reason"] == q.SCREEN
+        assert len(job["_screen_refs"]) == (2 if mixed else 1)
+
+
 def test_full_ranking_calibration_and_malformed_frames():
     names, _, _, weights = sc.reference()
     assert len(set(names)) == 34

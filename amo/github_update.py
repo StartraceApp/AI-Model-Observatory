@@ -12,6 +12,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
+import psutil
 
 from . import __version__
 from .storage import home, now
@@ -157,6 +158,16 @@ def latest():
     return entry
 
 
+def _updater_alive(data):
+    # A slow download may still be active. A recycled PID is not the updater.
+    try:
+        pid, created = data["updater"]
+        proc = psutil.Process(pid)
+        return proc.create_time() == created and proc.is_running()
+    except (KeyError, TypeError, ValueError, OverflowError, OSError, psutil.Error):
+        return False
+
+
 class Updates:
     def __init__(self, profile, location=None):
         self.location = Path(location or ROOT).resolve()
@@ -196,7 +207,7 @@ class Updates:
                 ) > timedelta(minutes=6)
             except (KeyError, ValueError, TypeError):
                 stale = True
-            if stale:
+            if stale and not _updater_alive(data):
                 state, error = "error", FAILED
         if (
             version
@@ -374,6 +385,8 @@ def apply(version, pid):
         return
     stopped = False
     try:
+        proc = psutil.Process()
+        updates._write(data | {"updater": [proc.pid, proc.create_time()]})
         release = latest()
         if not release or any(
             k not in release or data.get(k) != release[k]

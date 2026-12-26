@@ -409,6 +409,7 @@ class Probes:
                 raise transport.ProbeError("interrupted")
             if before:
                 conf = q.options(db)
+                mode = q.setting(db, q.MODE) if job["automatic"] or trace else {}
                 if (
                     not q.job_allowed(db, job, automatic=job["automatic"])
                     or (not conf["enabled"] and job["reason"] != q.STATION)
@@ -419,7 +420,8 @@ class Probes:
                             not conf["auto"]
                             or job["day"] != q.today()
                             or (item and not conf[item])
-                            or job["created_at"] < q.setting(db, q.MODE)["since"]
+                            or job["created_at"] < mode["since"]
+                            or saved.get("_auto_epoch", 0) != mode.get("auto_epoch", 0)
                         )
                     )
                 ):
@@ -429,7 +431,8 @@ class Probes:
                 if trace and (
                     not conf["traceone"]
                     or not job.get("trace_consent")
-                    or job["trace_consent"] != q.setting(db, q.MODE).get("trace_since")
+                    or job["trace_consent"] != mode.get("trace_since")
+                    or saved.get("_trace_epoch", 0) != mode.get("trace_epoch", 0)
                     or saved.get("trace_consent") != job["trace_consent"]
                 ):
                     raise transport.ProbeError("policy")

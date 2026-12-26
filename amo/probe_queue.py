@@ -270,7 +270,27 @@ def create_job(db, uid, model, reason, reply=None, fingerprint=None, *, at=None)
     return get(db, PREFIX + uid)
 
 
+def _last_reply(db):
+    return db.execute("SELECT coalesce(max(rowid),0) FROM replies").fetchone()[0]
+
+
+def _trim_grant_floors(db, floor):
+    # SQLite can reuse the highest rowid immediately after deletion. Never
+    # move a grant past surviving replies or authorize a pre-grant anomaly.
+    mode = setting(db, MODE)
+    keys = ("auto_floor", "trace_floor", "screen_floor")
+    if any(mode.get(key, 0) > floor for key in keys):
+        for key in keys:
+            mode[key] = min(mode.get(key, 0), floor)
+        set_value(db, MODE, mode)
+
+
 def forget_reply(db, rid):
+    # The caller deletes the reply in this same transaction.
+    floor = db.execute(
+        "SELECT coalesce(max(rowid),0) FROM replies WHERE id<>?", (rid,)
+    ).fetchone()[0]
+    _trim_grant_floors(db, floor)
     db.execute("DELETE FROM cursors WHERE id=?", ("bg:probe-turn:" + rid,))
     db.execute(
         """DELETE FROM cursors WHERE id GLOB 'probe:job:*'
@@ -315,7 +335,9 @@ def reset_screen(db):
     mode = setting(db, MODE)
     if mode.get("screening"):
         cancel_screen(db)
-        set_value(db, MODE, mode | {"screen_since": now()})
+        set_value(
+            db, MODE, mode | {"screen_since": now(), "screen_floor": _last_reply(db)}
+        )
 
 
 def configure(
@@ -357,6 +379,15 @@ def configure(
     keep = previous["auto"] and auto and not expanded
     since = old.get("since") if keep else now()
     consent = old.get("trace_since") if previous["traceone"] and traceone else now()
+    grant_trace = traceone and not previous["traceone"]
+    grant_auto = auto and not keep
+    # Use the same insertion order as prime() only for equal timestamps.
+    grant_screen = screening and (
+        not previous["screening"]
+        or previous["auto"] != auto
+        or previous["digital"] != digital
+    )
+    floor = _last_reply(db) if grant_auto or grant_trace or grant_screen else 0
     boundary = old.get("screen_since")
     if previous["screening"] != screening:
         from .monitor_alerts import TEXT_WARNINGS
@@ -381,7 +412,7 @@ def configure(
                 WHERE id GLOB 'probe:job:*'
                 AND json_extract(state,'$.reason')='fingerprint_mismatch'
                 AND json_extract(state,'$.status')='queued'""")
-    elif screening and (previous["auto"] != auto or previous["digital"] != digital):
+    elif grant_screen:
         boundary = now()
         cancel_screen(db)
     set_value(
@@ -392,16 +423,30 @@ def configure(
             "auto": auto,
             "limit": limit,
             "since": since,
-            "auto_epoch": old.get("auto_epoch", 0) + int(auto and not keep),
-            "trace_epoch": old.get("trace_epoch", 0)
-            + int(traceone and not previous["traceone"]),
+            "auto_floor": floor if grant_auto else old.get("auto_floor", 0),
+            "trace_floor": floor if grant_trace else old.get("trace_floor", 0),
+            "auto_epoch": old.get("auto_epoch", 0) + int(grant_auto),
+            "trace_epoch": old.get("trace_epoch", 0) + int(grant_trace),
             "digital": digital,
             "tokenizer": tokenizer,
             "traceone": traceone,
             "trace_since": consent,
             "screening": screening,
             "screen_since": boundary,
+            "screen_floor": floor if grant_screen else old.get("screen_floor", 0),
         },
+    )
+
+
+def after_grant(db, when, rid, since, floor):
+    # Discovery can lag a grant. Job insertion alone cannot settle ties.
+    if when != since or not floor or not rid:
+        return when >= since
+    return (
+        db.execute(
+            "SELECT 1 FROM replies WHERE id=? AND rowid>?", (rid, floor)
+        ).fetchone()
+        is not None
     )
 
 
@@ -420,7 +465,13 @@ def reserve(db, job, *, automatic, traceone=False, trace_models=()):
         job["reason"] not in TRIGGERS
         or not conf["auto"]
         or not conf["remaining"]
-        or job["created_at"] < mode["since"]
+        or not after_grant(
+            db,
+            job["created_at"],
+            job.get("reply_id"),
+            mode["since"],
+            mode.get("auto_floor"),
+        )
         or job.get("_auto_epoch", 0) != mode.get("auto_epoch", 0)
     ):
         return False
@@ -437,11 +488,19 @@ def reserve(db, job, *, automatic, traceone=False, trace_models=()):
         if since and (
             not automatic
             or (
-                job["created_at"] >= since
+                after_grant(
+                    db,
+                    job["created_at"],
+                    job.get("reply_id"),
+                    since,
+                    mode.get("trace_floor"),
+                )
                 and job.get("_trace_epoch", 0) == mode.get("trace_epoch", 0)
             )
         ):
             job["trace_consent"] = since
+            # Manual requests may explicitly authorize a previously queued job.
+            job["_trace_epoch"] = mode.get("trace_epoch", 0)
     if traceone and not job.get("trace_consent"):
         return False
     if automatic:
@@ -579,7 +638,8 @@ def prime(db):
         stamp = now()
         # Clock ticks may be shared by the last disabled reply, resume and
         # the next new reply. Break ties using the committed insertion order.
-        floor = db.execute("SELECT coalesce(max(rowid),0) FROM replies").fetchone()[0]
+        floor = _last_reply(db)
+        _trim_grant_floors(db, floor)
         put(
             db,
             WATCH,

@@ -3,9 +3,36 @@
 import gzip
 import hashlib
 import json
+import lzma
 from types import SimpleNamespace
 
+import pytest
+
 from amo import reference_setup, reply_similarity, reply_style
+
+
+@pytest.mark.parametrize(
+    "suffix, encode", [(".gz", gzip.compress), (".xz", lzma.compress)]
+)
+def test_reference_install_checks_content_and_keeps_custom_library(
+    tmp_path, monkeypatch, suffix, encode
+):
+    payload = b'{"fixture":1}'
+    monkeypatch.setattr(reference_setup, "SIZE", len(payload))
+    monkeypatch.setattr(reference_setup, "DIGEST", hashlib.sha256(payload).hexdigest())
+    source = tmp_path / ("reference.json" + suffix)
+    target = tmp_path / "references/reply-controls-v1.json"
+    for invalid in (payload + b"!", b'{"fixture":2}'):
+        source.write_bytes(encode(invalid))
+        with pytest.raises(ValueError, match="完整性"):
+            reference_setup.install(tmp_path, source)
+        assert not target.exists()
+    source.write_bytes(encode(payload))
+    reference_setup.install(tmp_path, source)
+    assert target.read_bytes() == payload
+    target.write_bytes(b"custom")
+    reference_setup.install(tmp_path, source)
+    assert target.read_bytes() == b"custom"
 
 
 def test_packaged_decoder_preserves_every_model_field(monkeypatch):

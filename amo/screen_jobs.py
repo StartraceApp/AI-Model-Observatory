@@ -37,7 +37,7 @@ def independent(model):
     )
 
 
-def _since(db):
+def _boundary(db):
     mode = q.setting(db, q.MODE)
     flags = q.Store.settings(db)
     if not (
@@ -45,7 +45,7 @@ def _since(db):
         and flags["drift_enabled"]
         and flags["inference_enabled"]
     ):
-        return None
+        return None, 0
     starts = [
         alerts._instant(x)
         for x in (
@@ -54,14 +54,26 @@ def _since(db):
             q.setting(db, "monitor_since"),
         )
     ]
-    return max(starts) if all(starts) else None
+    if not all(starts):
+        return None, 0
+    since = max(starts)
+    # Screening can be authorized later than automatic probes, even on
+    # the same clock tick. Apply the stricter boundary to every reference.
+    floor = max(
+        mode.get("screen_floor", 0) if starts[0] == since else 0,
+        mode.get("auto_floor", 0) if starts[1] == since else 0,
+    )
+    return since, floor
 
 
-def _eligible(row, model, since, until):
+def _eligible(db, row, model, since, until, floor):
     # Require an actual requested identifier. Configuration alone cannot
     # authorize probing a different target. A matching receipt is allowed.
     return (
         signals._valid_turn(row, since, until)
+        and q.after_grant(
+            db, alerts._instant(row["updated_at"]), row["id"], since, floor
+        )
         and signals._request(row["request"], row["requests"]) == model
         and (
             not row["assisted"]
@@ -108,7 +120,7 @@ def _recent(stamp, current):
     )
 
 
-def _frames(db, catalog, row, model, since, current):
+def _frames(db, catalog, row, model, since, current, floor):
     # Select the immediate predecessors BEFORE filtering. No stepping over a
     # break, a branch, a repeated turn, a concurrent task or a context change.
     rows = signals._rows(
@@ -121,7 +133,7 @@ def _frames(db, catalog, row, model, since, current):
     seen, refs, frames = set(), {}, []
     boundary = cutoff = first = None
     for r in rows:
-        if not _eligible(r, model, since, current):
+        if not _eligible(db, r, model, since, current, floor):
             break
         end = alerts._instant(r["updated_at"])
         if cutoff and not first - WINDOW <= end < cutoff:
@@ -176,13 +188,13 @@ def _duplicate_turn(db, refs, since):
 
 def consider(store, db, row, model, epoch, *, shared=None):
     """Only live, eligible, post-consent final replies can start a group."""
-    since = _since(db)
+    since, floor = _boundary(db)
     current = alerts._instant(now())
     if not since or not _recent(row["updated_at"], current):
         return
     try:
         catalog = _catalog(store.root)
-        refs, frames = _frames(db, catalog, row, model, since, current)
+        refs, frames = _frames(db, catalog, row, model, since, current, floor)
         rid = row["id"]
         if rid not in refs or model not in catalog["labels"]:
             return
@@ -245,7 +257,7 @@ def activity(db):
 
 def still_valid(db, job):
     """Recheck settings and evidence before reservation, each call and alert."""
-    since = _since(db)
+    since, floor = _boundary(db)
     current = alerts._instant(now())
     refs = job.get("_screen_refs") or {}
     if (
@@ -266,7 +278,7 @@ def still_valid(db, job):
         )
         return len(rows) == len(refs) and all(
             refs[r["id"]] == r["updated_at"]
-            and _eligible(r, job["model"], since, current)
+            and _eligible(db, r, job["model"], since, current, floor)
             for r in rows
         )
     except UNAVAILABLE:

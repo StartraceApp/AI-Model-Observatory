@@ -312,3 +312,40 @@ def test_authenticated_lab_and_release_api(local, monkeypatch):
             == 200
         )
         assert not c.get("/api/state").json()["diagnostics"]
+
+
+def test_slow_download_still_owns_install(local, monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    payload = archive(release())
+    began = (datetime.now(UTC) - timedelta(minutes=10)).isoformat()
+    calls = []
+
+    def fetch(path, binary=False):
+        if not binary:
+            return json.dumps([metadata(payload)]).encode()
+        calls.append(path)
+        assert local.status()["state"] == "installing"
+        assert "updater" not in local.status()
+        assert local.check()["state"] == "installing"
+        return payload
+
+    monkeypatch.setattr(gh, "_request", fetch)
+    monkeypatch.setattr(cli, "managed", lambda: SimpleNamespace(pid=os.getpid()))
+    monkeypatch.setattr(cli, "stop", lambda: None)
+    monkeypatch.setattr(gh, "_boot", lambda version: None)
+    assert local.check()["state"] == "available"
+    local._write(local._read() | {"state": "installing", "began": began})
+    gh.apply(NEXT, os.getpid())
+    assert local.status()["state"] == "installed"
+    assert "updater" not in local._read()
+    assert calls == ["releases/assets/42"]
+
+
+@pytest.mark.parametrize("identity", [None, [], [-1, 0], [os.getpid(), 0]])
+def test_stale_updater_pid_can_be_retried(local, identity):
+    from datetime import UTC, datetime, timedelta
+
+    began = (datetime.now(UTC) - timedelta(minutes=10)).isoformat()
+    local._write({"state": "installing", "began": began, "updater": identity})
+    assert local.status()["state"] == "error"

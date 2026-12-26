@@ -782,3 +782,65 @@ def test_retest_stability_only_on_valid_matching_groups():
     assert probes._stability(current, [group(1, True)])["tokenizer_changed"]
     current["tokenizer"]["kind"] = "related"
     assert probes._stability(current, [group(1, True)])["tokenizer_changed"] is None
+
+
+@pytest.mark.parametrize("was_enabled", [False, True])
+def test_discovery_after_grant_orders_equal_timestamps(p, monkeypatch, was_enabled):
+    def grant(auto, trace):
+        p.configure(
+            enabled=True,
+            auto=auto,
+            limit=2,
+            digital=True,
+            tokenizer=False,
+            traceone=trace,
+        )
+
+    monkeypatch.setattr(probes, "_trace_bank", lambda: {"models": [MODEL]})
+    grant(was_enabled, False)
+    with p.store.db(True) as db:
+        q.prime(db)
+    stamp = now()
+    monkeypatch.setattr(q, "now", lambda: stamp)
+    monkeypatch.setitem(add.__globals__, "now", lambda: stamp)
+    epoch = add(p, "old", "fp_synthetic_old")
+    grant(True, True)
+    add(p, "new", "fp_synthetic_new")
+    grant(True, True)
+    q.discover(p.store, epoch)
+    first = p._next()
+    if was_enabled:
+        assert first["reply_id"] == "old" and not first.get("trace_consent")
+        with p.store.db(True) as db:
+            q.save(db, first | {"status": "complete"})
+        first = p._next()
+    assert first["reply_id"] == "new" and first.get("trace_consent")
+    with p.store.db() as db:
+        assert q.options(db)["used"] == (2 if was_enabled else 1)
+
+
+@pytest.mark.parametrize("clear", [False, True])
+def test_consent_survives_rowid_reuse(p, monkeypatch, clear):
+    stamp = now()
+    for module in (q, background):
+        monkeypatch.setattr(module, "now", lambda: stamp)
+    monkeypatch.setitem(add.__globals__, "now", lambda: stamp)
+    monkeypatch.setattr(probes, "_trace_bank", lambda: {"models": [MODEL]})
+    p.configure(enabled=True, auto=False, limit=2)
+    add(p, "prior", "fp_prior")
+    add(p, "last", "fp_last")
+    p.configure(enabled=True, auto=True, limit=2, traceone=True)
+    with p.store.db(True) as db:
+        if clear:
+            db.execute("DELETE FROM replies")
+            db.execute("DELETE FROM cursors")
+            background.reset_epoch(db)
+        else:
+            q.forget_reply(db, "last")
+            db.execute("DELETE FROM replies WHERE id='last'")
+    epoch = add(p, "fresh", "fp_fresh")
+    q.discover(p.store, epoch)
+    job = p._next()
+    assert job["reply_id"] == "fresh" and job["trace_consent"] == stamp
+    with p.store.db() as db:
+        assert q.options(db)["used"] == 1

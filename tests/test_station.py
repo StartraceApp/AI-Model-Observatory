@@ -605,6 +605,70 @@ def test_trace_grant_does_not_expand_existing_job_on_same_clock_tick(
     assert worker._next().get("trace_consent")
 
 
+@pytest.mark.parametrize("request_kind", ["auto", "manual", "queued_manual"])
+@pytest.mark.parametrize("regrant", [True, False])
+def test_trace_authorization_at_send(worker, monkeypatch, request_kind, regrant):
+    stamp = q.now()
+    monkeypatch.setattr(q, "now", lambda: stamp)
+    mode = {
+        "enabled": True,
+        "auto": True,
+        "limit": 2,
+        "digital": True,
+        "tokenizer": False,
+    }
+    if request_kind == "queued_manual":
+        worker.configure(**mode)
+        earlier = anomaly(worker)
+    worker.configure(**mode, traceone=True)
+    if request_kind == "auto":
+        anomaly(worker)
+    elif request_kind == "manual":
+        worker.request(model=MODEL, traceone=True)
+    else:
+        # This explicit grant must work even if the anomaly predates it.
+        worker.request(job_id=earlier, traceone=True)
+    job = worker._next()
+    assert job["trace_consent"] == stamp
+    if regrant:
+        worker.configure(**mode, traceone=False)
+    worker.configure(**mode, traceone=True)
+    worker.execute(job)
+    assert worker.sent.count(traceone.prompt()) == int(not regrant)
+    assert job["calls"] == len(worker.sent)
+    if regrant:
+        assert job["error"] == "policy" and job["calls"] == 3
+    public = worker.snapshot()
+    assert not {"_auto_epoch", "_trace_epoch", "trace_consent"} & set(public["jobs"][0])
+    assert public["config"]["used"] == int(request_kind == "auto")
+
+
+def test_running_auto_rechecks_grant_before_send(worker, monkeypatch):
+    stamp = q.now()
+    monkeypatch.setattr(q, "now", lambda: stamp)
+    mode = {
+        "enabled": True,
+        "auto": True,
+        "limit": 2,
+        "tokenizer": False,
+        "traceone": True,
+    }
+    worker.configure(**mode, digital=True)
+    anomaly(worker)
+    old = worker._next()
+    worker.configure(**mode, digital=False)
+    worker.configure(**mode, digital=True)
+    worker.execute(old)
+    assert old["error"] == "policy" and old["calls"] == 0
+    assert not worker.sent
+    anomaly(worker)
+    fresh = worker._next()
+    worker.execute(fresh)
+    assert fresh["status"] == "complete" and fresh["calls"] == 4
+    assert len(worker.sent) == 4
+    assert worker.snapshot()["config"]["used"] == 2
+
+
 def test_switching_off_automatic_policy_does_not_revoke_one_shot_station(worker):
     worker.configure(enabled=True, auto=True, limit=1)
     station.request(worker, **request("digital"))
